@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { timed } from "../../tools/warn-if-slow.ts";
 import { Tile } from "./tilemap.ts";
-import { STEPS_PER_SECOND, World } from "./world.ts";
+import { ATTACK_DISTANCE, CAMP_HP, STEPS_PER_SECOND, waveSize, World } from "./world.ts";
 
 const W = 48;
 const H = 80;
@@ -56,15 +56,25 @@ describe("World", () => {
 
   it("brings a crowd through the tunnels to the camp without entering rock", () => {
     const world = scenario(1, 300);
-    for (let s = 0; s < 120 * STEPS_PER_SECOND && world.enemies.count > 0; s++) {
+    world.campHp = 1e9; // this test is about walking, not about the camp falling
+    for (let s = 0; s < 120 * STEPS_PER_SECOND; s++) {
       world.update();
       const { enemies, map } = world;
       for (let i = 0; i < enemies.count; i++) {
         expect(map.isOpen(Math.floor(enemies.x[i] ?? 0), Math.floor(enemies.y[i] ?? 0))).toBe(true);
       }
     }
-    expect(world.arrived).toBe(300);
-    expect(world.enemies.count).toBe(0);
+    // The whole crowd has gathered around the camp (within the cavern).
+    const { enemies, flow } = world;
+    let attacking = 0;
+    for (let i = 0; i < enemies.count; i++) {
+      const d = flow.at(Math.floor(enemies.x[i] ?? 0), Math.floor(enemies.y[i] ?? 0));
+      expect(d).toBeLessThan(110);
+      if (d <= ATTACK_DISTANCE) attacking++;
+    }
+    expect(enemies.count).toBe(300);
+    expect(attacking).toBeGreaterThan(20);
+    expect(world.campHp).toBeLessThan(1e9);
   });
 
   it("lets enemies through once mining opens a tunnel to them", () => {
@@ -74,11 +84,40 @@ describe("World", () => {
     for (let x = 36; x < 40; x++) for (let y = 30; y < 34; y++) map.set(x, y, Tile.Floor);
     for (let k = 0; k < 10; k++) world.enemies.spawn(37 + (k % 3) * 0.5, 31 + Math.floor(k / 3) * 0.5, 0, 10);
     runSteps(world, 5 * STEPS_PER_SECOND);
-    expect(world.arrived).toBe(0);
+    expect(world.campHp).toBe(CAMP_HP);
     // Dig from the pocket down to the eastern tunnel (row 40, x > 2).
     for (let y = 34; y < 39; y++) map.mine(37, y, 1000);
-    runSteps(world, 60 * STEPS_PER_SECOND);
-    expect(world.arrived).toBe(10);
+    runSteps(world, 30 * STEPS_PER_SECOND);
+    expect(world.campHp).toBeLessThan(CAMP_HP);
+  });
+
+  it("starts a wave when the threat crosses a threshold, enemies emerging one by one", () => {
+    const world = scenario(5, 0);
+    world.spawnPoints = [world.map.index(3, CAMP_Y), world.map.index(W - 4, CAMP_Y)];
+    runSteps(world, 60);
+    expect(world.wave).toBe(0);
+    world.threat = 60;
+    runSteps(world, 1);
+    expect(world.wave).toBe(1);
+    expect(world.enemies.count + world.emerging).toBe(waveSize(1));
+    runSteps(world, 15 * waveSize(1));
+    expect(world.enemies.count).toBe(waveSize(1));
+    expect(world.emerging).toBe(0);
+    world.threat = world.nextWaveThreat;
+    runSteps(world, 1);
+    expect(world.wave).toBe(2);
+  });
+
+  it("fails the mission when the camp falls, and then stops", () => {
+    const world = scenario(6, 200);
+    runSteps(world, 120 * STEPS_PER_SECOND);
+    expect(world.status).toBe("failed");
+    expect(world.campHp).toBe(0);
+    const step = world.step;
+    const hash = world.hash();
+    runSteps(world, 10);
+    expect(world.step).toBe(step);
+    expect(world.hash()).toBe(hash);
   });
 
   it("steps 1000 enemies within budget (warns only)", () => {

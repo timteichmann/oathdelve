@@ -18,7 +18,7 @@ import { FLIP, SpriteSheet } from "../../engine/sprites.ts";
 import { CREATURES } from "../../art/creatures.ts";
 import { TILE_PX } from "../../art/terrain.ts";
 import { generateMine } from "../../sim/generate.ts";
-import { STEPS_PER_SECOND, World } from "../../sim/world.ts";
+import { World } from "../../sim/world.ts";
 import { Lighting } from "./lighting.ts";
 import { TerrainRenderer } from "./terrain.ts";
 
@@ -49,8 +49,7 @@ export function runMission(display: Display, params: URLSearchParams): void {
   const seed = Number(params.get("seed") ?? 1) || 1;
   const world = new World({ width: MAP_WIDTH, height: MAP_HEIGHT, seed });
   const layout = generateMine(world);
-  world.spawnPoints = layout.spawnPoints;
-  world.spawnInterval = STEPS_PER_SECOND / 2;
+  world.spawnDwarves(6);
 
   const camera = new Camera(MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, display.width, display.height, 1, 4);
   camera.centreOn((layout.campX + 0.5) * TILE_PX, (layout.campY + 0.5) * TILE_PX);
@@ -131,7 +130,9 @@ export function runMission(display: Display, params: URLSearchParams): void {
     });
 
     perf?.set("enemies", enemies.count);
-    perf?.set("arrived", world.arrived);
+    perf?.set("camp", `${world.campHp}/${world.campMaxHp} ${world.status}`);
+    perf?.set("wave", `${world.wave} (next at threat ${world.nextWaveThreat})`);
+    perf?.set("threat", world.threat.toFixed(0));
     perf?.set("zoom", `${zoom}x`);
     if (rebakes > 0) perf?.set("chunk rebakes", rebakes);
   };

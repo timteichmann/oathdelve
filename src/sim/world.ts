@@ -9,7 +9,7 @@
 import { Rng } from "../engine/rng.ts";
 import type { Command, LoggedCommand } from "./commands.ts";
 import { Dwarves, updateDwarves } from "./dwarves.ts";
-import { Enemies } from "./enemies.ts";
+import { Enemies, ENEMY_KINDS } from "./enemies.ts";
 import { FLOW_DX, FLOW_DY, FlowField } from "./flow.ts";
 import { SpatialGrid } from "./grid.ts";
 import { PathFinder } from "./paths.ts";
@@ -19,8 +19,15 @@ import { Tile, TileMap } from "./tilemap.ts";
 export const STEPS_PER_SECOND = 60;
 const DT = 1 / STEPS_PER_SECOND;
 
-/** Walking speed in tiles per second. */
-const ENEMY_SPEED = 1.5;
+/** Flow distance (10 per tile) from the shaft within which enemies attack the camp. */
+export const ATTACK_DISTANCE = 25;
+export const CAMP_HP = 100;
+/** Threat at which the first wave comes, and how the following thresholds grow. */
+const FIRST_WAVE_THREAT = 60;
+const WAVE_THREAT_STEP = 60;
+const WAVE_THREAT_GROWTH = 30;
+/** Steps between two enemies of a wave emerging. */
+const EMERGE_INTERVAL = 15;
 /** Enemies closer than this (tiles) push each other apart. */
 const SEPARATION_RADIUS = 0.6;
 const SEPARATION_STRENGTH = 2.5;
@@ -33,6 +40,11 @@ export interface WorldOptions {
   readonly height: number;
   readonly seed: number;
   readonly maxEnemies?: number;
+}
+
+/** Enemies in wave n (1-based). */
+export function waveSize(wave: number): number {
+  return 4 + 3 * wave;
 }
 
 /** Total experience needed to reach `level` (level 1 needs none). */
@@ -65,11 +77,18 @@ export class World {
   /** All units ever put into a bag this mission (banked or still carried). */
   unitsMined = 0;
   step = 0;
-  /** Enemies that reached the camp so far. */
-  arrived = 0;
-  /** Tiles enemies come from, and steps between two arrivals (0 = none). */
+  /** "running" until the camp falls. */
+  status: "running" | "failed" = "running";
+  campHp = CAMP_HP;
+  campMaxHp = CAMP_HP;
+  /** Waves started so far, and the threat that starts the next. */
+  wave = 0;
+  nextWaveThreat = FIRST_WAVE_THREAT;
+  /** Enemies of the current wave still to emerge. */
+  emerging = 0;
+  kills = 0;
+  /** Tiles enemies come from (the far ends of the tunnels). */
   spawnPoints: readonly number[] = [];
-  spawnInterval = 0;
   /** Commands applied so far, with their steps: enough to replay the mission. */
   readonly log: LoggedCommand[] = [];
   private pending: LoggedCommand[] = [];
@@ -127,9 +146,10 @@ export class World {
 
   /** Advances the simulation by one fixed step. */
   update(): void {
+    if (this.status !== "running") return;
     const { enemies, flow, grid, map } = this;
     this.applyCommands();
-    this.spawn();
+    this.waves();
     flow.update();
     updateDwarves(this);
     const n = enemies.count;
@@ -153,8 +173,9 @@ export class World {
         const gy = ty + (FLOW_DY[dir] ?? 0) + 0.5 - y;
         const len = Math.sqrt(gx * gx + gy * gy);
         if (len > 1e-9) {
-          dvx = (gx / len) * ENEMY_SPEED;
-          dvy = (gy / len) * ENEMY_SPEED;
+          const speed = ENEMY_KINDS[enemies.kind[i] ?? 0]?.speed ?? 1;
+          dvx = (gx / len) * speed;
+          dvy = (gy / len) * speed;
         }
       }
       const found = grid.query(x, y, SEPARATION_RADIUS, enemies.x, enemies.y, this.neighbours, i);
@@ -205,12 +226,23 @@ export class World {
       }
     }
 
-    // Enemies on a goal tile have reached the camp (backwards: swap-remove).
-    for (let i = enemies.count - 1; i >= 0; i--) {
-      if (flow.at(Math.floor(enemies.x[i] ?? 0), Math.floor(enemies.y[i] ?? 0)) === 0) {
-        enemies.remove(i);
-        this.arrived++;
+    // Enemies at the camp attack it once a second.
+    for (let i = 0; i < enemies.count; i++) {
+      if (flow.at(Math.floor(enemies.x[i] ?? 0), Math.floor(enemies.y[i] ?? 0)) > ATTACK_DISTANCE) {
+        enemies.attack[i] = 0;
+        continue;
       }
+      const attack = (enemies.attack[i] ?? 0) + 1;
+      if (attack >= STEPS_PER_SECOND) {
+        enemies.attack[i] = 0;
+        this.campHp -= ENEMY_KINDS[enemies.kind[i] ?? 0]?.damage ?? 0;
+      } else {
+        enemies.attack[i] = attack;
+      }
+    }
+    if (this.campHp <= 0) {
+      this.campHp = 0;
+      this.status = "failed";
     }
     this.step++;
   }
@@ -230,13 +262,24 @@ export class World {
     this.pending = later;
   }
 
-  /** Debug trickle: one enemy every spawnInterval steps at a random spawn point. */
-  private spawn(): void {
-    if (this.spawnInterval <= 0 || this.spawnPoints.length === 0 || this.step % this.spawnInterval !== 0) return;
+  /**
+   * Starts a wave when the threat crosses the next threshold, and lets its
+   * enemies emerge one by one from random spawn points. Beetles join from
+   * the second wave on, more of them each time.
+   */
+  private waves(): void {
+    if (this.threat >= this.nextWaveThreat) {
+      this.wave++;
+      this.emerging += waveSize(this.wave);
+      this.nextWaveThreat += WAVE_THREAT_STEP + WAVE_THREAT_GROWTH * this.wave;
+    }
+    if (this.emerging === 0 || this.spawnPoints.length === 0 || this.step % EMERGE_INTERVAL !== 0) return;
     const point = this.spawnPoints[this.rng.int(this.spawnPoints.length)] ?? 0;
     const tx = point % this.map.width;
     const ty = (point - tx) / this.map.width;
-    this.enemies.spawn(tx + this.rng.range(0.2, 0.8), ty + this.rng.range(0.2, 0.8), this.rng.int(2), 10);
+    const beetle = this.wave >= 2 && this.rng.chance(Math.min(0.5, 0.1 * this.wave));
+    this.enemies.spawn(tx + this.rng.range(0.2, 0.8), ty + this.rng.range(0.2, 0.8), beetle ? 1 : 0);
+    this.emerging--;
   }
 
   /** A hash of the whole simulation state, to compare runs. */
@@ -256,8 +299,8 @@ export class World {
     mix(this.dwarves.state.subarray(0, d));
     mix(new Uint8Array(this.stock.buffer));
     mix(this.map.kind);
-    mix(new Uint8Array(new Float64Array([this.xp, this.threat]).buffer));
-    mix(new Uint8Array(new Uint32Array([this.step, this.arrived, this.rng.state, this.minedTiles]).buffer));
+    mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));
+    mix(new Uint8Array(new Uint32Array([this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles]).buffer));
     return h >>> 0;
   }
 }

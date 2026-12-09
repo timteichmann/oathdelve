@@ -101,6 +101,7 @@ export function generateMine(world: World, tunnels = 5, veins = 80): MineLayout 
   }
   world.campX = campX;
   world.campY = campY;
+  world.spawnPoints = spawnPoints;
   world.flow.setGoals([map.index(campX, campY)]);
   return { campX, campY, spawnPoints };
 }

@@ -56,9 +56,9 @@ describe("ore", () => {
 describe("commands", () => {
   it("replaying the log from the same seed reproduces the mission", () => {
     const play = (dig: (world: World) => void): World => {
-      const { world, layout } = mine(3);
-      world.spawnPoints = layout.spawnPoints;
-      world.spawnInterval = 20;
+      const { world } = mine(3);
+      world.spawnDwarves(4);
+      world.threat = 55; // the first wave comes during the run
       for (let s = 0; s < 20 * STEPS_PER_SECOND; s++) {
         dig(world);
         world.update();

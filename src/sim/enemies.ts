@@ -5,6 +5,22 @@
 // Removal swaps the last enemy into the gap, so nothing is allocated or
 // shifted while a wave runs.
 
+export interface EnemyKind {
+  readonly name: string;
+  readonly hp: number;
+  /** Tiles per second. */
+  readonly speed: number;
+  /** Damage to the camp per attack (one per second). */
+  readonly damage: number;
+  /** Trophies dropped when killed. */
+  readonly trophies: number;
+}
+
+export const ENEMY_KINDS: readonly EnemyKind[] = [
+  { name: "goblin", hp: 10, speed: 1.5, damage: 3, trophies: 1 },
+  { name: "beetle", hp: 24, speed: 1.0, damage: 5, trophies: 2 },
+];
+
 export class Enemies {
   readonly capacity: number;
   count = 0;
@@ -17,6 +33,10 @@ export class Enemies {
   readonly vy: Float64Array;
   readonly kind: Uint8Array;
   readonly hp: Int32Array;
+  /** Steps spent attacking the camp since the last blow. */
+  readonly attack: Int32Array;
+  /** Step of the last hit taken (for the hit flash), or -1. */
+  readonly hitStep: Int32Array;
 
   constructor(capacity: number) {
     this.capacity = capacity;
@@ -28,10 +48,12 @@ export class Enemies {
     this.vy = new Float64Array(capacity);
     this.kind = new Uint8Array(capacity);
     this.hp = new Int32Array(capacity);
+    this.attack = new Int32Array(capacity);
+    this.hitStep = new Int32Array(capacity);
   }
 
   /** Adds an enemy and returns its index, or -1 when the pool is full. */
-  spawn(x: number, y: number, kind: number, hp: number): number {
+  spawn(x: number, y: number, kind: number, hp = ENEMY_KINDS[kind]?.hp ?? 1): number {
     if (this.count === this.capacity) return -1;
     const i = this.count++;
     this.x[i] = this.prevX[i] = x;
@@ -40,6 +62,8 @@ export class Enemies {
     this.vy[i] = 0;
     this.kind[i] = kind;
     this.hp[i] = hp;
+    this.attack[i] = 0;
+    this.hitStep[i] = -1;
     return i;
   }
 
@@ -55,5 +79,7 @@ export class Enemies {
     this.vy[i] = this.vy[last] ?? 0;
     this.kind[i] = this.kind[last] ?? 0;
     this.hp[i] = this.hp[last] ?? 0;
+    this.attack[i] = this.attack[last] ?? 0;
+    this.hitStep[i] = this.hitStep[last] ?? -1;
   }
 }
