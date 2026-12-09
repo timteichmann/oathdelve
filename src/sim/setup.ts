@@ -14,8 +14,10 @@ export interface MissionSetup {
   /** Depth on the ladder (1 = the first). */
   readonly depth: number;
   readonly dwarves: number;
-  /** Smithy level: better picks and armour. */
+  /** Building levels: the hall's walls, the smithy's picks and axes, the smelter's bolts. */
+  readonly hall: number;
   readonly smithy: number;
+  readonly smelter: number;
   /** Rune ids in the loadout. */
   readonly runes: readonly string[];
 }
@@ -23,7 +25,17 @@ export interface MissionSetup {
 export const MAP_WIDTH = 64;
 export const MAP_HEIGHT = 96;
 
-/** Creates the mission's world: mine and depth, dwarves, the smithy's gear and the runes. */
+/** Camp hit points per hall level above the first. */
+export const HALL_HP = 15;
+/** Per smithy level: faster mining, faster on ore, harder guard blows. */
+export const SMITHY_MINING = 0.1;
+export const SMITHY_ORE = 0.05;
+export const SMITHY_GUARD = 1;
+/** Per smelter level: bolt damage; and the levels that each add a ballista. */
+export const SMELTER_BOLTS = 1;
+export const SMELTER_BALLISTAS: readonly number[] = [3, 5];
+
+/** Creates the mission's world: mine and depth, dwarves, the town's gear and the runes. */
 export function startMission(setup: MissionSetup, offers = true): { world: World; layout: MineLayout } {
   const world = new World({ width: MAP_WIDTH, height: MAP_HEIGHT, seed: setup.seed, offers });
   const rules = depthRules(setup.depth);
@@ -36,9 +48,12 @@ export function startMission(setup: MissionSetup, offers = true): { world: World
   world.mods.yield *= rules.yield;
   const layout = generateMine(world, undefined, rules.veins);
   world.spawnDwarves(setup.dwarves);
-  world.mods.minePower *= 1 + 0.15 * setup.smithy;
-  world.mods.orePower *= 1 + 0.1 * setup.smithy;
-  world.campMaxHp += 10 * setup.smithy;
+  world.campMaxHp += HALL_HP * Math.max(0, setup.hall - 1);
+  world.mods.minePower *= 1 + SMITHY_MINING * setup.smithy;
+  world.mods.orePower *= 1 + SMITHY_ORE * setup.smithy;
+  world.mods.guardDamage += SMITHY_GUARD * setup.smithy;
+  world.mods.ballistaDamage += SMELTER_BOLTS * setup.smelter;
+  world.mods.ballistas += SMELTER_BALLISTAS.filter((level) => setup.smelter >= level).length;
   world.campHp = world.campMaxHp;
   for (const id of setup.runes) {
     const rune = runeById(id);

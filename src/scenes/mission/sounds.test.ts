@@ -21,7 +21,7 @@ describe("placement", () => {
 
 describe("mission sounds", () => {
   it("make a mission heard: picks, breaks, deposits, waves, the ballista, the end", () => {
-    const { world, layout } = startMission({ seed: 5, depth: 1, dwarves: 6, smithy: 0, runes: [] }, false);
+    const { world, layout } = startMission({ seed: 5, depth: 1, dwarves: 6, hall: 1, smithy: 0, smelter: 0, runes: [] }, false);
     const camera = new Camera(MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, 1, 4);
     camera.centreOn((layout.campX + 0.5) * TILE_PX, (layout.campY + 0.5) * TILE_PX);
     const played = new Map<SoundId, number>();

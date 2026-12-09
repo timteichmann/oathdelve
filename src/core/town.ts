@@ -21,11 +21,11 @@ export interface BuildingDef {
 }
 
 export const BUILDING_DEFS: readonly BuildingDef[] = [
-  { id: "hall", maxLevel: 5, cost: (l) => ({ stone: 40 * l * l, gold: 5 * (l - 1) * l }) },
-  { id: "tavern", maxLevel: 4, cost: (l) => ({ stone: 30 * l, coal: 15 * l, gold: 4 * l }) },
-  { id: "smelter", maxLevel: 3, cost: (l) => ({ stone: 40 * l, iron: 10 * l, coal: 10 * l }) },
-  { id: "smithy", maxLevel: 5, cost: (l) => ({ stone: 30 * l, iron: 20 * l, steel: 5 * (l - 1) * l }) },
-  { id: "runestone", maxLevel: 3, cost: (l) => ({ stone: 50 * l, gems: 3 * l, trophies: 20 * l }) },
+  { id: "hall", maxLevel: 10, cost: (l) => ({ stone: 40 * l * l, gold: 5 * (l - 1) * l }) },
+  { id: "tavern", maxLevel: 5, cost: (l) => ({ stone: 30 * l, coal: 15 * l, gold: 4 * l }) },
+  { id: "smelter", maxLevel: 5, cost: (l) => ({ stone: 40 * l, iron: 10 * l, coal: 10 * l }) },
+  { id: "smithy", maxLevel: 10, cost: (l) => ({ stone: 30 * l, iron: 20 * l, steel: 5 * (l - 1) * l }) },
+  { id: "runestone", maxLevel: 4, cost: (l) => ({ stone: 50 * l, gems: 3 * l, trophies: 20 * l }) },
 ];
 
 export function buildingDef(id: BuildingId): BuildingDef {
@@ -117,7 +117,9 @@ export function missionSetup(progress: Progress): MissionSetup {
     seed: progress.nextSeed,
     depth: progress.dive,
     dwarves: BASE_DWARVES + progress.buildings.tavern,
+    hall: progress.buildings.hall,
     smithy: progress.buildings.smithy,
+    smelter: progress.buildings.smelter,
     runes: progress.loadout.slice(0, loadoutSlots(progress)),
   };
 }

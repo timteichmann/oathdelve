@@ -19,7 +19,7 @@ describe("depths", () => {
   });
 
   it("shape the mission", () => {
-    const { world } = startMission({ seed: 2, depth: MAX_DEPTH, dwarves: 5, smithy: 0, runes: [] }, false);
+    const { world } = startMission({ seed: 2, depth: MAX_DEPTH, dwarves: 5, hall: 1, smithy: 0, smelter: 0, runes: [] }, false);
     const rules = depthRules(MAX_DEPTH);
     const x = world.heart % world.map.width;
     expect(Math.abs(world.campDistance(x, (world.heart - x) / world.map.width) - rules.heartDistance)).toBeLessThanOrEqual(1.5);

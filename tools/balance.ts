@@ -4,8 +4,10 @@
 // Headless balance runs: plays many missions with simple automatic
 // players and prints how they went, to tune the numbers against.
 //
-//   node tools/balance.ts [--seeds 20] [--dwarves 5] [--smithy 0] [--depth 1]
-//                         [--runes a,b] [--strategies rush,fortress] [--guards none,adaptive]
+//   node tools/balance.ts [--seeds 20] [--depth 1] [--town 0] [--runes a,b]
+//                         [--strategies rush,fortress] [--guards none,adaptive]
+//
+// --town n stands for a town n tenths of the way to its fullest (see townAt).
 
 import { Resource } from "../src/sim/resources.ts";
 import { startMission, type MissionSetup } from "../src/sim/setup.ts";
@@ -20,6 +22,17 @@ export const STRATEGIES: Readonly<Record<string, readonly string[]>> = {
   greed: ["goldFever", "gemCutter", "prospector", "deepDelvers", "treasureMap", "luckyStrike", "chainMining", "dowsingRod", "loudAndProud", "oreBreakers", "palisade", "mending"],
   random: [],
 };
+
+/** A town `n` tenths of the way from new (0) to fully built (10), in mission setup terms. */
+export function townAt(n: number): { dwarves: number; hall: number; smithy: number; smelter: number } {
+  const f = Math.max(0, Math.min(10, n)) / 10;
+  return {
+    dwarves: 5 + Math.round(5 * f),
+    hall: 1 + Math.round(9 * f),
+    smithy: Math.round(10 * f),
+    smelter: Math.round(5 * f),
+  };
+}
 
 export type GuardPolicy = "none" | "fixed" | "adaptive";
 
@@ -118,8 +131,7 @@ if (process.argv[1]?.endsWith("balance.ts")) {
   for (let k = 0; k < argv.length; k += 2) opts.set((argv[k] ?? "").replace(/^--/, ""), argv[k + 1] ?? "");
   const seeds = Number(opts.get("seeds") ?? 20);
   const base = {
-    dwarves: Number(opts.get("dwarves") ?? 5),
-    smithy: Number(opts.get("smithy") ?? 0),
+    ...townAt(Number(opts.get("town") ?? 0)),
     depth: Number(opts.get("depth") ?? 1),
     runes: (opts.get("runes") ?? "").split(",").filter(Boolean),
   };
