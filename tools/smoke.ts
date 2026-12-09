@@ -4,8 +4,8 @@
 // A quick end-to-end check of a built game in headless Chromium: it loads
 // without console errors, the menu opens from its button, the About page
 // offers the "Source code" button (the AGPL wants the source to be easy to
-// find), descending starts a mission, the speed button speeds it up, and
-// sounds play in the town and the mines. Start a server first
+// find), descending starts a mission, the speed button speeds it up,
+// sounds play in the town and the mines, and so does the music. Start a server first
 // (npm run build && npx vite preview), then:
 //
 //   node tools/smoke.ts [url]
@@ -65,6 +65,7 @@ try {
 
   await browser.wait(4000);
   check(await browser.evaluate<number>("window.__audio.played") > before + 3, "the mission makes itself heard");
+  check(await browser.evaluate<string | undefined>("window.__audio.musicPlaying") === "music.delve", "the music plays");
 
   check(browser.errors.length === 0, `no console errors${browser.errors.length ? `: ${browser.errors.join(" | ")}` : ""}`);
 } finally {

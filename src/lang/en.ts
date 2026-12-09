@@ -68,7 +68,6 @@ export const EN = {
   "menu.about": "About",
   "menu.back": "Back",
   "menu.close": "Close",
-  "menu.noMusic": "No music yet: the bards are still tuning. Your choice is kept for when they arrive.",
   "about.version": "Version {version}",
   "about.build": "Build {build}",
   "about.license": "This game is free software under the GNU Affero General Public License, version 3. It comes with ABSOLUTELY NO WARRANTY. You may share and change it under that license; see LICENSE in the source code.",

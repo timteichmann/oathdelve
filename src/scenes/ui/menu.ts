@@ -133,8 +133,7 @@ export class GameMenu {
   }
 
   private drawMain(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-    const note = this.font.wrap(t("menu.noMusic"), Math.min(width - 10, 180) - 10);
-    const { x, y, w, inner } = this.panel(ctx, width, height, 2 + note.length, 4);
+    const { x, y, w, inner } = this.panel(ctx, width, height, 2, 4);
     let ty = y + inner.y;
     this.text(ctx, t("menu.title"), x + (w >> 1), ty, "accent", "center");
     ty += LINE + 4;
@@ -152,12 +151,7 @@ export class GameMenu {
       this.saveSettings();
       this.play(this.settings.sounds ? "ui.on" : "ui.off");
     });
-    ty += 26;
-    for (const line of note) {
-      this.text(ctx, line, bx, ty, "faded");
-      ty += LINE;
-    }
-    ty += LINE - 4;
+    ty += 26 + LINE - 4;
     this.button(ctx, t("menu.about"), bx, ty, bw, "text", () => {
       this.play("ui.tap");
       this.page = "about";

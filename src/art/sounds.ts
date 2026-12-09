@@ -8,6 +8,7 @@
 
 import type { SoundSpec } from "../engine/audio.ts";
 import { note, type Synth } from "../engine/synth.ts";
+import { renderMusic } from "./music.ts";
 
 type Partials = readonly (readonly [number, number, number])[];
 
@@ -604,6 +605,16 @@ const SOUNDS = {
       }
       return s.finish(s.loop(out, 2), 0.5, false);
     },
+  },
+
+  // ---- Music (looped) ----
+
+  /** A dwarven work song (see music.ts). Rendered at a lower rate: it has no high notes, and is long. */
+  "music.delve": {
+    volume: 0.4,
+    rate: 24000,
+    music: true,
+    render: (s) => renderMusic(s),
   },
 } satisfies Record<string, SoundSpec>;
 

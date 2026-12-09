@@ -41,6 +41,8 @@ async function start(): Promise<void> {
   const audio = new AudioEngine(SOUND_SPECS, soundRenderer());
   audio.attach();
   audio.setEnabled(settings.sounds, settings.music);
+  // One song for the town and the mines alike: it plays on across scenes.
+  audio.music("music.delve");
   const menu = new GameMenu(
     font,
     panels,
