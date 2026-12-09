@@ -18,10 +18,26 @@ import { Resource } from "./resources.ts";
 import { Tile } from "./tilemap.ts";
 import { STEPS_PER_SECOND, type World } from "./world.ts";
 
-/** Coal a blasting charge costs, the patch it opens (tiles from the centre), and the threat of the bang. */
+/**
+ * Coal the first blasting charge costs (every further one costs half as
+ * much again), the patch it opens (tiles from the centre), and the threat
+ * of the bang.
+ */
 export const BLAST_COAL = 6;
 export const BLAST_RADIUS = 1;
-export const BLAST_THREAT = 25;
+export const BLAST_THREAT = 60;
+
+/** Prices rise with depth, as loot does: by this share per depth below the first. */
+export const DEPTH_PRICE = 0.25;
+
+function depthPrice(world: World): number {
+  return 1 + DEPTH_PRICE * Math.max(0, world.depth - 1);
+}
+
+/** Coal the next blasting charge costs. */
+export function blastCost(world: World): number {
+  return Math.round(BLAST_COAL * depthPrice(world) * 1.5 ** world.blasts);
+}
 
 /** Seconds the rally lasts, and seconds from its start until the horn can sound again. */
 export const RALLY_SECONDS = 25;
@@ -30,7 +46,10 @@ export const RALLY_COOLDOWN = 90;
 export type ShopItem = "repair" | "barricade" | "ballista";
 export const SHOP_ITEMS: readonly ShopItem[] = ["repair", "barricade", "ballista"];
 
-/** What each item costs the first time (units of banked resources); every purchase of it costs half as much again. */
+/**
+ * What each item costs the first time at the first depth (units of banked
+ * resources); every purchase of it costs half as much again.
+ */
 const SHOP_BASE: Readonly<Record<ShopItem, Partial<Record<number, number>>>> = {
   repair: { [Resource.Stone]: 20 },
   barricade: { [Resource.Stone]: 30, [Resource.Iron]: 6 },
@@ -51,7 +70,7 @@ function blastable(kind: number): boolean {
  * the dwarves can reach (a face of the mine, not somewhere deep in the rock).
  */
 export function canBlast(world: World, x: number, y: number): boolean {
-  if (world.status !== "running" || (world.stock[Resource.Coal] ?? 0) < BLAST_COAL) return false;
+  if (world.status !== "running" || (world.stock[Resource.Coal] ?? 0) < blastCost(world)) return false;
   const { map, flow } = world;
   if (!map.inside(x, y) || !blastable(map.kind[map.index(x, y)] ?? 0)) return false;
   for (let dy = -BLAST_RADIUS - 1; dy <= BLAST_RADIUS + 1; dy++) {
@@ -68,7 +87,8 @@ export function canBlast(world: World, x: number, y: number): boolean {
 export function blast(world: World, x: number, y: number): boolean {
   if (!canBlast(world, x, y)) return false;
   const { map } = world;
-  world.stock[Resource.Coal] = (world.stock[Resource.Coal] ?? 0) - BLAST_COAL;
+  world.stock[Resource.Coal] = (world.stock[Resource.Coal] ?? 0) - blastCost(world);
+  world.blasts++;
   for (let dy = -BLAST_RADIUS; dy <= BLAST_RADIUS; dy++) {
     for (let dx = -BLAST_RADIUS; dx <= BLAST_RADIUS; dx++) {
       const nx = x + dx;
@@ -105,7 +125,7 @@ export function rally(world: World): boolean {
 /** What `item` costs now, per resource (units). */
 export function price(world: World, item: ShopItem): Partial<Record<number, number>> {
   const bought = world.bought[SHOP_ITEMS.indexOf(item)] ?? 0;
-  const factor = 1.5 ** bought;
+  const factor = depthPrice(world) * 1.5 ** bought;
   const out: Partial<Record<number, number>> = {};
   for (const [r, units] of Object.entries(SHOP_BASE[item])) out[Number(r)] = Math.round((units ?? 0) * factor);
   return out;

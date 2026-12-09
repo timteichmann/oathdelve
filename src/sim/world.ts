@@ -176,6 +176,8 @@ export class World {
   /** The rally horn: the step the rally ends, and the step the horn can sound again. */
   rallyUntil = 0;
   rallyReady = 0;
+  /** Blasting charges set off so far (each costs more). */
+  blasts = 0;
   /** How often each SHOP_ITEMS item was bought (prices rise with it). */
   readonly bought = new Int32Array(3);
   /** The depth of this mine, and how it scales enemy hit points, wave sizes and the deep's stirring. */
@@ -603,7 +605,7 @@ export class World {
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));
     const status = ["running", "recalling", "won", "retreated", "failed"].indexOf(this.status);
     mix(this.dwarves.prospecting.subarray(0, d));
-    mix(new Uint8Array(new Uint32Array([status, this.guards, this.prospectors, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles, this.rallyUntil, this.rallyReady]).buffer));
+    mix(new Uint8Array(new Uint32Array([status, this.guards, this.prospectors, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles, this.rallyUntil, this.rallyReady, this.blasts]).buffer));
     mix(new Uint8Array(this.bought.buffer));
     return h >>> 0;
   }
