@@ -6,6 +6,7 @@
 // away. Recent shots are kept in a small ring for drawing.
 
 import { ENEMY_KINDS } from "./enemies.ts";
+import { SimEvent } from "./events.ts";
 import { Resource } from "./resources.ts";
 import type { World } from "./world.ts";
 
@@ -84,6 +85,7 @@ function fire(world: World, b: number, x: number, y: number): void {
   defense.shotX[s] = enemies.x[best] ?? 0;
   defense.shotY[s] = enemies.y[best] ?? 0;
   defense.shotStep[s] = world.step;
+  world.events.push(SimEvent.Shot, x, y, b);
   const damage = BALLISTA_DAMAGE + mods.ballistaDamage;
   if (mods.splash <= 0) {
     damageEnemy(world, best, damage);
@@ -113,8 +115,13 @@ export function damageEnemy(world: World, i: number, damage: number): boolean {
   const hp = (enemies.hp[i] ?? 0) - damage;
   enemies.hp[i] = hp;
   enemies.hitStep[i] = world.step;
-  if (hp > 0) return false;
-  const trophies = (ENEMY_KINDS[enemies.kind[i] ?? 0]?.trophies ?? 0) + world.mods.trophyBonus;
+  const kind = enemies.kind[i] ?? 0;
+  if (hp > 0) {
+    world.events.push(SimEvent.Hit, enemies.x[i] ?? 0, enemies.y[i] ?? 0, kind);
+    return false;
+  }
+  world.events.push(SimEvent.Kill, enemies.x[i] ?? 0, enemies.y[i] ?? 0, kind);
+  const trophies = (ENEMY_KINDS[kind]?.trophies ?? 0) + world.mods.trophyBonus;
   world.stock[Resource.Trophy] = (world.stock[Resource.Trophy] ?? 0) + trophies;
   if (world.mods.killGold > 0) world.stock[Resource.Gold] = (world.stock[Resource.Gold] ?? 0) + world.mods.killGold;
   world.kills++;

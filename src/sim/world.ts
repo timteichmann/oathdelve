@@ -11,6 +11,7 @@ import type { Command, LoggedCommand } from "./commands.ts";
 import { damageEnemy, Defense, updateDefense } from "./defense.ts";
 import { allHome, Dwarves, recallDwarves, updateDwarves } from "./dwarves.ts";
 import { Enemies, ENEMY_KINDS } from "./enemies.ts";
+import { Events, SimEvent } from "./events.ts";
 import { baseMods, type Mods } from "./mods.ts";
 import { type Oath, oathKept } from "./oaths.ts";
 import { Resource } from "./resources.ts";
@@ -100,6 +101,8 @@ export class World {
   readonly enemies: Enemies;
   readonly dwarves: Dwarves;
   readonly defense = new Defense();
+  /** What happened during the last step (for sounds and effects). */
+  readonly events = new Events();
   /** The numbers upgrades change. */
   readonly mods: Mods = baseMods();
   readonly paths: PathFinder;
@@ -240,6 +243,7 @@ export class World {
 
   /** Advances the simulation by one fixed step. */
   update(): void {
+    this.events.clear();
     if (this.status === "succeeded" || this.status === "failed") return;
     const { enemies, flow, grid, map, mods } = this;
     this.applyCommands();
@@ -337,7 +341,9 @@ export class World {
       if (attack >= STEPS_PER_SECOND) {
         enemies.attack[i] = 0;
         const damage = ENEMY_KINDS[enemies.kind[i] ?? 0]?.damage ?? 0;
-        this.campHp -= mods.campArmor > 0 ? Math.max(1, Math.round(damage * (1 - mods.campArmor))) : damage;
+        const taken = mods.campArmor > 0 ? Math.max(1, Math.round(damage * (1 - mods.campArmor))) : damage;
+        this.campHp -= taken;
+        this.events.push(SimEvent.CampHit, enemies.x[i] ?? 0, enemies.y[i] ?? 0, taken);
         if (mods.spikes > 0) damageEnemy(this, i, mods.spikes);
       } else {
         enemies.attack[i] = attack;
@@ -354,6 +360,7 @@ export class World {
     if (this.campHp <= 0 && mods.secondWind > 0) {
       mods.secondWind--;
       this.campHp = Math.round(this.campMaxHp * 0.3);
+      this.events.push(SimEvent.SecondWind, this.campX + 0.5, this.campY + 0.5);
     }
     if (this.campHp <= 0) {
       this.campHp = 0;
@@ -409,7 +416,10 @@ export class World {
     const tx = point % this.map.width;
     const ty = (point - tx) / this.map.width;
     const beetle = this.wave >= 2 && this.rng.chance(Math.min(0.5, 0.1 * this.wave));
-    this.enemies.spawn(tx + this.rng.range(0.2, 0.8), ty + this.rng.range(0.2, 0.8), beetle ? 1 : 0);
+    const ex = tx + this.rng.range(0.2, 0.8);
+    const ey = ty + this.rng.range(0.2, 0.8);
+    this.enemies.spawn(ex, ey, beetle ? 1 : 0);
+    this.events.push(SimEvent.Emerge, ex, ey, beetle ? 1 : 0);
     this.emerging--;
   }
 

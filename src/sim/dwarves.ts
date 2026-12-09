@@ -13,6 +13,7 @@
 // pushing outward) per second of walking and mining, so dwarves take rich
 // ore when it is worth the trip and otherwise widen the tunnels nearby.
 
+import { SimEvent } from "./events.ts";
 import { FLOW_DX, FLOW_DY } from "./flow.ts";
 import { Resource, RESOURCE_COUNT, unitsAt, yieldOf } from "./resources.ts";
 import { Tile } from "./tilemap.ts";
@@ -283,6 +284,7 @@ function mine(world: World, i: number): void {
   const kind = map.kind[target] ?? 0;
   if (!map.mine(tx, ty, minePower(world, kind))) return;
   release(world, i);
+  world.events.push(SimEvent.Break, tx + 0.5, ty + 0.5, kind);
   collect(world, i, kind, tx, ty);
   // Chain mining: the break may run on into a neighbour of the same kind.
   if (world.mods.chainChance > 0) {
@@ -294,6 +296,7 @@ function mine(world: World, i: number): void {
       if (map.kind[n] !== kind || !map.isMineable(n) || (world.reserved[n] ?? -1) !== -1) continue;
       if (!world.rng.chance(world.mods.chainChance)) continue;
       map.mine(nx, ny, 0xffff);
+      world.events.push(SimEvent.Break, nx + 0.5, ny + 0.5, kind);
       collect(world, i, kind, nx, ny);
       world.minedTiles++;
       break;
@@ -334,6 +337,8 @@ function deposit(world: World, i: number): void {
   const { dwarves, mods } = world;
   const coal = dwarves.bag[i * RESOURCE_COUNT + Resource.Coal] ?? 0;
   const stone = dwarves.bag[i * RESOURCE_COUNT + Resource.Stone] ?? 0;
+  const units = dwarves.bagCount[i] ?? 0;
+  if (units > 0) world.events.push(SimEvent.Deposit, dwarves.x[i] ?? 0, dwarves.y[i] ?? 0, units);
   for (let r = 0; r < RESOURCE_COUNT; r++) {
     world.stock[r] = (world.stock[r] ?? 0) + (dwarves.bag[i * RESOURCE_COUNT + r] ?? 0);
     dwarves.bag[i * RESOURCE_COUNT + r] = 0;
