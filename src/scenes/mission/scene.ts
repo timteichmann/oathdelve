@@ -21,6 +21,8 @@ import { measure, perf } from "../../engine/perf.ts";
 import type { Scene } from "../../engine/scenes.ts";
 import { FLASH, FLIP, SpriteSheet } from "../../engine/sprites.ts";
 import { CREATURES } from "../../art/creatures.ts";
+import { dwarfSheet, randomLook } from "../../art/dwarves.ts";
+import { Rng } from "../../engine/rng.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
 import { DwarfState } from "../../sim/dwarves.ts";
 import { offerOaths } from "../../sim/oaths.ts";
@@ -30,7 +32,7 @@ import type { GameMenu } from "../ui/menu.ts";
 import type { Panels } from "../ui/panels.ts";
 import { Hud, nextSpeed, SPEEDS } from "./hud.ts";
 import { Lighting } from "./lighting.ts";
-import { MissionSounds } from "./sounds.ts";
+import { MissionSounds, STRIKE, SWING } from "./sounds.ts";
 import { TerrainRenderer } from "./terrain.ts";
 
 /** Tapping rock digs it open (?dig in the URL): a debug aid. */
@@ -98,9 +100,22 @@ export function missionScene(
   const sprites = new SpriteSheet(CREATURES);
   const enemySprite = [sprites.id("goblin"), sprites.id("beetle")];
   const enemyGlow = [sprites.id("goblinEyes"), sprites.id("beetleGlow")];
-  const dwarfSprite = sprites.id("dwarf");
-  const dwarfMine = sprites.id("dwarfMine");
-  const sack = sprites.id("sack");
+  // Every dwarf looks different; looks follow from the mission's seed.
+  const dwarfSheets: SpriteSheet[] = [];
+  const dwarfLook = (i: number): SpriteSheet => {
+    let sheet = dwarfSheets[i];
+    if (!sheet) {
+      const look = randomLook(new Rng(Math.imul(setup.seed + 1, 2654435761) ^ Math.imul(i + 1, 40503)));
+      sheet = new SpriteSheet(dwarfSheet(look));
+      dwarfSheets[i] = sheet;
+    }
+    return sheet;
+  };
+  const anim = { idle: 0, walk: 0, carry: 0, mine: 0 };
+  {
+    const sample = dwarfLook(0);
+    for (const name of Object.keys(anim) as (keyof typeof anim)[]) anim[name] = sample.id(name);
+  }
   const hud = new Hud(ui.font, ui.panels);
   const camp = bakeCamp();
   const bolt = bakeBolt();
@@ -201,14 +216,22 @@ export function missionScene(
           const i = e - DWARF_OFFSET;
           const x = lerp(dwarves.prevX[i] ?? 0, dwarves.x[i] ?? 0, alpha);
           const sx = camera.screenX(x * TILE_PX);
-          const flip = (dwarves.vx[i] ?? 0) < 0 ? FLIP : 0;
+          const sheet = dwarfLook(i);
           const moving = dwarves.x[i] !== dwarves.prevX[i] || dwarves.y[i] !== dwarves.prevY[i];
-          if (dwarves.state[i] === DwarfState.Mine) {
-            sprites.draw(ctx, dwarfMine, ((step + i * 5) >> 3) & 1, flip, sx, sy, zoom);
+          const target = dwarves.target[i] ?? -1;
+          if (dwarves.state[i] === DwarfState.Mine && target >= 0) {
+            // Face the rock and swing in time with the pick's sound.
+            const tx = (target % world.map.width) + 0.5;
+            const flip = Math.abs(tx - x) > 0.3 ? (tx < x ? FLIP : 0) : (dwarves.vx[i] ?? 0) < 0 ? FLIP : 0;
+            const phase = (step + i * 5) % SWING;
+            const frame = phase >= STRIKE && phase < STRIKE + 6 ? 2 : phase >= STRIKE - 2 && phase < STRIKE ? 1 : 0;
+            sheet.draw(ctx, anim.mine, frame, flip, sx, sy, zoom);
           } else {
-            sprites.draw(ctx, dwarfSprite, moving ? ((step + i * 5) >> 3) & 1 : 0, flip, sx, sy, zoom);
+            const flip = (dwarves.vx[i] ?? 0) < 0 ? FLIP : 0;
+            const carrying = (dwarves.bagCount[i] ?? 0) > 0;
+            if (moving) sheet.draw(ctx, carrying ? anim.carry : anim.walk, ((step + i * 5) >> 3) & 3, flip, sx, sy, zoom);
+            else sheet.draw(ctx, anim.idle, (step + i * 37) % 200 < 7 ? 1 : 0, flip, sx, sy, zoom);
           }
-          if ((dwarves.bagCount[i] ?? 0) > 0) sprites.draw(ctx, sack, 0, 0, sx, sy - 11 * zoom, zoom);
         }
       }
     }

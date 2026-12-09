@@ -17,9 +17,9 @@ import { oathKept } from "../../sim/oaths.ts";
 import { Tile } from "../../sim/tilemap.ts";
 import type { World } from "../../sim/world.ts";
 
-/** The steps of a dwarf's swing at which the pick strikes (frame 1 of the mining sprite starts). */
-const SWING = 16;
-const STRIKE = 8;
+/** Steps of a dwarf's pickaxe swing, and the step in it at which the pick strikes. */
+export const SWING = 16;
+export const STRIKE = 8;
 /** How far a sound carries beyond the screen's edge, in screens. */
 const REACH = 0.6;
 /** Pitch of a breaking tile by kind: heavier ores sound deeper. */
