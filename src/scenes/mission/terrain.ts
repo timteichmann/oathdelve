@@ -7,7 +7,7 @@
 
 import { bake, release } from "../../engine/bake.ts";
 import type { Camera } from "../../engine/camera.ts";
-import { bakeTerrainAtlas, TerrainCell, TILE_PX } from "../../art/terrain.ts";
+import { bakeTerrainAtlas, decorAt, GLOWING_DECOR, TerrainCell, TILE_PX } from "../../art/terrain.ts";
 import { Tile, type TileMap } from "../../sim/tilemap.ts";
 
 const CHUNK = 16;
@@ -28,8 +28,12 @@ export class TerrainRenderer {
   private readonly dirty: Uint8Array;
   private cursor = 0;
 
-  constructor(map: TileMap) {
+  /** Tiles kept free of clutter (such as the camp's). */
+  private readonly clear: (x: number, y: number) => boolean;
+
+  constructor(map: TileMap, clear: (x: number, y: number) => boolean = () => false) {
     this.map = map;
+    this.clear = clear;
     this.cols = Math.ceil(map.width / CHUNK);
     this.rows = Math.ceil(map.height / CHUNK);
     this.chunks = new Array<ImageBitmap | undefined>(this.cols * this.rows).fill(undefined);
@@ -41,6 +45,29 @@ export class TerrainRenderer {
   drawCell(ctx: CanvasRenderingContext2D, camera: Camera, cell: number, tx: number, ty: number): void {
     const size = TILE_PX * camera.zoom;
     ctx.drawImage(this.atlas, cell * TILE_PX, 0, TILE_PX, TILE_PX, camera.screenX(tx * TILE_PX), camera.screenY(ty * TILE_PX), size, size);
+  }
+
+  /**
+   * Calls `glow(tx, ty, kind)` for each glowing piece of clutter on open
+   * ground in view (kind counts from the first glowing one).
+   */
+  glowsInView(camera: Camera, glow: (tx: number, ty: number, kind: number) => void): void {
+    const { map } = this;
+    const x0 = Math.max(0, Math.floor(camera.worldX(0) / TILE_PX));
+    const y0 = Math.max(0, Math.floor(camera.worldY(0) / TILE_PX));
+    const x1 = Math.min(map.width - 1, Math.floor(camera.worldX(camera.viewWidth) / TILE_PX));
+    const y1 = Math.min(map.height - 1, Math.floor(camera.worldY(camera.viewHeight) / TILE_PX));
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if (map.kind[map.index(x, y)] !== Tile.Floor) continue;
+        const decor = this.decor(x, y);
+        if (decor >= GLOWING_DECOR) glow(x, y, decor - GLOWING_DECOR);
+      }
+    }
+  }
+
+  private decor(x: number, y: number): number {
+    return this.clear(x, y) ? -1 : decorAt(x, y);
   }
 
   /** Marks chunks touched by map changes since the last call. */
@@ -99,20 +126,31 @@ export class TerrainRenderer {
           const kind = map.kind[map.index(x, y)];
           const openLeft = map.isOpen(x - 1, y);
           const openRight = map.isOpen(x + 1, y);
+          const openAbove = map.isOpen(x, y - 1);
+          const openBelow = map.isOpen(x, y + 1);
           if (kind === Tile.Floor) {
-            put(TerrainCell.Floor + variant(x, y, 4), px, py);
-            if (!map.isOpen(x, y - 1)) put(TerrainCell.FloorShadowTop, px, py);
+            put(TerrainCell.Floor + variant(x, y, 6), px, py);
+            const decor = this.decor(x, y);
+            if (decor >= 0) put(TerrainCell.Decor + decor, px, py);
+            if (!openAbove) put(TerrainCell.FloorShadowTop, px, py);
             if (!openLeft) put(TerrainCell.FloorShadowLeft, px, py);
             if (!openRight) put(TerrainCell.FloorShadowRight, px, py);
           } else {
             const bedrock = kind === Tile.Bedrock;
-            put(bedrock ? TerrainCell.Bedrock + variant(x, y, 2) : TerrainCell.Rock + variant(x, y, 4), px, py);
+            put(bedrock ? TerrainCell.Bedrock + variant(x, y, 2) : TerrainCell.Rock + variant(x, y, 6), px, py);
+            const ore = kind !== undefined && kind >= Tile.Coal && kind !== Tile.Vault ? kind - Tile.Coal : -1;
             if (kind === Tile.Vault) put(TerrainCell.Vault, px, py);
-            else if (kind !== undefined && kind >= Tile.Coal) put(TerrainCell.Ore + kind - Tile.Coal, px, py);
-            if (map.isOpen(x, y - 1)) put(TerrainCell.Rim, px, py);
+            else if (ore >= 0) put(TerrainCell.Ore + ore, px, py);
+            if (!openAbove && !openBelow && !openLeft && !openRight) put(TerrainCell.RockDeep, px, py);
+            if (openAbove) put(TerrainCell.Rim, px, py);
             if (openLeft) put(TerrainCell.EdgeLeft, px, py);
             if (openRight) put(TerrainCell.EdgeRight, px, py);
-            if (map.isOpen(x, y + 1)) put(bedrock ? TerrainCell.BedrockFace : TerrainCell.Face, px, py);
+            if (openAbove && openLeft) put(TerrainCell.CornerLeft, px, py);
+            if (openAbove && openRight) put(TerrainCell.CornerRight, px, py);
+            if (openBelow && kind !== Tile.Vault) {
+              put(bedrock ? TerrainCell.BedrockFace : TerrainCell.Face + variant(x, y, 3), px, py);
+              if (ore >= 0) put(TerrainCell.FaceOre + ore, px, py);
+            }
           }
         }
       }

@@ -95,7 +95,8 @@ export function missionScene(
   const camera = new Camera(MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, view.width, view.height, 1, 4);
   camera.centreOn((layout.campX + 0.5) * TILE_PX, (layout.campY + 0.5) * TILE_PX);
 
-  const terrain = new TerrainRenderer(world.map);
+  // The camp's ground is swept clean.
+  const terrain = new TerrainRenderer(world.map, (x, y) => Math.abs(x - world.campX) <= 2 && Math.abs(y - world.campY) <= 2);
   const lighting = new Lighting(world.map);
   const sprites = new SpriteSheet(CREATURES);
   // Sprite ids of each kind's looks, picked by an enemy's serial number.
@@ -288,8 +289,26 @@ export function missionScene(
         const y = lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha);
         lighting.add(x, y - 0.3, 4, 0.8, false);
       }
+      // Glowing mushrooms and crystals light a little round themselves.
+      terrain.glowsInView(camera, (tx, ty) => lighting.add(tx + 0.5, ty + 0.6, 2, 0.4, false));
       lighting.draw(ctx, camera);
     });
+
+    // Glowing clutter and vault runes shine through the dark, pulsing gently.
+    ctx.globalCompositeOperation = "lighter";
+    const now = performance.now() / 1000;
+    terrain.glowsInView(camera, (tx, ty, kind) => {
+      ctx.globalAlpha = 0.65 + 0.35 * Math.sin(now * 1.7 + tx * 1.3 + ty * 0.7);
+      terrain.drawCell(ctx, camera, TerrainCell.DecorGlow + kind, tx, ty);
+    });
+    for (const v of world.vaults) {
+      if (world.map.kind[v] !== Tile.Vault) continue;
+      const vx = v % world.map.width;
+      ctx.globalAlpha = 0.6 + 0.4 * Math.sin(now * 2.3 + vx);
+      terrain.drawCell(ctx, camera, TerrainCell.VaultGlow, vx, (v - vx) / world.map.width);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
 
     // Eyes and shell spots glow, so enemies can be seen in the dark.
     // Goblins blink now and then.
