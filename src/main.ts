@@ -3,6 +3,7 @@
 
 import { BakedLayer } from "./engine/bake.ts";
 import { DESIGN_HEIGHT, DESIGN_WIDTH, Display } from "./engine/display.ts";
+import { perf } from "./engine/perf.ts";
 
 console.info(`oathdelve ${__APP_VERSION__} (${__APP_BUILD__})`);
 
@@ -18,6 +19,7 @@ function draw(): void {
     bg.fillRect(layout.designX, layout.designY, DESIGN_WIDTH, DESIGN_HEIGHT);
   });
   ctx.drawImage(image, 0, 0);
+  perf?.set("display", `${layout.width}x${layout.height} @${layout.scale}x`);
 }
 
 display.onResize(draw);
