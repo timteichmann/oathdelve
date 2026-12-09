@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
-import { defenceDps, Foreboding, foresee, GRIM_AT, Omen, omenOf, UNEASY_AT } from "./forecast.ts";
+import { defenceDps, Foreboding, foresee, GRIM_AT, OMEN_HOLD, Omen, omenOf, UNEASY_AT } from "./forecast.ts";
 import { generateMine } from "./generate.ts";
 import { STEPS_PER_SECOND, World } from "./world.ts";
 
@@ -108,10 +108,10 @@ describe("foreboding", () => {
     calm();
     expect(foreboding.update(world)).toBeUndefined();
     expect(foreboding.omen).toBe(Omen.Calm);
-    // Held: the alarm on the third grim check in a row, then quiet.
+    // Held: the alarm once the omen has held OMEN_HOLD checks in a row, then quiet.
     grim();
-    const said = [foreboding.update(world), foreboding.update(world), foreboding.update(world), foreboding.update(world)];
-    expect(said).toEqual([undefined, undefined, "grim", undefined]);
+    const said = Array.from({ length: OMEN_HOLD + 1 }, () => foreboding.update(world));
+    expect(said).toEqual([...Array.from({ length: OMEN_HOLD - 1 }, () => undefined), "grim", undefined]);
     expect(foreboding.omen).toBe(Omen.Grim);
     // A wave starting under a grim omen is called out again.
     world.wave = 16;

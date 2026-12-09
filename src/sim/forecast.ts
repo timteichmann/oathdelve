@@ -30,7 +30,7 @@ export type Omen = (typeof Omen)[keyof typeof Omen];
 
 /** Share of the camp's hit points the coming fight is expected to cost, from which it is uneasy / grim. */
 export const UNEASY_AT = 0.8;
-export const GRIM_AT = 2;
+export const GRIM_AT = 2.5;
 
 /** Seconds between two enemies of a wave emerging (EMERGE_INTERVAL steps). */
 const EMERGE_SECONDS = 15 / STEPS_PER_SECOND;
@@ -255,7 +255,7 @@ export function omenOf(ratio: number): Omen {
 }
 
 /** Checks a second apart for which the omen must hold before it counts (no flicker). */
-export const OMEN_HOLD = 3;
+export const OMEN_HOLD = 5;
 /** Least seconds between two grim warnings. */
 export const WARN_COOLDOWN = 30;
 
