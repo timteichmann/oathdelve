@@ -37,6 +37,10 @@ export class Enemies {
   readonly attack: Int32Array;
   /** Step of the last hit taken (for the hit flash), or -1. */
   readonly hitStep: Int32Array;
+  /** A running number per spawn: a stable identity across swap-removal (e.g. for looks). */
+  readonly serial: Int32Array;
+  /** Enemies spawned so far. */
+  spawned = 0;
 
   constructor(capacity: number) {
     this.capacity = capacity;
@@ -50,6 +54,7 @@ export class Enemies {
     this.hp = new Int32Array(capacity);
     this.attack = new Int32Array(capacity);
     this.hitStep = new Int32Array(capacity);
+    this.serial = new Int32Array(capacity);
   }
 
   /** Adds an enemy and returns its index, or -1 when the pool is full. */
@@ -64,6 +69,7 @@ export class Enemies {
     this.hp[i] = hp;
     this.attack[i] = 0;
     this.hitStep[i] = -1;
+    this.serial[i] = this.spawned++;
     return i;
   }
 
@@ -81,5 +87,6 @@ export class Enemies {
     this.hp[i] = this.hp[last] ?? 0;
     this.attack[i] = this.attack[last] ?? 0;
     this.hitStep[i] = this.hitStep[last] ?? -1;
+    this.serial[i] = this.serial[last] ?? 0;
   }
 }
