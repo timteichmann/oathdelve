@@ -41,7 +41,8 @@ export class TileMap {
   readonly width: number;
   readonly height: number;
   readonly kind: Uint8Array;
-  readonly hp: Uint16Array;
+  /** Hit points left; fractional, since pick power is scaled by upgrades. */
+  readonly hp: Float64Array;
   private log: Int32Array;
   /** Number of entries in the change log; a consumer's cursor counts up to it. */
   changeCount = 0;
@@ -50,7 +51,7 @@ export class TileMap {
     this.width = width;
     this.height = height;
     this.kind = new Uint8Array(width * height).fill(fill);
-    this.hp = new Uint16Array(width * height).fill(HIT_POINTS[fill]);
+    this.hp = new Float64Array(width * height).fill(HIT_POINTS[fill]);
     this.log = new Int32Array(64);
   }
 

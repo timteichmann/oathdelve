@@ -23,6 +23,18 @@ describe("TileMap", () => {
     expect(map.mine(2, 2, 60)).toBe(false);
   });
 
+  it("keeps fractional damage, so rock never ends up solid with no hit points", () => {
+    const map = new TileMap(4, 4);
+    let hits = 0;
+    while (!map.mine(1, 1, 2.3)) {
+      hits++;
+      expect(map.isMineable(map.index(1, 1))).toBe(true);
+    }
+    // 100 hit points at 2.3 a hit: the 44th hit breaks it.
+    expect(hits + 1).toBe(44);
+    expect(map.isOpen(1, 1)).toBe(true);
+  });
+
   it("cannot mine bedrock or outside the map", () => {
     const map = new TileMap(3, 3, Tile.Bedrock);
     expect(map.mine(1, 1, 1000)).toBe(false);
