@@ -100,6 +100,7 @@ export function runMission(display: Display, params: URLSearchParams): void {
     tap: (x, y) => {
       const action = hud.tap(world, x, y, performance.now());
       if (action === "recall") world.enqueue({ kind: "recall" });
+      if (typeof action === "object") world.enqueue({ kind: "choose", option: action.choose });
       if (action === "again") {
         params.set("seed", String(seed + 1));
         location.search = params.toString();

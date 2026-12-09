@@ -18,3 +18,13 @@ describe("t", () => {
     }
   });
 });
+
+describe("upgrade texts", () => {
+  it("exist for every upgrade", async () => {
+    const { UPGRADES } = await import("../sim/upgrades.ts");
+    for (const u of UPGRADES) {
+      expect(EN[`upgrade.${u.id}.name` as keyof typeof EN], u.id).toBeDefined();
+      expect(EN[`upgrade.${u.id}.text` as keyof typeof EN], u.id).toBeDefined();
+    }
+  });
+});

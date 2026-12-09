@@ -10,10 +10,12 @@ import { INK, INK_FADED, INK_RED, scrollInterior } from "../../art/scroll.ts";
 import type { PixelFont } from "../../engine/font.ts";
 import { t } from "../../lang/index.ts";
 import { RESOURCE_COUNT } from "../../sim/resources.ts";
+import { Rarity, UPGRADES } from "../../sim/upgrades.ts";
 import { DANGER_TIERS, FAILURE_KEEP, payoutMultiplier, type World } from "../../sim/world.ts";
+import type { StringKey } from "../../lang/index.ts";
 import type { Scrolls } from "../ui/scroll.ts";
 
-export type HudAction = "recall" | "again";
+export type HudAction = "recall" | "again" | { readonly choose: number };
 
 interface Rect {
   x: number;
@@ -51,6 +53,7 @@ export class Hud {
   private readonly scrolls: Scrolls;
   private recallButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private againButton: Rect | undefined;
+  private cards: Rect[] = [];
   /** Time until which a tap on Recall confirms it. */
   private armedUntil = 0;
 
@@ -62,6 +65,10 @@ export class Hud {
   /** Handles a tap; returns the action it triggers, or undefined if it missed the HUD. */
   tap(world: World, x: number, y: number, now: number): HudAction | "handled" | undefined {
     if (this.againButton) return inside(this.againButton, x, y) ? "again" : "handled";
+    if (world.offer.length > 0) {
+      const k = this.cards.findIndex((card) => inside(card, x, y));
+      return k >= 0 && k < world.offer.length ? { choose: k } : "handled";
+    }
     if (!inside(this.recallButton, x, y)) return undefined;
     if (world.status !== "running") return "handled";
     if (now < this.armedUntil) {
@@ -77,6 +84,8 @@ export class Hud {
     this.drawBottom(ctx, world, width, height, now);
     if (world.status === "succeeded" || world.status === "failed") this.drawEnd(ctx, world, width, height);
     else this.againButton = undefined;
+    if (world.offer.length > 0 && !this.againButton) this.drawOffer(ctx, world, width, height);
+    else this.cards = [];
   }
 
   private text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, color = INK, align: "left" | "center" | "right" = "left"): void {
@@ -135,6 +144,43 @@ export class Hud {
     const label = world.status === "running" ? t(armed ? "hud.recallSure" : "hud.recall") : t("hud.recalling");
     const color = world.status !== "running" ? INK_FADED : armed ? INK_RED : INK;
     this.text(ctx, label, this.recallButton.x + Math.floor(buttonW / 2), y + Math.floor((h - 7) / 2), color, "center");
+  }
+
+  private drawOffer(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
+    ctx.fillStyle = "rgba(8, 5, 12, 0.65)";
+    ctx.fillRect(0, 0, width, height);
+    const w = Math.min(width - 10, 180);
+    const x = Math.floor((width - w) / 2);
+    const inner = scrollInterior(w, 100);
+    // Lay the cards out first to centre the whole stack.
+    const cards = world.offer.map((index) => {
+      const upgrade = UPGRADES[index];
+      const id = upgrade?.id ?? "";
+      const rarity = upgrade?.rarity ?? Rarity.Common;
+      const lines = this.font.wrap(t(`upgrade.${id}.text` as StringKey), inner.w).slice(0, 3);
+      const h = (lines.length + 1) * LINE + 2 * inner.y + 1;
+      return { id, rarity, lines, h };
+    });
+    const gap = 4;
+    const titleH = 2 * LINE + 6;
+    const total = titleH + cards.reduce((n, c) => n + c.h + gap, 0);
+    let y = Math.max(42, Math.floor((height - total) / 2));
+    const shadow = "#000000";
+    this.font.draw(ctx, t("levelUp.title", { level: world.level - world.pendingLevelUps + 1 }), width >> 1, y, { color: "#ffe9a8", shadow, align: "center" });
+    this.font.draw(ctx, t("levelUp.subtitle"), width >> 1, y + LINE, { color: "#d9c08a", shadow, align: "center" });
+    y += titleH;
+    this.cards = [];
+    for (const card of cards) {
+      this.scrolls.draw(ctx, x, y, w, card.h);
+      const ix = x + inner.x;
+      const iy = y + inner.y;
+      const special = card.rarity >= Rarity.Rare;
+      this.text(ctx, t(`upgrade.${card.id}.name` as StringKey), ix, iy, special ? INK_RED : INK);
+      this.text(ctx, t(`rarity.${card.rarity}` as StringKey), ix + inner.w, iy, INK_FADED, "right");
+      this.font.drawLines(ctx, card.lines, ix, iy + LINE, { color: INK_FADED });
+      this.cards.push({ x, y, w, h: card.h });
+      y += card.h + gap;
+    }
   }
 
   private drawEnd(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
