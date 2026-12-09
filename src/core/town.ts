@@ -1,0 +1,138 @@
+// SPDX-FileCopyrightText: 2026 Tim Teichmann
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The town's rules: what buildings cost and do, smelting steel, inscribing
+// runes, choosing the loadout, and banking what a mission brings home. All
+// pure functions on Progress, so they are easy to test.
+
+import { Resource } from "../sim/resources.ts";
+import { runeById } from "../sim/runes.ts";
+import type { MissionSetup } from "../sim/setup.ts";
+import type { BuildingId, Good, Progress } from "./progress.ts";
+
+export type Cost = Partial<Record<Good, number>>;
+
+export interface BuildingDef {
+  readonly id: BuildingId;
+  readonly maxLevel: number;
+  /** What it costs to reach `level` (1 = building it). */
+  readonly cost: (level: number) => Cost;
+}
+
+export const BUILDING_DEFS: readonly BuildingDef[] = [
+  { id: "hall", maxLevel: 5, cost: (l) => ({ stone: 40 * l * l, gold: 5 * (l - 1) * l }) },
+  { id: "tavern", maxLevel: 4, cost: (l) => ({ stone: 30 * l, coal: 15 * l, gold: 4 * l }) },
+  { id: "smelter", maxLevel: 3, cost: (l) => ({ stone: 40 * l, iron: 10 * l, coal: 10 * l }) },
+  { id: "smithy", maxLevel: 5, cost: (l) => ({ stone: 30 * l, iron: 20 * l, steel: 5 * (l - 1) * l }) },
+  { id: "runestone", maxLevel: 3, cost: (l) => ({ stone: 50 * l, gems: 3 * l, trophies: 20 * l }) },
+];
+
+export function buildingDef(id: BuildingId): BuildingDef {
+  const def = BUILDING_DEFS.find((d) => d.id === id);
+  if (!def) throw new Error(`unknown building ${id}`);
+  return def;
+}
+
+export function canAfford(progress: Progress, cost: Cost): boolean {
+  return Object.entries(cost).every(([good, n]) => (progress.goods[good as Good] ?? 0) >= (n ?? 0));
+}
+
+function pay(progress: Progress, cost: Cost): void {
+  for (const [good, n] of Object.entries(cost)) progress.goods[good as Good] -= n ?? 0;
+}
+
+export type UpgradeBlock = "max" | "hall" | "cost";
+
+/** Why a building cannot be raised to its next level, or undefined if it can. */
+export function upgradeBlock(progress: Progress, id: BuildingId): UpgradeBlock | undefined {
+  const def = buildingDef(id);
+  const next = progress.buildings[id] + 1;
+  if (next > def.maxLevel) return "max";
+  // The hall is the town's level: no other building may outgrow it.
+  if (id !== "hall" && next > progress.buildings.hall) return "hall";
+  if (!canAfford(progress, def.cost(next))) return "cost";
+  return undefined;
+}
+
+/** Raises a building one level if possible. Returns true on success. */
+export function upgradeBuilding(progress: Progress, id: BuildingId): boolean {
+  if (upgradeBlock(progress, id) !== undefined) return false;
+  const next = progress.buildings[id] + 1;
+  pay(progress, buildingDef(id).cost(next));
+  progress.buildings[id] = next;
+  return true;
+}
+
+/** Iron and coal for one batch, and the steel it gives at a smelter level. */
+export const SMELT_IRON = 2;
+export const SMELT_COAL = 1;
+export function steelPerBatch(level: number): number {
+  return level;
+}
+
+/** Smelts as many batches as the stores allow. Returns the steel made. */
+export function smelt(progress: Progress): number {
+  const level = progress.buildings.smelter;
+  if (level === 0) return 0;
+  const batches = Math.min(Math.floor(progress.goods.iron / SMELT_IRON), Math.floor(progress.goods.coal / SMELT_COAL));
+  progress.goods.iron -= batches * SMELT_IRON;
+  progress.goods.coal -= batches * SMELT_COAL;
+  const steel = batches * steelPerBatch(level);
+  progress.goods.steel += steel;
+  return steel;
+}
+
+/** Inscribes a rune with Oath scrolls. Returns true on success. */
+export function inscribe(progress: Progress, id: string): boolean {
+  const rune = runeById(id);
+  if (!rune || progress.buildings.runestone === 0 || progress.runes.includes(id) || progress.scrolls < rune.cost) return false;
+  progress.scrolls -= rune.cost;
+  progress.runes.push(id);
+  return true;
+}
+
+/** Runes that can be taken on a mission: one per rune stone level. */
+export function loadoutSlots(progress: Progress): number {
+  return progress.buildings.runestone;
+}
+
+/** Puts an inscribed rune into the loadout, or takes it out. */
+export function toggleLoadout(progress: Progress, id: string): boolean {
+  const at = progress.loadout.indexOf(id);
+  if (at >= 0) {
+    progress.loadout.splice(at, 1);
+    return true;
+  }
+  if (!progress.runes.includes(id) || progress.loadout.length >= loadoutSlots(progress)) return false;
+  progress.loadout.push(id);
+  return true;
+}
+
+export const BASE_DWARVES = 5;
+
+/** The next mission's setup from the town's state. */
+export function missionSetup(progress: Progress): MissionSetup {
+  return {
+    seed: progress.nextSeed,
+    dwarves: BASE_DWARVES + progress.buildings.tavern,
+    smithy: progress.buildings.smithy,
+    runes: progress.loadout.slice(0, loadoutSlots(progress)),
+  };
+}
+
+/** Banks a finished mission: its payout and scrolls (both zero after a failure). */
+export function bankMission(progress: Progress, payout: ArrayLike<number>, scrolls: number, succeeded: boolean): void {
+  const goods: [Good, number][] = [
+    ["stone", Resource.Stone],
+    ["coal", Resource.Coal],
+    ["iron", Resource.Iron],
+    ["gold", Resource.Gold],
+    ["gems", Resource.Gem],
+    ["trophies", Resource.Trophy],
+  ];
+  for (const [good, r] of goods) progress.goods[good] += payout[r] ?? 0;
+  progress.scrolls += scrolls;
+  progress.missions++;
+  if (succeeded) progress.successes++;
+  progress.nextSeed = (progress.nextSeed % 0x7ffffffe) + 1;
+}
