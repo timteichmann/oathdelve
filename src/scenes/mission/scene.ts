@@ -186,8 +186,8 @@ export function runMission(display: Display, params: URLSearchParams): void {
       const age = step - (defense.shotStep[s] ?? -1000) + alpha;
       if (age < 0 || age > BOLT_STEPS) continue;
       const t = age / BOLT_STEPS;
-      const bx = lerp(campPx, (defense.shotX[s] ?? 0) * TILE_PX, t);
-      const by = lerp(campPy - 12, (defense.shotY[s] ?? 0) * TILE_PX - 5, t);
+      const bx = lerp((defense.shotFromX[s] ?? 0) * TILE_PX, (defense.shotX[s] ?? 0) * TILE_PX, t);
+      const by = lerp((defense.shotFromY[s] ?? 0) * TILE_PX - 12, (defense.shotY[s] ?? 0) * TILE_PX - 5, t);
       ctx.drawImage(bolt, camera.screenX(bx) - zoom, camera.screenY(by) - zoom, 3 * zoom, 3 * zoom);
     }
 

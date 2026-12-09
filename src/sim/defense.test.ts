@@ -30,7 +30,7 @@ describe("the ballista", () => {
     expect(world.enemies.hp[1]).toBe((ENEMY_KINDS[0]?.hp ?? 0) - BALLISTA_DAMAGE);
     expect(world.enemies.hp[0]).toBe(ENEMY_KINDS[0]?.hp);
     expect(world.enemies.hp[2]).toBe(ENEMY_KINDS[0]?.hp);
-    expect(world.defense.cooldown).toBe(BALLISTA_RELOAD);
+    expect(world.defense.cooldowns[0]).toBe(BALLISTA_RELOAD);
   });
 
   it("kills enemies and banks their trophies", () => {

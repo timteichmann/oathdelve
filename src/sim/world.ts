@@ -11,6 +11,7 @@ import type { Command, LoggedCommand } from "./commands.ts";
 import { Defense, updateDefense } from "./defense.ts";
 import { allHome, Dwarves, recallDwarves, updateDwarves } from "./dwarves.ts";
 import { Enemies, ENEMY_KINDS } from "./enemies.ts";
+import { baseMods, type Mods } from "./mods.ts";
 import { FLOW_DX, FLOW_DY, FlowField } from "./flow.ts";
 import { SpatialGrid } from "./grid.ts";
 import { PathFinder } from "./paths.ts";
@@ -81,6 +82,8 @@ export class World {
   readonly enemies: Enemies;
   readonly dwarves: Dwarves;
   readonly defense = new Defense();
+  /** The numbers upgrades change. */
+  readonly mods: Mods = baseMods();
   readonly paths: PathFinder;
   /** Per tile: the dwarf that reserved it for mining, or -1. */
   readonly reserved: Int32Array;

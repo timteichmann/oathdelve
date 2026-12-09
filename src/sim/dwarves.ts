@@ -15,6 +15,7 @@
 
 import { FLOW_DX, FLOW_DY } from "./flow.ts";
 import { RESOURCE_COUNT, unitsAt, yieldOf } from "./resources.ts";
+import { Tile } from "./tilemap.ts";
 import type { World } from "./world.ts";
 
 export const DwarfState = {
@@ -151,7 +152,9 @@ export function chooseWork(world: World, i: number): boolean {
   const { dwarves, map, paths, reserved } = world;
   const w = map.width;
   const here = map.index(Math.floor(dwarves.x[i] ?? 0), Math.floor(dwarves.y[i] ?? 0));
-  paths.search(here, SEARCH_COST);
+  const { mods } = world;
+  const speed = DWARF_SPEED * mods.dwarfSpeed;
+  paths.search(here, SEARCH_COST + mods.searchCost);
   let bestScore = 0;
   let bestRock = -1;
   let bestSpot = -1;
@@ -159,7 +162,7 @@ export function chooseWork(world: World, i: number): boolean {
     const spot = paths.order[k] ?? 0;
     const sx = spot % w;
     const sy = (spot - sx) / w;
-    const walkSeconds = paths.costTo(spot) / 10 / DWARF_SPEED;
+    const walkSeconds = paths.costTo(spot) / 10 / speed;
     for (let f = 0; f < 4; f++) {
       const rx = sx + (FACE_X[f] ?? 0);
       const ry = sy + (FACE_Y[f] ?? 0);
@@ -170,7 +173,7 @@ export function chooseWork(world: World, i: number): boolean {
       if (!found) continue;
       const distance = world.campDistance(rx, ry);
       const reward = found.value * unitsAt(distance) + EXPLORE_BONUS * distance;
-      const mineSeconds = (map.hp[rock] ?? 0) / MINE_POWER / 60;
+      const mineSeconds = (map.hp[rock] ?? 0) / minePower(world, map.kind[rock] ?? 0) / 60;
       const score = reward / (walkSeconds + mineSeconds + 1);
       // Strictly better only: ties keep the earlier (cheaper) candidate.
       if (score > bestScore) {
@@ -191,6 +194,12 @@ export function chooseWork(world: World, i: number): boolean {
   return true;
 }
 
+/** Damage per step a dwarf deals to a tile of this kind. */
+export function minePower(world: World, kind: number): number {
+  const { mods } = world;
+  return MINE_POWER * mods.minePower * (kind >= Tile.Coal ? mods.orePower : 1);
+}
+
 /** Moves dwarf i toward (tx, ty); returns true on arrival. */
 function moveToward(world: World, i: number, tx: number, ty: number): boolean {
   const { dwarves } = world;
@@ -199,7 +208,8 @@ function moveToward(world: World, i: number, tx: number, ty: number): boolean {
   const dx = tx - x;
   const dy = ty - y;
   const length = Math.sqrt(dx * dx + dy * dy);
-  const step = DWARF_SPEED * DT;
+  const speed = DWARF_SPEED * world.mods.dwarfSpeed;
+  const step = speed * DT;
   if (length <= step) {
     dwarves.x[i] = tx;
     dwarves.y[i] = ty;
@@ -209,8 +219,8 @@ function moveToward(world: World, i: number, tx: number, ty: number): boolean {
     }
     return true;
   }
-  dwarves.vx[i] = (dx / length) * DWARF_SPEED;
-  dwarves.vy[i] = (dy / length) * DWARF_SPEED;
+  dwarves.vx[i] = (dx / length) * speed;
+  dwarves.vy[i] = (dy / length) * speed;
   dwarves.x[i] = x + (dx / length) * step;
   dwarves.y[i] = y + (dy / length) * step;
   return false;
@@ -254,7 +264,7 @@ function mine(world: World, i: number): void {
   dwarves.vx[i] = tx + 0.5 - (dwarves.x[i] ?? 0);
   dwarves.vy[i] = 0;
   const kind = map.kind[target] ?? 0;
-  if (!map.mine(tx, ty, MINE_POWER)) return;
+  if (!map.mine(tx, ty, minePower(world, kind))) return;
   release(world, i);
   const found = yieldOf(kind);
   if (found) {
@@ -262,11 +272,12 @@ function mine(world: World, i: number): void {
     dwarves.bag[i * RESOURCE_COUNT + found.resource] = (dwarves.bag[i * RESOURCE_COUNT + found.resource] ?? 0) + units;
     dwarves.bagCount[i] = (dwarves.bagCount[i] ?? 0) + units;
     world.unitsMined += units;
-    world.gainXp(found.xp);
-    world.threat += found.threat;
+    world.gainXp(found.xp * world.mods.xp);
+    world.threat += found.threat * world.mods.threat;
   }
   world.minedTiles++;
-  dwarves.state[i] = (dwarves.bagCount[i] ?? 0) >= BAG_CAPACITY ? DwarfState.Return : DwarfState.Idle;
+  const capacity = BAG_CAPACITY + world.mods.bagCapacity;
+  dwarves.state[i] = (dwarves.bagCount[i] ?? 0) >= capacity ? DwarfState.Return : DwarfState.Idle;
 }
 
 function carryBack(world: World, i: number): void {
