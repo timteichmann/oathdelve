@@ -138,7 +138,7 @@ export const UPGRADES: readonly Upgrade[] = [
   trade("hoarders", Rarity.Common, 2, (m) => void ((m.oreUnits += 2), (m.ballistaReload *= 1.25))),
   trade("tunnelVision", Rarity.Uncommon, 1, (m) => void ((m.heartPull *= 2.5), (m.yield *= 0.75))),
   trade("deepGreed", Rarity.Uncommon, 2, (m) => void ((m.goldUnits += 3), (m.gemUnits += 3), (m.waveSpacing *= 0.85))),
-  trade("glassBolts", Rarity.Uncommon, 2, (m) => void ((m.ballistaDamage += 6), (m.ballistaRange -= 3), (m.ballistaReload *= 1.2))),
+  trade("meltedAxes", Rarity.Uncommon, 2, (m) => void ((m.ballistaDamage += 6), (m.guardDamage -= 6))),
   trade("overdrawnWinches", Rarity.Common, 3, (m) => void ((m.ballistaReload *= 0.7), (m.ballistaDamage -= 3))),
   trade("fortressMind", Rarity.Uncommon, 1, (m) => void ((m.ballistas += 1), (m.dwarfSpeed *= 0.85))),
   trade("berserkers", Rarity.Uncommon, 2, (m, w) => {
