@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Plays the game's sounds through Web Audio. Sounds are rendered by our own
-// synthesizer the first time they are needed (in idle moments right after
-// the audio starts) and played from buffers.
+// synthesizer, one after another right after the audio starts (in a worker
+// if the game provides one, so the frame rate never suffers), and played
+// from buffers. A sound asked for before it is ready is skipped.
 //
 // Busy moments stay listenable: a voice table caps how many sounds play at
 // once, lets important sounds take the place of minor ones, and throttles
@@ -107,6 +108,21 @@ export class VoiceTable {
   }
 }
 
+/** Renders variant `variant` of sound `id` at `rate` samples per second. */
+export type Renderer<Id extends string> = (id: Id, variant: number, rate: number) => Promise<Float32Array>;
+
+/** The seed for a sound's variant: by name, so it is the same on every load. */
+export function soundSeed(id: string, variant: number): number {
+  let seed = 0x9e3779b9 ^ variant;
+  for (let k = 0; k < id.length; k++) seed = Math.imul(seed ^ id.charCodeAt(k), 0x01000193);
+  return seed >>> 0;
+}
+
+/** Renders sounds right here, on the calling thread. */
+export function mainThreadRenderer<Id extends string>(specs: Readonly<Record<Id, SoundSpec>>): Renderer<Id> {
+  return (id, variant, rate) => Promise.resolve(specs[id].render(new Synth(rate, soundSeed(id, variant)), variant));
+}
+
 export interface PlayOptions {
   /** -1 (left) to 1 (right). */
   readonly pan?: number;
@@ -117,6 +133,8 @@ export interface PlayOptions {
 }
 
 const VOICE_LIMIT = 20;
+/** How long a sound may wait to be rendered or for the audio to start, in ms. */
+const MAX_WAIT = 250;
 /** Effects get quieter once more than this many play at once. */
 const BUSY_VOICES = 6;
 /** How long ambience takes to fade in or out, in seconds. */
@@ -124,26 +142,32 @@ const AMBIENCE_FADE = 1.2;
 
 type AudioContextClass = typeof AudioContext;
 
-export class AudioEngine {
-  private readonly specs: Readonly<Record<string, SoundSpec>>;
+export class AudioEngine<Id extends string = string> {
+  private readonly specs: Readonly<Record<Id, SoundSpec>>;
   private ctx: AudioContext | undefined;
   private effects: GainNode | undefined;
   private bed: GainNode | undefined;
   private music: GainNode | undefined;
-  private readonly buffers = new Map<string, AudioBuffer[]>();
+  private readonly buffers = new Map<Id, AudioBuffer[]>();
+  private readonly renderer: Renderer<Id>;
   private readonly table = new VoiceTable(VOICE_LIMIT);
   private soundsOn = true;
   private musicOn = true;
-  private ambienceId: string | undefined;
+  private ambienceId: Id | undefined;
   private ambienceNode: { source: AudioBufferSourceNode; gain: GainNode } | undefined;
   private rendering = false;
+  private readonly loading = new Map<Id, Promise<void>>();
+  /** Sounds asked for before they could play, and when. */
+  private readonly waiting = new Map<Id, { options: PlayOptions; since: number }>();
   private duckUntil = 0;
   private duckDepth = 0;
   /** Sounds started so far (for the smoke test). */
   played = 0;
 
-  constructor(specs: Readonly<Record<string, SoundSpec>>) {
+  /** Without a `renderer`, sounds render on the main thread. */
+  constructor(specs: Readonly<Record<Id, SoundSpec>>, renderer?: Renderer<Id>) {
     this.specs = specs;
+    this.renderer = renderer ?? mainThreadRenderer(specs);
   }
 
   /** Starts the audio on the first user gesture, and pauses it with the page. */
@@ -185,6 +209,7 @@ export class AudioEngine {
       if (!Context) return;
       const ctx = new Context({ latencyHint: "interactive" });
       this.ctx = ctx;
+      ctx.addEventListener("statechange", () => this.playWaiting());
       // A gentle limiter keeps loud moments from clipping.
       const limiter = ctx.createDynamicsCompressor();
       limiter.threshold.value = -10;
@@ -217,51 +242,64 @@ export class AudioEngine {
     if (!audible && ctx.state === "running") void ctx.suspend();
   }
 
-  /** Renders every sound ahead of need, one per idle moment, while sound is on. */
+  /** Renders every sound ahead of need, one after another, while sound is on. */
   private prerender(): void {
     if (this.rendering) return;
     this.rendering = true;
     const next = (): void => {
-      const id = Object.keys(this.specs).find((key) => !this.buffers.has(key));
+      const id = (Object.keys(this.specs) as Id[]).find((key) => !this.buffers.has(key));
       if (id === undefined || !this.soundsOn) {
         this.rendering = false;
         return;
       }
-      this.load(id);
-      setTimeout(next, 16);
+      void this.load(id).then(() => setTimeout(next, 0));
     };
-    setTimeout(next, 100);
+    next();
   }
 
-  private load(id: string): AudioBuffer[] | undefined {
+  /** Renders a sound's variants into buffers, once (later calls share the first). */
+  private load(id: Id): Promise<void> {
+    let loading = this.loading.get(id);
+    if (loading) return loading;
     const ctx = this.ctx;
     const spec = this.specs[id];
-    if (!ctx || !spec) return undefined;
-    let list = this.buffers.get(id);
-    if (list) return list;
-    list = [];
-    for (let v = 0; v < (spec.variants ?? 1); v++) {
-      // Seeded by name and variant: the same sound on every load.
-      let seed = 0x9e3779b9 ^ v;
-      for (let k = 0; k < id.length; k++) seed = Math.imul(seed ^ id.charCodeAt(k), 0x01000193);
-      const samples = spec.render(new Synth(ctx.sampleRate, seed >>> 0), v);
-      const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
-      buffer.getChannelData(0).set(samples);
-      list.push(buffer);
-    }
-    this.buffers.set(id, list);
-    return list;
+    if (!ctx) return Promise.resolve();
+    const variants = Array.from({ length: spec.variants ?? 1 }, (_, v) => this.renderer(id, v, ctx.sampleRate));
+    loading = Promise.all(variants).then(
+      (rendered) => {
+        this.buffers.set(
+          id,
+          rendered.map((samples) => {
+            const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+            buffer.getChannelData(0).set(samples);
+            return buffer;
+          }),
+        );
+        if (id === this.ambienceId) this.startAmbience();
+        this.playWaiting();
+      },
+      (error: unknown) => console.warn(`sound ${id}:`, error),
+    );
+    this.loading.set(id, loading);
+    return loading;
   }
+
 
   /** Plays a sound once, if the voice table lets it. */
-  play(id: string, options: PlayOptions = {}): void {
+  play(id: Id, options: PlayOptions = {}): void {
     const ctx = this.ctx;
     const spec = this.specs[id];
-    if (!ctx || !spec || !this.effects || !this.soundsOn || ctx.state !== "running") return;
+    if (!ctx || !spec || !this.effects || !this.soundsOn) return;
     const volume = (spec.volume ?? 1) * (options.volume ?? 1);
     if (volume < 0.01) return;
-    const list = this.load(id);
-    const buffer = list?.[Math.floor(Math.random() * list.length)];
+    const list = this.buffers.get(id);
+    if (!list || ctx.state !== "running") {
+      // Not ready yet (just started, or still rendering): it may wait a moment.
+      this.waiting.set(id, { options, since: performance.now() });
+      if (!list) void this.load(id);
+      return;
+    }
+    const buffer = list[Math.floor(Math.random() * list.length)];
     if (!buffer) return;
     const rate = (options.rate ?? 1) * (1 + (spec.pitch ?? 0) * (Math.random() * 2 - 1));
     const now = performance.now();
@@ -294,6 +332,19 @@ export class AudioEngine {
     this.balance();
   }
 
+  /** Plays the sounds that waited, unless they waited too long to still fit. */
+  private playWaiting(): void {
+    if (this.ctx?.state !== "running") return;
+    const now = performance.now();
+    for (const [id, wish] of [...this.waiting]) {
+      if (now - wish.since > MAX_WAIT) this.waiting.delete(id);
+      else if (this.buffers.has(id)) {
+        this.waiting.delete(id);
+        this.play(id, wish.options);
+      }
+    }
+  }
+
   /** Lowers the effects a little when many play at once. */
   private balance(): void {
     const ctx = this.ctx;
@@ -320,7 +371,7 @@ export class AudioEngine {
   }
 
   /** Loops a sound as the background of the scene (undefined: silence), fading over. */
-  ambience(id: string | undefined): void {
+  ambience(id: Id | undefined): void {
     if (id === this.ambienceId) return;
     this.ambienceId = id;
     this.stopAmbience();
@@ -340,8 +391,11 @@ export class AudioEngine {
     const ctx = this.ctx;
     const id = this.ambienceId;
     if (!ctx || !this.bed || !this.soundsOn || id === undefined || this.ambienceNode) return;
-    const buffer = this.load(id)?.[0];
-    if (!buffer) return;
+    const buffer = this.buffers.get(id)?.[0];
+    if (!buffer) {
+      void this.load(id);
+      return;
+    }
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
@@ -352,4 +406,37 @@ export class AudioEngine {
     source.start();
     this.ambienceNode = { source, gain };
   }
+}
+
+/**
+ * Renders sounds in a worker that answers `{ n, id, variant, rate }` with
+ * `{ n, samples }` (or `{ n, error }`). If the worker fails, everything
+ * still waiting and all later sounds render with `fallback`.
+ */
+export function workerRenderer<Id extends string>(worker: Worker, fallback: Renderer<Id>): Renderer<Id> {
+  let broken = false;
+  let next = 0;
+  const waiting = new Map<number, { id: Id; variant: number; rate: number; resolve: (samples: Float32Array) => void; reject: (error: unknown) => void }>();
+  worker.addEventListener("message", (event: MessageEvent<{ n: number; samples?: Float32Array; error?: string }>) => {
+    const job = waiting.get(event.data.n);
+    if (!job) return;
+    waiting.delete(event.data.n);
+    if (event.data.samples) job.resolve(event.data.samples);
+    else job.reject(new Error(event.data.error ?? "no samples"));
+  });
+  worker.addEventListener("error", (event) => {
+    console.warn("sound worker failed, rendering on the main thread:", event.message);
+    broken = true;
+    worker.terminate();
+    for (const job of waiting.values()) fallback(job.id, job.variant, job.rate).then(job.resolve, job.reject);
+    waiting.clear();
+  });
+  return (id, variant, rate) => {
+    if (broken) return fallback(id, variant, rate);
+    return new Promise((resolve, reject) => {
+      const n = next++;
+      waiting.set(n, { id, variant, rate, resolve, reject });
+      worker.postMessage({ n, id, variant, rate });
+    });
+  };
 }
