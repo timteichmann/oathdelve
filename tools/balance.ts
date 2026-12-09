@@ -83,7 +83,21 @@ function guardsWanted(world: World, policy: GuardPolicy): number {
 /** Share of the dwarves that are not guards each strategy sends prospecting. */
 export const PROSPECT_SHARE: Readonly<Record<string, number>> = { greed: 0.5 };
 
-export function play(setup: MissionSetup, strategy: string, guards: GuardPolicy, retreatHp = 0.25, prospect = PROSPECT_SHARE[strategy] ?? 0): Outcome {
+/** Optional hooks into a played mission: watch every step, and act like a player every second. */
+export interface PlayHooks {
+  readonly observe?: (world: World) => void;
+  /** Called once a second while running, after the bot's own choices; may enqueue commands. */
+  readonly act?: (world: World) => void;
+}
+
+export function play(
+  setup: MissionSetup,
+  strategy: string,
+  guards: GuardPolicy,
+  retreatHp = 0.25,
+  prospect = PROSPECT_SHARE[strategy] ?? 0,
+  hooks: PlayHooks = {},
+): Outcome {
   const { world } = startMission(setup);
   let r = (setup.seed * 7919) >>> 0;
   const rng = (): number => {
@@ -103,10 +117,12 @@ export function play(setup: MissionSetup, strategy: string, guards: GuardPolicy,
         if (want !== world.guards) world.enqueue({ kind: "guards", count: want });
         const prospectors = Math.round(prospect * (world.dwarves.count - want));
         if (prospectors !== world.prospectors) world.enqueue({ kind: "prospectors", count: prospectors });
+        hooks.act?.(world);
       }
       if (world.heartCarrier < 0 && world.campHp < world.campMaxHp * retreatHp) world.enqueue({ kind: "recall" });
     }
     world.update();
+    hooks.observe?.(world);
   }
   const pay = world.payout();
   const value = (pay[0] ?? 0) + (pay[1] ?? 0) * 3 + (pay[2] ?? 0) * 5 + (pay[3] ?? 0) * 12 + (pay[4] ?? 0) * 20 + (pay[5] ?? 0) * 2;
