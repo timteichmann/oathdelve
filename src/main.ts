@@ -15,3 +15,8 @@ if (params.has("stress")) {
 } else {
   runMission(display, params);
 }
+
+// Offline play and installation: the service worker is only in builds.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.register("./sw.js").catch((error: unknown) => console.warn("service worker:", error));
+}

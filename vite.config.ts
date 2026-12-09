@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
+import { pwa } from "./tools/pwa.ts";
 
 function git(...args: string[]): string {
   return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -33,6 +34,17 @@ const banner =
 
 export default defineConfig({
   base: "./",
+  plugins: [
+    pwa({
+      name: "oathdelve",
+      shortName: "oathdelve",
+      description: "Mine, fight, repeat: dwarves dig deep and defend their camp.",
+      themeColor: "#0b0810",
+      backgroundColor: "#0b0810",
+      iconFile: "assets/branding/icon.txt",
+      banner,
+    }),
+  ],
   define: {
     __APP_VERSION__: JSON.stringify(process.env["APP_VERSION"] || pkg.version),
     __APP_BUILD__: JSON.stringify(buildInfo()),
