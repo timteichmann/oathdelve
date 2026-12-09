@@ -5,6 +5,8 @@
 // for a particular step. The applied commands form a log; replaying the
 // log from the same seed reproduces the mission exactly.
 
+import type { ShopItem } from "./actions.ts";
+
 export type Command =
   /** Debug: break the tile at (x, y) open. */
   | { readonly kind: "dig"; readonly x: number; readonly y: number }
@@ -17,7 +19,13 @@ export type Command =
   /** Have `count` dwarves stand guard at the camp; the rest mine. */
   | { readonly kind: "guards"; readonly count: number }
   /** Have `count` of the dwarves that are not guards prospect for ore and vaults instead of delving. */
-  | { readonly kind: "prospectors"; readonly count: number };
+  | { readonly kind: "prospectors"; readonly count: number }
+  /** Set off a blasting charge (banked coal) at rock tile (x, y). */
+  | { readonly kind: "blast"; readonly x: number; readonly y: number }
+  /** Sound the rally horn: every dwarf to the camp for a while. */
+  | { readonly kind: "rally" }
+  /** Buy something for the camp with banked loot. */
+  | { readonly kind: "buy"; readonly item: ShopItem };
 
 export interface LoggedCommand {
   readonly step: number;

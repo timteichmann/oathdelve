@@ -7,6 +7,7 @@
 // seed and the same commands always produce the same mission.
 
 import { Rng } from "../engine/rng.ts";
+import { blast, buy, rally, rallying } from "./actions.ts";
 import type { Command, LoggedCommand } from "./commands.ts";
 import { damageEnemy, Defense, updateDefense } from "./defense.ts";
 import { allHome, deposit, Dwarves, DwarfState, guardsStrike, recallDwarves, updateDwarves } from "./dwarves.ts";
@@ -172,6 +173,11 @@ export class World {
   /** Dwarves to stand guard at the camp instead of mining, and to prospect instead of delving (the player's choices). */
   guards = 0;
   prospectors = 0;
+  /** The rally horn: the step the rally ends, and the step the horn can sound again. */
+  rallyUntil = 0;
+  rallyReady = 0;
+  /** How often each SHOP_ITEMS item was bought (prices rise with it). */
+  readonly bought = new Int32Array(3);
   /** The depth of this mine, and how it scales enemy hit points, wave sizes and the deep's stirring. */
   depth = 1;
   enemyHp = 1;
@@ -235,6 +241,11 @@ export class World {
   /** Whether the mission has ended, one way or another. */
   get over(): boolean {
     return this.status === "won" || this.status === "retreated" || this.status === "failed";
+  }
+
+  /** Dwarves to stand guard right now: all of them while the rally horn holds, else the player's choice. */
+  guardsNow(): number {
+    return rallying(this) && this.status === "running" ? this.dwarves.count : this.guards;
   }
 
   /** The danger tier reached so far. */
@@ -478,6 +489,12 @@ export class World {
       } else if (command.kind === "prospectors") {
         if (this.status !== "running") continue;
         this.prospectors = Math.max(0, Math.min(this.dwarves.count, Math.floor(command.count)));
+      } else if (command.kind === "blast") {
+        if (!blast(this, command.x, command.y)) continue;
+      } else if (command.kind === "rally") {
+        if (!rally(this)) continue;
+      } else if (command.kind === "buy") {
+        if (!buy(this, command.item)) continue;
       } else if (command.kind === "swear") {
         const oath = this.oathOffer[command.option];
         if (!oath) continue;
@@ -586,7 +603,8 @@ export class World {
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));
     const status = ["running", "recalling", "won", "retreated", "failed"].indexOf(this.status);
     mix(this.dwarves.prospecting.subarray(0, d));
-    mix(new Uint8Array(new Uint32Array([status, this.guards, this.prospectors, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles]).buffer));
+    mix(new Uint8Array(new Uint32Array([status, this.guards, this.prospectors, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles, this.rallyUntil, this.rallyReady]).buffer));
+    mix(new Uint8Array(this.bought.buffer));
     return h >>> 0;
   }
 }

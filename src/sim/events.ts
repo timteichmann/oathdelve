@@ -27,6 +27,12 @@ export const SimEvent = {
   DeepWakes: 8,
   /** A guard struck at an enemy; (x, y) is the guard, arg its index. */
   Strike: 9,
+  /** A blasting charge went off; (x, y) is the centre of the patch. */
+  Blast: 10,
+  /** The rally horn sounded; (x, y) is the camp. */
+  Rally: 11,
+  /** Something was bought for the camp; arg is its index in SHOP_ITEMS. */
+  Bought: 12,
 } as const;
 export type SimEvent = (typeof SimEvent)[keyof typeof SimEvent];
 

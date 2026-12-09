@@ -74,7 +74,7 @@ function defence(world: World): DefenceStats {
   stats.ballistas = Math.min(MAX_BALLISTAS, mods.ballistas);
   stats.bolt = boltDamage(mods);
   stats.reload = Math.max(1, Math.round(BALLISTA_RELOAD * mods.ballistaReload)) / STEPS_PER_SECOND;
-  stats.guards = world.guards;
+  stats.guards = world.guardsNow();
   stats.blow = guardBlow(mods);
   stats.guardReload = Math.max(1, Math.round(GUARD_RELOAD * mods.guardReload)) / STEPS_PER_SECOND;
   stats.splash = mods.splash;
@@ -212,7 +212,7 @@ export interface Foresight {
  */
 export function foresee(world: World, out: Foresight = { now: 0, next: 0 }): Foresight {
   const { enemies, flow, mods } = world;
-  const reach = Math.max(ballistaRange(mods), world.guards > 0 ? GUARD_RANGE + mods.guardRange : 0);
+  const reach = Math.max(ballistaRange(mods), world.guardsNow() > 0 ? GUARD_RANGE + mods.guardRange : 0);
   collectFaces(world);
   modelled = 0;
   for (let i = 0; i < enemies.count; i++) {

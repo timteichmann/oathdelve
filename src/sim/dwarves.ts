@@ -177,7 +177,8 @@ function assignGuards(world: World): void {
   const { dwarves, flow } = world;
   let guards = 0;
   for (let i = 0; i < dwarves.count; i++) if (dwarves.state[i] === DwarfState.Guard) guards++;
-  while (guards < world.guards) {
+  const wanted = world.guardsNow();
+  while (guards < wanted) {
     let best = -1;
     let bestDistance = Number.POSITIVE_INFINITY;
     for (let i = 0; i < dwarves.count; i++) {
@@ -196,7 +197,7 @@ function assignGuards(world: World): void {
     dwarves.cooldown[best] = 0;
     guards++;
   }
-  for (let i = dwarves.count - 1; i >= 0 && guards > world.guards; i--) {
+  for (let i = dwarves.count - 1; i >= 0 && guards > wanted; i--) {
     if (dwarves.state[i] !== DwarfState.Guard) continue;
     dwarves.state[i] = DwarfState.Idle;
     dwarves.cooldown[i] = 0;
