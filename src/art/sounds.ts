@@ -75,6 +75,34 @@ function drum(s: Synth, out: Float32Array, at: number, gain = 1): void {
   noise(s, out, at, 0.1, { type: "lowpass", freq: 600, gain: gain * 0.7, decay: 0.03 });
 }
 
+/**
+ * A creak: friction makes a stick-slip train of tiny clicks (rope on a
+ * pulley, a beam, rock under load), sounded through the body's resonances.
+ * `rate` is clicks per second at the start and `to` at the end.
+ */
+function creak(s: Synth, out: Float32Array, at: number, dur: number, rate: number, to: number, body: readonly number[], gain = 1): void {
+  const part = s.buffer(dur);
+  let t = 0;
+  while (t < dur) {
+    const k = Math.floor(t * s.rate);
+    const swell = Math.sin((Math.PI * t) / dur);
+    part[k] = (part[k] ?? 0) + swell * (0.6 + s.rng.next() * 0.4);
+    t += 1 / (rate * Math.pow(to / rate, t / dur)) * (0.85 + s.rng.next() * 0.3);
+  }
+  const voiced = s.buffer(dur);
+  for (const freq of body) s.mix(voiced, s.filter(part.slice(), "bandpass", freq, 6));
+  s.mix(out, voiced, gain * 4, at);
+}
+
+/** A creature's cry: a saw voice shaped into a vowel that glides from "ee" to "ah". */
+function cry(s: Synth, out: Float32Array, at: number, dur: number, freq: number, to: number, gain = 1): void {
+  const voice = s.tone(s.buffer(dur), { dur, freq, to, wave: "saw", vibrato: [7, 0.03], attack: 0.015, decay: dur * 0.5, release: 0.05 });
+  const high = s.filter(voice.slice(), "bandpass", 2600, 4, 1300);
+  s.filter(voice, "bandpass", 380, 3, 850);
+  s.mix(voice, high, 0.9);
+  s.mix(out, s.drive(s.finish(voice, 1, true), 1.8), gain, at);
+}
+
 function make(seconds: number, s: Synth, draw: (out: Float32Array) => void, peak = 0.9): Float32Array {
   const out = s.buffer(seconds);
   draw(out);
@@ -210,7 +238,7 @@ const SOUNDS = {
     duck: 0.6,
     render: (s) =>
       make(1.3, s, (out) => {
-        s.tone(out, { dur: 0.35, freq: 170, to: 120, wave: "triangle", vibrato: [23, 0.08], attack: 0.04, decay: 0.15, gain: 0.25 });
+        creak(s, out, 0, 0.4, 70, 40, [520, 1150, 2300], 0.5);
         noise(s, out, 0.1, 1.1, { freq: 1400, to: 180, q: 1.4, attack: 0.25, decay: 0.35, color: "pink", gain: 1.6 });
         thud(s, out, 0.95, 80, 0.6, 0.1);
         s.reverb(out, 0.35, 1.2, 1);
@@ -310,9 +338,9 @@ const SOUNDS = {
     variants: 2,
     render: (s) =>
       make(0.4, s, (out) => {
-        const string = s.tone(s.buffer(0.35), { dur: 0.35, freq: 118, to: 96, wave: "saw", decay: 0.08, gain: 1 });
-        s.filter(string, "lowpass", 3500, 2, 250);
-        s.mix(out, string);
+        // The heavy bowstring, plucked hard and damped fast.
+        const string = s.pluck(s.buffer(0.35), { dur: 0.35, freq: 98, damp: 1, bright: 0.5, decay: 0.08 });
+        s.mix(out, s.filter(string, "lowpass", 1100, 1.2, 500), 2.2);
         strike(s, out, 0, 260, WOOD, 0.8, 0.15);
         noise(s, out, 0.02, 0.18, { freq: 3000, to: 1500, q: 1, attack: 0.02, decay: 0.05, gain: 0.5 });
       }),
@@ -341,10 +369,7 @@ const SOUNDS = {
     variants: 3,
     render: (s, v) =>
       make(0.4, s, (out) => {
-        const voice = s.tone(s.buffer(0.32), { dur: 0.32, freq: 820 + v * 90, to: 330, wave: "square", vibrato: [28, 0.05], attack: 0.01, decay: 0.12, gain: 1 });
-        s.filter(voice, "bandpass", 1300, 1.5);
-        s.drive(voice, 2);
-        s.mix(out, voice);
+        cry(s, out, 0, 0.3, 560 + v * 70, 260 + v * 20);
         thud(s, out, 0.16, 140, 0.5, 0.03);
       }),
   },
@@ -556,7 +581,7 @@ const SOUNDS = {
 
   // ---- Ambience (looped) ----
 
-  /** The mine: a low rumble, far-off drips and the odd creak of rock. */
+  /** The mine: a low rumble, far-off drips and rock settling now and then. */
   "amb.mine": {
     volume: 0.5,
     render: (s) => {
@@ -570,15 +595,18 @@ const SOUNDS = {
         const f = 900 + s.rng.next() * 1300;
         s.tone(out, { at, dur: 0.07, freq: f, to: f * 1.9, decay: 0.015, gain: 0.25 + s.rng.next() * 0.3 });
       }
+      // Rock settling: a groan under load, and a trickle of grit.
       for (let k = 0; k < 3; k++) {
-        const at = 1 + s.rng.next() * (length - 2);
-        s.tone(out, { at, dur: 0.8, freq: 80 + s.rng.next() * 40, wave: "triangle", vibrato: [11, 0.1], attack: 0.2, decay: 0.25, gain: 0.12 });
+        const at = 1 + s.rng.next() * (length - 3);
+        creak(s, out, at, 0.9, 22 + s.rng.next() * 10, 14, [190, 420], 0.25);
+        for (let g = 0; g < 7; g++) noise(s, out, at + 0.5 + g * 0.06 + s.rng.next() * 0.05, 0.02, { freq: 1500 + s.rng.next() * 2000, q: 2, decay: 0.005, gain: 0.08 });
       }
       s.reverb(out, 0.6, 2.4, 1.6);
       return s.finish(s.loop(out, 2), 0.5, false);
     },
   },
-  /** The town: wind over the grass and a few birds. */
+
+  /** The town at dusk: a soft wind, crickets in the grass and crackling hearths. */
   "amb.town": {
     volume: 0.35,
     render: (s) => {
@@ -586,22 +614,26 @@ const SOUNDS = {
       const out = s.buffer(length + 2);
       const wind = s.noise(s.buffer(length + 2), { dur: length + 2, color: "pink", attack: 0.001, release: 0.001 });
       // Gusts: the wind's level wanders slowly.
-      const gusts = [0.5, 0.9, 0.6, 1, 0.55, 0.8, 0.45, 0.7, 0.5];
+      const gusts = [0.5, 0.8, 0.55, 0.9, 0.5, 0.7, 0.45, 0.65, 0.5];
       for (let k = 0; k < wind.length; k++) {
         const pos = (k / wind.length) * (gusts.length - 1);
         const i = Math.floor(pos);
         const t = (1 - Math.cos((pos - i) * Math.PI)) / 2;
         wind[k] = (wind[k] ?? 0) * ((gusts[i] ?? 0) * (1 - t) + (gusts[i + 1] ?? 0) * t);
       }
-      s.filter(wind, "bandpass", 450, 0.6);
-      s.mix(out, wind, 1.5);
-      for (let k = 0; k < 7; k++) {
-        let at = 0.5 + s.rng.next() * (length - 1.5);
-        const f = 2600 + s.rng.next() * 1600;
-        for (let c = 0; c < 2 + Math.floor(s.rng.next() * 3); c++) {
-          s.tone(out, { at, dur: 0.09, freq: f, to: f * (1.2 + s.rng.next() * 0.4), attack: 0.01, decay: 0.03, gain: 0.08 });
-          at += 0.11 + s.rng.next() * 0.05;
+      s.filter(wind, "bandpass", 380, 0.6);
+      s.mix(out, wind, 1);
+      // Crickets, each with its own pitch and pace: chirps of three or four pulses.
+      for (const [freq, every, gain] of [[4400, 0.72, 0.05], [4950, 0.93, 0.035], [4100, 1.31, 0.03]] as const) {
+        for (let at = s.rng.next() * every; at < length + 1.5; at += every * (0.95 + s.rng.next() * 0.1)) {
+          const pulses = 3 + Math.floor(s.rng.next() * 2);
+          for (let p = 0; p < pulses; p++) s.tone(out, { at: at + p * 0.026, dur: 0.016, freq, attack: 0.003, release: 0.006, gain });
         }
+      }
+      // The hearths: a low roar and the odd crackle of a log.
+      noise(s, out, 0, length + 2, { type: "lowpass", freq: 180, color: "brown", attack: 0.001, gain: 0.5 });
+      for (let k = 0; k < 40; k++) {
+        noise(s, out, s.rng.next() * length, 0.012, { type: "highpass", freq: 1800 + s.rng.next() * 2500, decay: 0.002 + s.rng.next() * 0.003, gain: 0.08 + s.rng.next() * 0.15 });
       }
       return s.finish(s.loop(out, 2), 0.5, false);
     },
