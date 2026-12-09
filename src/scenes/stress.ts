@@ -6,12 +6,14 @@
 // scale. It measures how far Canvas 2D carries before WebGL is needed.
 //
 // URL options: n=<count> (start count), ramp (search the highest smooth
-// count automatically), lighter (additive particles), noshadow, nofx.
+// count automatically), lighter (additive particles), noshadow, nofx,
+// light=tiles|smooth|map (dynamic lighting, see stress-light.ts).
 
 import { bake, BakedLayer, release, type BakeContext } from "../engine/bake.ts";
 import type { Display } from "../engine/display.ts";
 import { perf as globalPerf, PerfMonitor } from "../engine/perf.ts";
 import { Rng } from "../engine/rng.ts";
+import { type Cave, LIGHT_MODES, Lighting, type LightMode } from "./stress-light.ts";
 
 // --- Art: text maps of palette keys ('.' is transparent) ---------------------
 
@@ -203,7 +205,7 @@ function bakeParticles(): ImageBitmap {
 
 const TILE = 8;
 
-function paintCave(ctx: BakeContext, width: number, height: number, campX: number, campY: number): void {
+function makeCave(width: number, height: number, campX: number, campY: number): Cave {
   const cols = Math.ceil(width / TILE);
   const rows = Math.ceil(height / TILE) + 1;
   const rng = new Rng(1234);
@@ -220,6 +222,12 @@ function paintCave(ctx: BakeContext, width: number, height: number, campX: numbe
       open[ty * cols + tx] = d < radius + wobble || tunnel ? 1 : 0;
     }
   }
+  return { cols, rows, open };
+}
+
+function paintCave(ctx: BakeContext, cave: Cave, campX: number, campY: number): void {
+  const { cols, rows, open } = cave;
+  const rng = new Rng(5678);
   for (let ty = 0; ty < rows; ty++) {
     for (let tx = 0; tx < cols; tx++) {
       const x = tx * TILE;
@@ -296,6 +304,22 @@ class Stress {
   bucketHead = new Int32Array(1);
   readonly bucketNext = new Int32Array(MAX_ENEMIES + DWARVES);
 
+  // Dwarves wander to random open spots with their torches.
+  readonly goalX = new Float32Array(DWARVES);
+  readonly goalY = new Float32Array(DWARVES);
+
+  cave: Cave | undefined;
+  caveKey = "";
+  ores: { x: number; y: number }[] = [];
+  readonly lighting = new Lighting();
+  lightMode: LightMode;
+  time = 0;
+  // Short lights at hits (ring buffer).
+  readonly hitX = new Float32Array(64);
+  readonly hitY = new Float32Array(64);
+  readonly hitLife = new Float32Array(64);
+  hitNext = 0;
+
   target: number;
   shadows: boolean;
   fx: boolean;
@@ -320,9 +344,15 @@ class Stress {
     this.fx = !params.has("nofx");
     this.lighter = params.has("lighter");
     this.ramping = params.has("ramp");
+    const light = params.get("light");
+    this.lightMode = LIGHT_MODES.find((m) => m === light) ?? "off";
     if (this.ramping) this.target = 100;
     this.atlas = bakeAtlas(this.shadows);
-    for (let i = 0; i < DWARVES; i++) this.spawn(DWARF_KIND, true);
+    for (let i = 0; i < DWARVES; i++) {
+      this.spawn(DWARF_KIND, true);
+      this.goalX[i] = this.x[i] ?? 0;
+      this.goalY[i] = this.y[i] ?? 0;
+    }
     this.buildControls();
     (window as unknown as { __stress: Stress }).__stress = this;
     const frame = (now: number): void => {
@@ -338,6 +368,42 @@ class Stress {
 
   get campY(): number {
     return Math.floor(this.display.height / 2);
+  }
+
+  /** The cave for the current screen size, rebuilt on resize. */
+  currentCave(): Cave {
+    const { width, height } = this.display;
+    const key = `${width}x${height}`;
+    if (!this.cave || key !== this.caveKey) {
+      const cave = makeCave(width, height, this.campX, this.campY);
+      this.cave = cave;
+      this.caveKey = key;
+      // Glowing ore in rock faces that border open tiles.
+      const rng = new Rng(77);
+      this.ores = [];
+      for (let tries = 0; tries < 4000 && this.ores.length < 14; tries++) {
+        const tx = rng.int(cave.cols);
+        const ty = rng.int(cave.rows - 1);
+        if (!cave.open[ty * cave.cols + tx] && cave.open[(ty + 1) * cave.cols + tx]) {
+          this.ores.push({ x: tx * TILE + 4, y: ty * TILE + 6 });
+        }
+      }
+    }
+    return this.cave;
+  }
+
+  /** A random open spot for a dwarf to walk to. */
+  pickGoal(i: number): void {
+    const cave = this.currentCave();
+    for (let tries = 0; tries < 50; tries++) {
+      const tx = this.rng.int(cave.cols);
+      const ty = this.rng.int(cave.rows);
+      if (cave.open[ty * cave.cols + tx]) {
+        this.goalX[i] = tx * TILE + TILE / 2;
+        this.goalY[i] = ty * TILE + TILE / 2;
+        return;
+      }
+    }
   }
 
   spawn(kind: number, nearCamp: boolean): void {
@@ -387,6 +453,8 @@ class Stress {
   }
 
   update(dt: number): void {
+    this.time += dt;
+    for (let h = 0; h < this.hitLife.length; h++) this.hitLife[h] = Math.max(0, (this.hitLife[h] ?? 0) - dt);
     const enemies = this.count - DWARVES;
     // Grow or shrink towards the target count.
     for (let k = 0; k < 50 && this.count - DWARVES < this.target; k++) this.spawn(this.rng.int(ENEMY_KINDS), false);
@@ -396,14 +464,15 @@ class Stress {
     const cy = this.campY;
     for (let i = 0; i < this.count; i++) {
       const isDwarf = i < DWARVES;
-      let dx = cx - (this.x[i] ?? 0);
-      let dy = cy - (this.y[i] ?? 0);
+      let dx = (isDwarf ? (this.goalX[i] ?? 0) : cx) - (this.x[i] ?? 0);
+      let dy = (isDwarf ? (this.goalY[i] ?? 0) : cy) - (this.y[i] ?? 0);
       const d = Math.hypot(dx, dy) || 1;
       dx /= d;
       dy /= d;
-      const speed = isDwarf ? 0 : (this.kind[i] === 1 ? 14 : 20);
-      // Swirl around the palisade instead of piling into the centre.
-      const swirl = d < 34 ? 1 : 0.25;
+      if (isDwarf && d < 3) this.pickGoal(i);
+      const speed = isDwarf ? 12 : this.kind[i] === 1 ? 14 : 20;
+      // Enemies swirl around the palisade instead of piling into the centre.
+      const swirl = isDwarf ? 0 : d < 34 ? 1 : 0.25;
       const tx = (dx * (1 - swirl) - dy * swirl) * speed;
       const ty = (dy * (1 - swirl) + dx * swirl) * speed;
       const vx = ((this.vx[i] ?? 0) + (tx - (this.vx[i] ?? 0)) * Math.min(1, dt * 3));
@@ -424,6 +493,11 @@ class Stress {
         const i = DWARVES + this.rng.int(enemies);
         this.flash[i] = 0.12;
         this.burst(this.x[i] ?? 0, this.y[i] ?? 0, 10);
+        const h = this.hitNext;
+        this.hitNext = (h + 1) % this.hitLife.length;
+        this.hitX[h] = this.x[i] ?? 0;
+        this.hitY[h] = (this.y[i] ?? 0) - 5;
+        this.hitLife[h] = 0.15;
       }
     }
 
@@ -448,8 +522,9 @@ class Stress {
 
   draw(): void {
     const { ctx, width, height } = this.display;
+    const cave = this.currentCave();
     const bg = this.background.get(`${width}x${height}`, width, height, (c) =>
-      paintCave(c, width, height, this.campX, this.campY),
+      paintCave(c, cave, this.campX, this.campY),
     );
     ctx.drawImage(bg, 0, 0);
 
@@ -485,6 +560,8 @@ class Stress {
       }
     }
 
+    if (this.lightMode !== "off") this.perf.measure("light", () => this.drawLight(cave));
+
     if (this.particles > 0) {
       if (this.lighter) ctx.globalCompositeOperation = "lighter";
       const pimg = this.particleImage;
@@ -494,6 +571,22 @@ class Stress {
       }
       if (this.lighter) ctx.globalCompositeOperation = "source-over";
     }
+  }
+
+  drawLight(cave: Cave): void {
+    const { lighting, time } = this;
+    lighting.clear();
+    const flicker = 0.9 + 0.1 * Math.sin(time * 13) * Math.sin(time * 7.3);
+    lighting.add(this.campX, this.campY, 72 * flicker, 1);
+    for (let i = 0; i < DWARVES; i++) lighting.add(this.x[i] ?? 0, (this.y[i] ?? 0) - 6, 36, 0.9);
+    for (const ore of this.ores) lighting.add(ore.x, ore.y, 18, 0.5 + 0.1 * Math.sin(time * 2 + ore.x));
+    for (let h = 0; h < this.hitLife.length; h++) {
+      const life = this.hitLife[h] ?? 0;
+      if (life > 0) lighting.add(this.hitX[h] ?? 0, this.hitY[h] ?? 0, 22, life / 0.15);
+    }
+    const { width, height } = this.display;
+    lighting.draw(this.display.ctx, this.lightMode, cave, TILE, width, height);
+    this.perf.set("lights", lighting.count);
   }
 
   frame(now: number): void {
@@ -506,7 +599,7 @@ class Stress {
     this.perf.set("particles", this.particles);
     this.perf.set(
       "mode",
-      `${this.shadows ? "shadows" : "no shadows"}, ${this.fx ? "fx" : "no fx"}${this.lighter ? ", lighter" : ""}`,
+      `${this.shadows ? "shadows" : "no shadows"}, ${this.fx ? "fx" : "no fx"}${this.lighter ? ", lighter" : ""}, light ${this.lightMode}`,
     );
     if (this.ramping || this.rampResult) this.perf.set("ramp", this.rampResult || `testing ${this.target}…`);
     this.countLabel.textContent = String(this.target);
@@ -550,6 +643,7 @@ class Stress {
       right: "0",
       bottom: "0",
       display: "flex",
+      flexWrap: "wrap",
       gap: "6px",
       justifyContent: "center",
       padding: "6px",
@@ -584,6 +678,11 @@ class Stress {
     });
     button("add", () => {
       this.lighter = !this.lighter;
+    });
+    const lightButton = button(`light: ${this.lightMode}`, () => {
+      const next = (LIGHT_MODES.indexOf(this.lightMode) + 1) % LIGHT_MODES.length;
+      this.lightMode = LIGHT_MODES[next] ?? "off";
+      lightButton.textContent = `light: ${this.lightMode}`;
     });
     button("ramp", () => {
       this.ramping = true;
