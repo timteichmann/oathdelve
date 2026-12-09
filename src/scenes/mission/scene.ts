@@ -26,7 +26,7 @@ import { dwarfSheet, HATS, randomLook } from "../../art/dwarves.ts";
 import { Rng } from "../../engine/rng.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
 import { BALLISTA_SPOTS, MAX_BALLISTAS } from "../../sim/defense.ts";
-import { DwarfState } from "../../sim/dwarves.ts";
+import { atPost, DwarfState, GUARD_RELOAD } from "../../sim/dwarves.ts";
 import { offerOaths } from "../../sim/oaths.ts";
 import { hitPoints, Tile } from "../../sim/tilemap.ts";
 import { MAP_HEIGHT, MAP_WIDTH, type MissionSetup, startMission } from "../../sim/setup.ts";
@@ -139,6 +139,13 @@ export function missionScene(
     const action = hud.tap(world, x, y, performance.now());
     if (action === "recall") world.enqueue({ kind: "recall" });
     if (action === "arm") audio.play("mission.recallArm");
+    if (action === "fewerGuards" || action === "moreGuards") {
+      const count = world.guards + (action === "moreGuards" ? 1 : -1);
+      if (count >= 0 && count <= world.dwarves.count) {
+        world.enqueue({ kind: "guards", count });
+        audio.play("ui.tap");
+      } else audio.play("ui.denied");
+    }
     if (action === "speed") {
       speed = nextSpeed(speed);
       audio.play("ui.tap");
@@ -291,7 +298,12 @@ export function missionScene(
           const sheet = dwarfLook(i);
           const moving = dwarves.x[i] !== dwarves.prevX[i] || dwarves.y[i] !== dwarves.prevY[i];
           const target = dwarves.target[i] ?? -1;
-          if (dwarves.state[i] === DwarfState.Mine && target >= 0) {
+          if (atPost(world, i)) {
+            // A guard: axe raised, swinging right after a blow.
+            const since = Math.round(GUARD_RELOAD * world.mods.guardReload) - (dwarves.cooldown[i] ?? 0);
+            const frame = (dwarves.cooldown[i] ?? 0) > 0 && since < 6 ? 2 : (dwarves.cooldown[i] ?? 0) > 0 && since < 10 ? 1 : 0;
+            sheet.draw(ctx, anim.mine, frame, (dwarves.vx[i] ?? 0) < 0 ? FLIP : 0, sx, sy, zoom);
+          } else if (dwarves.state[i] === DwarfState.Mine && target >= 0) {
             // Face the rock and swing in time with the pick's sound.
             const tx = (target % world.map.width) + 0.5;
             const flip = Math.abs(tx - x) > 0.3 ? (tx < x ? FLIP : 0) : (dwarves.vx[i] ?? 0) < 0 ? FLIP : 0;

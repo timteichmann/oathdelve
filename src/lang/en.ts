@@ -13,6 +13,7 @@ export const EN = {
   "hud.recallSure": "Sure?",
   "hud.recalling": "Homeward",
   "hud.speed": "{speed}x",
+  "hud.guards": "Guards",
   "hud.heartCarried": "The deep wakes! Run home!",
   "resource.0": "Stone",
   "resource.1": "Coal",

@@ -13,7 +13,9 @@ export type Command =
   /** Take card `option` of the current level-up offer. */
   | { readonly kind: "choose"; readonly option: number }
   /** Swear Oath `option` of the offered three. */
-  | { readonly kind: "swear"; readonly option: number };
+  | { readonly kind: "swear"; readonly option: number }
+  /** Have `count` dwarves stand guard at the camp; the rest mine. */
+  | { readonly kind: "guards"; readonly count: number };
 
 export interface LoggedCommand {
   readonly step: number;

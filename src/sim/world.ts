@@ -9,7 +9,7 @@
 import { Rng } from "../engine/rng.ts";
 import type { Command, LoggedCommand } from "./commands.ts";
 import { damageEnemy, Defense, updateDefense } from "./defense.ts";
-import { allHome, deposit, Dwarves, DwarfState, recallDwarves, updateDwarves } from "./dwarves.ts";
+import { allHome, deposit, Dwarves, DwarfState, guardsStrike, recallDwarves, updateDwarves } from "./dwarves.ts";
 import { Enemies, ENEMY_KINDS } from "./enemies.ts";
 import { Events, SimEvent } from "./events.ts";
 import { baseMods, type Mods } from "./mods.ts";
@@ -154,6 +154,8 @@ export class World {
   heartCarrier = -1;
   /** Oath scrolls the Heartstone itself is worth when it comes home. */
   heartScrolls = 1;
+  /** Dwarves to stand guard at the camp instead of mining (the player's choice). */
+  guards = 0;
   /** Furthest from the camp a tile was mined, in tiles. */
   maxDepth = 0;
   private regenAccumulator = 0;
@@ -402,6 +404,7 @@ export class World {
       }
     }
     updateDefense(this);
+    guardsStrike(this);
     if (mods.campRegen > 0 && this.campHp > 0) {
       this.regenAccumulator += mods.campRegen / STEPS_PER_SECOND;
       while (this.regenAccumulator >= 1) {
@@ -443,6 +446,9 @@ export class World {
         recallDwarves(this);
       } else if (command.kind === "choose") {
         if (!choose(this, command.option)) continue;
+      } else if (command.kind === "guards") {
+        if (this.status !== "running") continue;
+        this.guards = Math.max(0, Math.min(this.dwarves.count, Math.floor(command.count)));
       } else if (command.kind === "swear") {
         const oath = this.oathOffer[command.option];
         if (!oath) continue;
@@ -547,7 +553,7 @@ export class World {
     mix(this.map.kind);
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));
     const status = ["running", "recalling", "won", "retreated", "failed"].indexOf(this.status);
-    mix(new Uint8Array(new Uint32Array([status, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles]).buffer));
+    mix(new Uint8Array(new Uint32Array([status, this.guards, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles]).buffer));
     return h >>> 0;
   }
 }

@@ -8,11 +8,14 @@
 //   mine   → hit it until it breaks, put the yield into the bag
 //   return → carry a full bag back along the flow field, bank it at camp
 //   home   → back at the shaft after a recall, waiting to go up
+//   guard  → told off to defend: bank the bag, stand at a post by the
+//            camp and strike at enemies in reach
 //
 // A rock face's score is what it yields (value × units, plus a little for
 // pushing outward) per second of walking and mining, so dwarves take rich
 // ore when it is worth the trip and otherwise widen the tunnels nearby.
 
+import { damageEnemy } from "./defense.ts";
 import { SimEvent } from "./events.ts";
 import { FLOW_DX, FLOW_DY } from "./flow.ts";
 import { Resource, RESOURCE_COUNT, unitsAt, yieldOf } from "./resources.ts";
@@ -25,6 +28,7 @@ export const DwarfState = {
   Mine: 2,
   Return: 3,
   Home: 4,
+  Guard: 5,
 } as const;
 
 /** Tiles per second. */
@@ -63,6 +67,23 @@ const PATH_MAX = 256;
 /** Stone banked per extra camp hit point with stone walls. */
 const STONE_PER_WALL = 10;
 const DT = 1 / 60;
+/** A guard's reach (tiles), damage per blow and steps between blows. */
+export const GUARD_RANGE = 2.5;
+export const GUARD_DAMAGE = 5;
+export const GUARD_RELOAD = 45;
+/** Where guards stand, in tiles from the shaft's centre (clear of the ballistas). */
+export const GUARD_POSTS: readonly (readonly [number, number])[] = [
+  [-1, 1],
+  [1, 1],
+  [-1, -1.2],
+  [1, -1.2],
+  [-2.5, 0.8],
+  [2.5, 0.8],
+  [-1.5, 2.4],
+  [1.5, 2.4],
+];
+const CANDIDATES = 64;
+const candidates = new Int32Array(CANDIDATES);
 
 const FACE_X = [1, -1, 0, 0] as const;
 const FACE_Y = [0, 0, 1, -1] as const;
@@ -136,11 +157,48 @@ export function allHome(world: World): boolean {
   return true;
 }
 
+/**
+ * Tells off dwarves to guard or sends guards back to work until
+ * world.guards stand guard: new guards are those nearest the camp (never
+ * the Heartstone's carrier), released ones the last told off.
+ */
+function assignGuards(world: World): void {
+  const { dwarves, flow } = world;
+  let guards = 0;
+  for (let i = 0; i < dwarves.count; i++) if (dwarves.state[i] === DwarfState.Guard) guards++;
+  while (guards < world.guards) {
+    let best = -1;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < dwarves.count; i++) {
+      const state = dwarves.state[i];
+      if (state === DwarfState.Guard || state === DwarfState.Home || i === world.heartCarrier) continue;
+      const d = flow.at(Math.floor(dwarves.x[i] ?? 0), Math.floor(dwarves.y[i] ?? 0));
+      if (d < bestDistance) {
+        bestDistance = d;
+        best = i;
+      }
+    }
+    if (best < 0) break;
+    release(world, best);
+    dwarves.state[best] = DwarfState.Guard;
+    dwarves.cooldown[best] = 0;
+    guards++;
+  }
+  for (let i = dwarves.count - 1; i >= 0 && guards > world.guards; i--) {
+    if (dwarves.state[i] !== DwarfState.Guard) continue;
+    dwarves.state[i] = DwarfState.Idle;
+    dwarves.cooldown[i] = 0;
+    guards--;
+  }
+}
+
 /** Advances every dwarf by one step, in index order (deterministic). */
 export function updateDwarves(world: World): void {
   const { dwarves } = world;
   dwarves.prevX.set(dwarves.x.subarray(0, dwarves.count));
   dwarves.prevY.set(dwarves.y.subarray(0, dwarves.count));
+  if (world.status === "running") assignGuards(world);
+  let post = 0;
   for (let i = 0; i < dwarves.count; i++) {
     switch (dwarves.state[i]) {
       case DwarfState.Idle:
@@ -155,7 +213,79 @@ export function updateDwarves(world: World): void {
       case DwarfState.Return:
         carryBack(world, i);
         break;
+      case DwarfState.Guard:
+        goToPost(world, i, post++);
+        break;
     }
+  }
+}
+
+/** Where guard number `k` stands. */
+export function postOf(world: World, k: number): [number, number] {
+  const [ox, oy] = GUARD_POSTS[k % GUARD_POSTS.length] ?? [0, 0];
+  // A second ring stands a little further out.
+  const ring = 1 + 0.4 * Math.floor(k / GUARD_POSTS.length);
+  return [world.campX + 0.5 + ox * ring, world.campY + 0.5 + oy * ring];
+}
+
+/** Whether dwarf i is a guard standing at its post. */
+export function atPost(world: World, i: number): boolean {
+  const { dwarves } = world;
+  return dwarves.state[i] === DwarfState.Guard && dwarves.x[i] === dwarves.prevX[i] && dwarves.y[i] === dwarves.prevY[i] && (dwarves.bagCount[i] ?? 0) === 0;
+}
+
+/** A guard heads for the camp along the flow field, banks its bag, then walks to its post. */
+function goToPost(world: World, i: number, k: number): void {
+  const { dwarves, flow } = world;
+  const x = dwarves.x[i] ?? 0;
+  const y = dwarves.y[i] ?? 0;
+  const tx = Math.floor(x);
+  const ty = Math.floor(y);
+  if (flow.at(tx, ty) > DEPOSIT_DISTANCE) {
+    const dir = flow.direction(tx, ty);
+    if (dir >= 0) moveToward(world, i, tx + (FLOW_DX[dir] ?? 0) + 0.5, ty + (FLOW_DY[dir] ?? 0) + 0.5);
+    return;
+  }
+  if ((dwarves.bagCount[i] ?? 0) > 0) deposit(world, i);
+  const [px, py] = postOf(world, k);
+  if (x !== px || y !== py) moveToward(world, i, px, py);
+}
+
+/** Every guard at its post strikes the nearest enemy in reach when ready. Call after enemies moved. */
+export function guardsStrike(world: World): void {
+  const { dwarves, enemies, mods } = world;
+  const range = GUARD_RANGE + mods.guardRange;
+  for (let i = 0; i < dwarves.count; i++) {
+    if (dwarves.state[i] !== DwarfState.Guard) continue;
+    const cooldown = dwarves.cooldown[i] ?? 0;
+    if (cooldown > 0) {
+      dwarves.cooldown[i] = cooldown - 1;
+      continue;
+    }
+    if (!atPost(world, i)) continue;
+    const x = dwarves.x[i] ?? 0;
+    const y = dwarves.y[i] ?? 0;
+    // The grid holds this step's positions from before moving; check the exact reach again.
+    const found = world.grid.query(x, y, range + 1, enemies.x, enemies.y, candidates);
+    let best = -1;
+    let bestDistance = range * range;
+    for (let k = 0; k < found; k++) {
+      const e = candidates[k] ?? 0;
+      if (e >= enemies.count) continue;
+      const dx = (enemies.x[e] ?? 0) - x;
+      const dy = (enemies.y[e] ?? 0) - y;
+      const d = dx * dx + dy * dy;
+      if (d < bestDistance || (d === bestDistance && e < best)) {
+        bestDistance = d;
+        best = e;
+      }
+    }
+    if (best < 0) continue;
+    // Face the foe (for drawing) and strike.
+    dwarves.vx[i] = (enemies.x[best] ?? 0) - x;
+    dwarves.cooldown[i] = Math.max(1, Math.round(GUARD_RELOAD * mods.guardReload));
+    world.events.push(SimEvent.Strike, x, y, i);
+    damageEnemy(world, best, GUARD_DAMAGE + mods.guardDamage);
   }
 }
 

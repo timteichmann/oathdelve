@@ -25,6 +25,8 @@ export const SimEvent = {
   SecondWind: 7,
   /** The Heartstone was broken free and the deep woke; (x, y) is where it lay. */
   DeepWakes: 8,
+  /** A guard struck at an enemy; (x, y) is the guard, arg its index. */
+  Strike: 9,
 } as const;
 export type SimEvent = (typeof SimEvent)[keyof typeof SimEvent];
 
