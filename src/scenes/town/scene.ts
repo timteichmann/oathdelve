@@ -99,6 +99,9 @@ export function townScene(
   let open: BuildingId | undefined;
   /** The rune picked in the rune stone's list, to read about before acting. */
   let selectedRune: string | undefined;
+  /** How far the open building's menu is scrolled (screen px), and how far it can be. */
+  let menuScroll = 0;
+  let menuScrollMax = 0;
   /** Tap targets of the current frame, checked in order. */
   let targets: { rect: Rect; action: () => void }[] = [];
 
@@ -210,7 +213,11 @@ export function townScene(
     const runesH = runeRows > 0 ? (runeRows + 1) * LINE + 4 + (runeText.length > 0 ? runeText.length * LINE + 4 : 0) : 0;
     const h = body.length * LINE + runesH + buttonsH + 2 * inner.y + 22;
     const x = Math.floor((width - w) / 2);
-    const y = Math.max(4, Math.floor((height - h) / 2));
+    // Too tall for the screen: it scrolls (drag), from its top edge down to its bottom edge.
+    const room = height - 8;
+    menuScrollMax = Math.max(0, h - room);
+    menuScroll = Math.max(0, Math.min(menuScrollMax, menuScroll));
+    const y = menuScrollMax > 0 ? 4 - Math.round(menuScroll) : Math.floor((height - h) / 2);
     panels.draw(ctx, "stone", x, y, w, h);
     let ty = y + inner.y;
     for (const line of body) {
@@ -414,18 +421,31 @@ export function townScene(
       if (id === "shaft") descend();
       else {
         open = id as BuildingId;
+        menuScroll = 0;
         audio.play("ui.open");
       }
       return;
     }
   };
 
-  (window as unknown as { __town: unknown }).__town = { progress, camera, open: (id: BuildingId) => (open = id) };
+  (window as unknown as { __town: unknown }).__town = {
+    progress,
+    camera,
+    open: (id: BuildingId) => {
+      open = id;
+      menuScroll = 0;
+    },
+    menuScroll: () => ({ at: menuScroll, max: menuScrollMax }),
+  };
   return {
     update,
     render,
     tap,
-    pan: (dx, dy) => camera.panBy(dx, dy),
+    // With a menu open, dragging scrolls it (if it is taller than the screen) instead of the town.
+    pan: (dx, dy) => {
+      if (open) menuScroll = Math.max(0, Math.min(menuScrollMax, menuScroll - dy));
+      else camera.panBy(dx, dy);
+    },
     pinch: (zoom, x, y) => camera.zoomAt(zoom, x, y),
     zoomStep: (direction, x, y) => camera.zoomAt(camera.zoom + direction, x, y),
     zoom: () => camera.zoom,
