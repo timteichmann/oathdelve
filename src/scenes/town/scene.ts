@@ -6,7 +6,7 @@
 // for the tapped building, and the button to descend into the next mine.
 
 import type { SoundId } from "../../art/sounds.ts";
-import { type LightKind, BOXES, paintTown, TOWN_H, TOWN_W, townChimneys, townLights, WATERFALL } from "../../art/town.ts";
+import { type LightKind, BOXES, paintTown, TOWN_H, TOWN_W, townChimneys, townFolk, townLights, townStage, WATERFALL } from "../../art/town.ts";
 import type { AudioEngine } from "../../engine/audio.ts";
 import { bake, BakedLayer } from "../../engine/bake.ts";
 import { Camera } from "../../engine/camera.ts";
@@ -42,6 +42,8 @@ const WORLD_W = TOWN_W;
 const WORLD_H = TOWN_H;
 const LINE = 11;
 const STONE = THEMES.stone;
+/** How long the word of a new town stage shows (ms). */
+const STAGE_UP_MS = 4500;
 /** Dusk over the town, lifted where lights burn. */
 const DUSK = "rgba(36, 24, 72, 0.32)";
 /** Glow colours by kind of light. */
@@ -93,7 +95,9 @@ export function townScene(
       }),
     ]),
   ) as Record<LightKind, ImageBitmap>;
-  const villagers = new Villagers(6 + 2 * progress.buildings.tavern);
+  let villagers = new Villagers(townFolk(progress.buildings));
+  /** The town grew a stage: what it became, and until when (ms) to say so. */
+  let stageUp: { stage: number; until: number } | undefined;
   const particles = new Particles(256);
   let ticks = 0;
   let open: BuildingId | undefined;
@@ -117,6 +121,17 @@ export function townScene(
   };
 
   const changed = (): void => actions.save();
+
+  /** Word that the town grew a stage, on a tablet under the stores. */
+  const drawStageUp = (ctx: CanvasRenderingContext2D, width: number, y: number, stage: number): void => {
+    const lines = [t(`town.stage.${stage}` as StringKey), t("town.stageUp")];
+    const w = Math.min(width - 16, 170);
+    const inner = STONE.interior(w, 40);
+    const h = lines.length * LINE + 2 * inner.y;
+    const x = Math.floor((width - w) / 2);
+    panels.draw(ctx, "stone", x, y, w, h);
+    lines.forEach((line, k) => text(ctx, line, x + (w >> 1), y + inner.y + k * LINE, k === 0 ? "accent" : "faded", "center"));
+  };
 
   const drawStores = (ctx: CanvasRenderingContext2D, width: number): number => {
     const items = GOODS.filter((g) => progress.goods[g] > 0 || g === "stone").map((g) => `${t(`good.${g}` as StringKey)} ${progress.goods[g]}`);
@@ -320,9 +335,21 @@ export function townScene(
     if (block !== "max") {
       button(ctx, label, x + inner.x, ty, bw, "accent", block === undefined
         ? () => {
+            const before = townStage(progress.buildings);
             const done = upgradeBuilding(progress, id);
             result(done, "town.build");
-            if (done) changed();
+            if (!done) return;
+            changed();
+            const after = townStage(progress.buildings);
+            villagers = new Villagers(townFolk(progress.buildings));
+            if (after > before) {
+              // A new stage: a fanfare, a cloud of dust over the town, and word of it.
+              audio.play("mission.won");
+              stageUp = { stage: after, until: performance.now() + STAGE_UP_MS };
+              for (let k = 0; k < 40; k++) {
+                particles.add(Mode.Puff, "#c8b8a8", Math.random() * WORLD_W, 110 + Math.random() * 300, 0, 0.1 + Math.random() * 0.1, 0, 0.12 + Math.random() * 0.1, 160, 4);
+              }
+            }
           }
         : undefined);
     }
@@ -399,7 +426,8 @@ export function townScene(
     particles.draw(ctx, camera, true);
     ctx.globalCompositeOperation = "source-over";
 
-    drawStores(ctx, width);
+    const storesH = drawStores(ctx, width);
+    if (stageUp && performance.now() < stageUp.until) drawStageUp(ctx, width, storesH + 4, stageUp.stage);
     if (open) drawMenu(ctx, open, width, height);
     else drawBottom(ctx, width, height);
     ui.menu.draw(ctx, width, height);

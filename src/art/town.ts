@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Tim Teichmann
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The dwarves' town at the foot of the mountain, painted in code: the
+// The dwarves' town at the foot of the mountain, painted in code. It grows
+// in stages (townStage) from a run-down camp in the ruins of an older town
+// to a proud dwarven city, and every building level shows. The
 // cliff with the hall carved into it and a waterfall, grass, cobbled roads
 // and a plaza with a well, stone houses seen from the front with their
 // right side and sloped roof showing (a 3/4 view with some depth), a
@@ -83,23 +85,50 @@ const WINDOW = "#ffd27a";
 
 type P = Painter;
 
-/** Paints the whole town for the given building levels. */
-export function paintTown(ctx: BakeContext, levels: Readonly<Record<BuildingId, number>>): void {
+/**
+ * The town's stages, from a run-down camp in the ruins to a proud dwarven
+ * city, and the score (twice the hall's level plus every other building's)
+ * from which each begins.
+ */
+export const TOWN_STAGES = ["ruin", "hamlet", "village", "town", "stronghold", "city"] as const;
+export const STAGE_SCORES: readonly number[] = [0, 6, 12, 20, 30, 40];
+
+/** How far the town has come (0 = ruin camp … 5 = dwarven city). */
+export function townStage(levels: Readonly<Record<BuildingId, number>>): number {
+  const score = 2 * levels.hall + levels.smithy + levels.smelter + levels.tavern + levels.runestone;
+  let stage = 0;
+  while (stage + 1 < STAGE_SCORES.length && score >= (STAGE_SCORES[stage + 1] ?? Infinity)) stage++;
+  return stage;
+}
+
+/** Dwarves about the town at a stage (and one more per tavern level). */
+export function townFolk(levels: Readonly<Record<BuildingId, number>>): number {
+  return ([3, 5, 8, 11, 14, 18][townStage(levels)] ?? 3) + levels.tavern;
+}
+
+/**
+ * Paints the whole town for the given building levels (at their stage,
+ * unless one is given). Every part draws from its own random stream, so
+ * upgrading one building never moves a tree or a stone anywhere else.
+ */
+export function paintTown(ctx: BakeContext, levels: Readonly<Record<BuildingId, number>>, stage = townStage(levels)): void {
   const p = new Painter(ctx);
-  const rng = new Rng(7);
-  grass(p, rng);
-  roads(p, rng);
-  cliff(p, rng, levels.hall);
+  grass(p, new Rng(7));
+  roads(p, new Rng(8), stage);
+  cliff(p, new Rng(9), levels.hall, stage);
   pool(p);
-  scatter(p, rng);
+  scatter(p, new Rng(10), stage);
+  ruins(p, stage);
   // Back to front, so nearer things overlap farther ones.
-  building(p, "tavern", levels.tavern, rng);
-  building(p, "smithy", levels.smithy, rng);
-  well(p);
-  building(p, "smelter", levels.smelter, rng);
-  building(p, "runestone", levels.runestone, rng);
-  shaft(p, rng);
-  trees(p, rng);
+  building(p, "tavern", levels.tavern, new Rng(21));
+  building(p, "smithy", levels.smithy, new Rng(22));
+  if (stage >= 4) fountain(p, stage);
+  else well(p, stage);
+  building(p, "smelter", levels.smelter, new Rng(23));
+  building(p, "runestone", levels.runestone, new Rng(24));
+  shaft(p, new Rng(12));
+  if (stage >= 4) gate(p, stage);
+  trees(p, new Rng(13), stage);
 }
 
 // --- Ground -----------------------------------------------------------------
@@ -151,18 +180,48 @@ function cobbles(p: P, x: number, y: number, w: number, h: number, rng: Rng): vo
   }
 }
 
-function roads(p: P, rng: Rng): void {
+/** A trodden dirt track with ruts and grass growing through. */
+function dirt(p: P, x: number, y: number, w: number, h: number, rng: Rng): void {
+  p.rect(x, y, w, h, "#7a6044");
+  for (let k = 0; k < (w * h) / 6; k++) p.px(x + rng.int(w), y + rng.int(h), rng.chance(0.5) ? "#6a5038" : "#8a6e4e");
+  for (let k = 0; k < (w * h) / 40; k++) {
+    const gx = x + rng.int(w);
+    const gy = y + rng.int(h);
+    p.px(gx, gy, GRASS);
+    p.px(gx + 1, gy - 1, shade(GRASS, 0.12));
+  }
+}
+
+function roads(p: P, rng: Rng, stage: number): void {
   const c = ramp(COBBLE);
-  const edge = (x: number, y: number, w: number, h: number): void => {
-    // A curb and a soft dark edge on the grass.
+  // Cobbles from the hamlet on (the main road first), dirt tracks before.
+  const edge = (x: number, y: number, w: number, h: number, paved: boolean): void => {
     p.rect(x - 1, y - 1, w + 2, h + 2, "rgba(30, 20, 20, 0.25)");
-    cobbles(p, x, y, w, h, rng);
+    if (paved) cobbles(p, x, y, w, h, rng);
+    else dirt(p, x, y, w, h, rng);
+    // A stronghold's roads get dressed curbstones.
+    if (paved && stage >= 4) {
+      const k = ramp(STONE);
+      if (w > h) {
+        p.rect(x, y - 1, w, 1, k[3]);
+        p.rect(x, y + h, w, 1, k[1]);
+      } else {
+        p.rect(x - 1, y, 1, h, k[3]);
+        p.rect(x + w, y, 1, h, k[1]);
+      }
+    }
   };
-  edge(ROAD_X - ROAD_HALF, CLIFF_FOOT - 2, ROAD_HALF * 2, SHAFT_TOP - CLIFF_FOOT + 12);
-  edge(28, CROSS_1 - 4, 136, 9);
-  edge(28, CROSS_2 - 4, 136, 9);
-  // The plaza: a round of cobbles with a ring of larger flags.
+  edge(ROAD_X - ROAD_HALF, CLIFF_FOOT - 2, ROAD_HALF * 2, SHAFT_TOP - CLIFF_FOOT + 12, stage >= 1);
+  edge(28, CROSS_1 - 4, 136, 9, stage >= 2);
+  edge(28, CROSS_2 - 4, 136, 9, stage >= 2);
   const [px, py, r] = PLAZA;
+  if (stage === 0) {
+    // No plaza yet: a muddy clearing round the old well.
+    p.ellipse(px, py, r, Math.round(r * 0.7), "#7a6044");
+    p.ellipse(px - 3, py - 2, r - 6, Math.round((r - 6) * 0.7), "#6a5038");
+    return;
+  }
+  // The plaza: a round of cobbles with a ring of larger flags.
   p.ellipse(px, py, r + 2, Math.round((r + 2) * 0.7), "rgba(30, 20, 20, 0.25)");
   p.ellipse(px, py, r + 1, Math.round((r + 1) * 0.7), c[1]);
   forPolygonEllipse(px, py, r, Math.round(r * 0.7), (x, y, w) => {
@@ -173,6 +232,13 @@ function roads(p: P, rng: Rng): void {
       p.px(gx, y, tone === 0 ? c[1] : tone === 1 ? c[2] : c[3]);
     }
   });
+  // A city sets a ring of gold into its plaza.
+  if (stage >= 5) {
+    for (let k = 0; k < 48; k++) {
+      const a = (k / 48) * Math.PI * 2;
+      p.px(Math.round(px + Math.cos(a) * (r - 2)), Math.round(py + Math.sin(a) * (r - 2) * 0.7), GOLD);
+    }
+  }
 }
 
 function forPolygonEllipse(cx: number, cy: number, rx: number, ry: number, span: (x: number, y: number, w: number) => void): void {
@@ -183,7 +249,7 @@ function forPolygonEllipse(cx: number, cy: number, rx: number, ry: number, span:
 
 // --- The mountain -------------------------------------------------------------
 
-function cliff(p: P, rng: Rng, hallLevel: number): void {
+function cliff(p: P, rng: Rng, hallLevel: number, stage: number): void {
   const c = ramp(CLIFF);
   // The rock above: boulders lit from the west, pines and snow here and there.
   p.rect(0, 0, TOWN_W, CLIFF_TOP + 2, c[1]);
@@ -237,10 +303,39 @@ function cliff(p: P, rng: Rng, hallLevel: number): void {
   }
   p.rect(17, top - 3, 16, 2, "#e8f4ff");
 
+  for (const [x, y] of cliffHomes(stage)) cliffHome(p, x, y);
   hall(p, hallLevel);
 }
 
-/** The hall, carved into the cliff: columns, a great door with runes, banners. */
+/** Homes carved into the cliff face: from the town stage on, more as it grows. */
+const CLIFF_HOMES: readonly (readonly [number, number])[] = [
+  [156, 70], [44, 74], [176, 84], [142, 88], [168, 58], [8, 84], [40, 94], [186, 66],
+];
+
+function cliffHomes(stage: number): readonly (readonly [number, number])[] {
+  return CLIFF_HOMES.slice(0, [0, 0, 0, 2, 4, 8][stage] ?? 0);
+}
+
+/** A dwelling cut into the rock: an arched doorway, a lit window and a ledge. */
+function cliffHome(p: P, x: number, y: number): void {
+  const s = ramp(STONE);
+  p.rect(x - 5, y - 10, 11, 12, OUTLINE);
+  p.rect(x - 4, y - 9, 9, 11, shade(CLIFF, -0.45));
+  p.rect(x - 3, y - 10, 7, 1, OUTLINE);
+  p.rect(x - 2, y - 4, 4, 6, "#3a2414");
+  p.px(x + 1, y - 1, GOLD);
+  p.rect(x - 3, y - 8, 2, 2, WINDOW);
+  p.rect(x + 2, y - 8, 2, 2, WINDOW);
+  p.rect(x - 6, y + 2, 13, 2, s[3]);
+  p.rect(x - 6, y + 3, 13, 1, s[1]);
+}
+
+/**
+ * The hall, carved into the cliff, and how it grows: at level 1 the old
+ * hall is a boarded-up ruin; then it is cleared, gains columns, gold,
+ * banners, statues, carved windows, a golden door, a gallery, a glowing
+ * rune and at last the great banners down the cliff.
+ */
 function hall(p: P, level: number): void {
   const b = BOXES.hall;
   const cx = b.x + b.w / 2;
@@ -257,6 +352,16 @@ function hall(p: P, level: number): void {
   // A recess cut into the face, in shade.
   p.rect(cx - 34, foot - 52, 68, 50, shade(CLIFF, -0.35));
   p.rect(cx - 34, foot - 52, 68, 2, shade(CLIFF, -0.5));
+  // Carved windows either side, lit (level 6 on).
+  if (level >= 6) {
+    for (const dx of [-30, 26]) {
+      for (const dy of [-46, -34]) {
+        p.rect(cx + dx - 1, foot + dy - 1, 6, 8, OUTLINE);
+        p.rect(cx + dx, foot + dy, 4, 6, WINDOW);
+        p.rect(cx + dx, foot + dy, 4, 1, "#fff1c8");
+      }
+    }
+  }
   // The pediment: a stepped triangle of dressed stone with gold edging.
   const pedTop = foot - 58;
   for (let row = 0; row < 12; row++) {
@@ -266,32 +371,71 @@ function hall(p: P, level: number): void {
   p.rect(cx - 44, pedTop + 12, 88, 3, s[1]);
   p.rect(cx - 44, pedTop + 12, 88, 1, s[4]);
   if (level >= 3) p.rect(cx - 44, pedTop + 15, 88, 1, GOLD);
-  // A rune in the pediment.
-  p.rect(cx, pedTop + 3, 1, 8, GOLD);
-  p.line(cx - 3, pedTop + 5, cx, pedTop + 8, GOLD);
-  p.line(cx + 3, pedTop + 5, cx, pedTop + 8, GOLD);
+  // A rune in the pediment, glowing at level 9.
+  const rune = level >= 9 ? "#7ff0e8" : GOLD;
+  if (level >= 9) p.ellipse(cx, pedTop + 7, 6, 5, "rgba(127, 240, 232, 0.35)");
+  p.rect(cx, pedTop + 3, 1, 8, rune);
+  p.line(cx - 3, pedTop + 5, cx, pedTop + 8, rune);
+  p.line(cx + 3, pedTop + 5, cx, pedTop + 8, rune);
+  // A crown of gold over the pediment at the very top.
+  if (level >= 10) {
+    p.rect(cx - 6, pedTop - 5, 13, 4, OUTLINE);
+    p.rect(cx - 5, pedTop - 4, 11, 2, GOLD);
+    for (const dx of [-5, 0, 5]) p.rect(cx + dx, pedTop - 7, 1, 3, GOLD);
+  }
+  if (level === 1) {
+    // The old hall: a cracked pediment, one column left standing, a fallen
+    // one in pieces, the door boarded up, rubble on the steps.
+    p.line(cx - 20, pedTop + 6, cx - 12, pedTop + 14, OUTLINE);
+    p.line(cx + 8, pedTop + 4, cx + 15, pedTop + 13, OUTLINE);
+    p.rect(cx - 27, foot - 42, 6, 40, OUTLINE);
+    p.rect(cx - 26, foot - 42, 4, 40, s[1]);
+    p.rect(cx - 26, foot - 42, 1, 40, s[3]);
+    for (let k = 0; k < 3; k++) {
+      p.rect(cx + 12 + k * 7, foot - 5 + (k % 2), 6, 4, OUTLINE);
+      p.rect(cx + 13 + k * 7, foot - 4 + (k % 2), 4, 2, s[2]);
+    }
+    p.rect(cx - 11, foot - 28, 22, 26, OUTLINE);
+    p.rect(cx - 10, foot - 27, 20, 25, "#2a1a10");
+    for (const [y, tilt] of [[-22, 2], [-14, -2], [-7, 1]] as const) {
+      p.line(cx - 11, foot + y, cx + 10, foot + y + tilt, OUTLINE);
+      p.line(cx - 11, foot + y + 1, cx + 10, foot + y + tilt + 1, "#8a6238");
+      p.line(cx - 11, foot + y + 2, cx + 10, foot + y + tilt + 2, "#6a4628");
+    }
+    for (let k = 0; k < 7; k++) boulder(p, cx - 16 + k * 5, foot + 1 + (k % 3), 1 + (k % 2));
+    return;
+  }
   // Columns: lit left, shaded right, with capitals and bases.
-  const columns = level >= 2 ? [-30, -18, 14, 26] : [-26, 20];
+  const columns = level >= 3 ? [-30, -18, 14, 26] : [-26, 20];
   for (const dx of columns) {
     const x = cx + dx;
     p.rect(x - 1, foot - 42, 6, 40, OUTLINE);
     p.rect(x, foot - 42, 4, 40, s[2]);
     p.rect(x, foot - 42, 1, 40, s[4]);
     p.rect(x + 3, foot - 42, 1, 40, s[1]);
-    p.rect(x - 1, foot - 44, 6, 3, s[3]);
+    p.rect(x - 1, foot - 44, 6, 3, level >= 3 ? GOLD : s[3]);
     p.rect(x - 1, foot - 4, 6, 3, s[1]);
   }
-  // The great door: two leaves under a lintel, studded, with a glow behind.
+  // A gallery over the door (level 8): a balustrade on brackets.
+  if (level >= 8) {
+    p.rect(cx - 16, foot - 34, 32, 3, OUTLINE);
+    p.rect(cx - 15, foot - 34, 30, 2, s[3]);
+    for (let x = cx - 14; x < cx + 15; x += 3) p.rect(x, foot - 38, 1, 4, s[2]);
+    p.rect(cx - 15, foot - 39, 30, 1, s[4]);
+  }
+  // The great door: two leaves under a lintel, studded; of gold from level 7.
   const dw = 18;
   const dh = 26;
+  const leaf = level >= 7 ? "#b8902a" : "#5a3a22";
+  const lit = level >= 7 ? GOLD : "#6a4628";
   p.rect(cx - dw / 2 - 2, foot - dh - 4, dw + 4, dh + 4, OUTLINE);
   p.rect(cx - dw / 2 - 1, foot - dh - 3, dw + 2, 3, s[3]);
-  p.rect(cx - dw / 2, foot - dh, dw, dh, "#5a3a22");
-  p.rect(cx - dw / 2, foot - dh, dw / 2 - 1, dh, "#6a4628");
+  p.rect(cx - dw / 2, foot - dh, dw, dh, leaf);
+  p.rect(cx - dw / 2, foot - dh, dw / 2 - 1, dh, lit);
   p.rect(cx - 1, foot - dh, 2, dh, "#2a1a10");
   for (let y = foot - dh + 3; y < foot - 2; y += 6) {
-    p.px(cx - 6, y, GOLD);
-    p.px(cx + 5, y, GOLD);
+    p.px(cx - 6, y, level >= 7 ? "#fff1a8" : GOLD);
+    p.px(cx + 5, y, level >= 7 ? "#fff1a8" : GOLD);
   }
   p.rect(cx - 3, foot - 13, 2, 2, GOLD);
   p.rect(cx + 1, foot - 13, 2, 2, GOLD);
@@ -301,28 +445,48 @@ function hall(p: P, level: number): void {
     p.rect(cx - 14 - k * 2, foot - 2 + k * 2 + 1, 28 + k * 4, 1, s[1]);
   }
   // Banners between the columns, more as the hall grows.
-  const banner = (x: number, colour: string): void => {
+  const banner = (x: number, colour: string, long = 0): void => {
     const r = ramp(colour);
+    const len = 18 + long;
     p.rect(x - 1, foot - 44, 8, 1, WOOD);
-    p.rect(x, foot - 43, 6, 18, r[2]);
-    p.rect(x, foot - 43, 1, 18, r[3]);
-    p.rect(x + 5, foot - 43, 1, 18, r[1]);
-    p.px(x, foot - 25, r[2]);
-    p.px(x + 5, foot - 25, r[2]);
-    p.rect(x + 1, foot - 25, 4, 1, r[2]);
-    p.rect(x + 2, foot - 24, 2, 1, r[2]);
+    p.rect(x, foot - 43, 6, len, r[2]);
+    p.rect(x, foot - 43, 1, len, r[3]);
+    p.rect(x + 5, foot - 43, 1, len, r[1]);
+    p.px(x, foot - 43 + len, r[2]);
+    p.px(x + 5, foot - 43 + len, r[2]);
+    p.rect(x + 1, foot - 43 + len, 4, 1, r[2]);
+    p.rect(x + 2, foot - 42 + len, 2, 1, r[2]);
     p.rect(x + 2, foot - 38, 2, 6, GOLD);
     p.rect(x + 1, foot - 36, 4, 1, GOLD);
   };
   banner(cx - 17, "#a8302a");
   banner(cx + 11, "#a8302a");
   if (level >= 4) {
-    banner(cx - 44, "#2e5a9a");
-    banner(cx + 38, "#2e5a9a");
+    banner(cx - 44, "#2e5a9a", level >= 10 ? 22 : 0);
+    banner(cx + 38, "#2e5a9a", level >= 10 ? 22 : 0);
   }
+  // Statues of the founders flanking the steps (level 5 on).
+  if (level >= 5) for (const dx of [-30, 30]) statue(p, cx + dx, foot + 8, level >= 10);
   // Braziers flanking the steps.
   for (const dx of [-20, 20]) brazier(p, cx + dx, foot + 4);
   plaque(p, cx + 32, foot + 10, level);
+}
+
+/** A stone dwarf with an axe on a plinth (gilded for a city). */
+function statue(p: P, x: number, y: number, gilded: boolean): void {
+  const s = ramp(gilded ? "#c8a040" : "#8a8494");
+  p.ellipse(x + 3, y + 1, 5, 1, "rgba(20, 12, 40, 0.35)");
+  p.rect(x - 4, y - 5, 9, 6, OUTLINE);
+  p.rect(x - 3, y - 4, 7, 4, ramp(STONE)[2]);
+  p.rect(x - 3, y - 4, 7, 1, ramp(STONE)[4]);
+  p.rect(x - 3, y - 15, 7, 11, OUTLINE);
+  p.rect(x - 2, y - 14, 5, 9, s[2]);
+  p.rect(x - 2, y - 14, 1, 9, s[3]);
+  p.rect(x - 2, y - 18, 5, 4, OUTLINE);
+  p.rect(x - 1, y - 17, 3, 3, s[3]);
+  p.rect(x - 2, y - 11, 5, 3, s[1]);
+  p.rect(x + 3, y - 18, 1, 10, OUTLINE);
+  p.rect(x + 3, y - 19, 3, 3, s[4]);
 }
 
 function brazier(p: P, x: number, y: number): void {
@@ -539,6 +703,24 @@ function building(p: P, id: BuildingId, level: number, rng: Rng): void {
       barrel(p, b.x + 44, by - 1);
       barrel(p, b.x + 50, by + 1);
       if (level >= 2) bench(p, b.x + 2, by + 4);
+      if (level >= 4) {
+        // Flower boxes under the windows.
+        for (const wx of [8, 30]) {
+          p.rect(b.x + wx - 1, by - 8, 6, 2, "#5a3a22");
+          for (let k = 0; k < 3; k++) p.px(b.x + wx + k * 2, by - 9, k % 2 ? "#f0a0c0" : "#f0e070");
+        }
+      }
+      if (level >= 5) {
+        // A terrace: a table with mugs and a lantern on a pole.
+        p.rect(b.x + 20, by + 6, 10, 2, OUTLINE);
+        p.rect(b.x + 20, by + 6, 10, 1, WOOD);
+        p.rect(b.x + 21, by + 8, 1, 2, "#3a2414");
+        p.rect(b.x + 28, by + 8, 1, 2, "#3a2414");
+        p.rect(b.x + 22, by + 4, 2, 2, "#e8b040");
+        p.rect(b.x + 26, by + 4, 2, 2, "#e8b040");
+        p.rect(b.x + 36, by - 8, 1, 14, "#3a2414");
+        p.rect(b.x + 35, by - 11, 3, 3, WINDOW);
+      }
       break;
     }
     case "smithy": {
@@ -559,6 +741,7 @@ function building(p: P, id: BuildingId, level: number, rng: Rng): void {
         p.line(b.x - 4, by - 9, b.x - 4, by - 2, "#c9ccd4");
         p.rect(b.x - 5, by - 10, 3, 2, "#9aa0ac");
       }
+      smithyYard(p, b.x, by, level);
       break;
     }
     case "smelter":
@@ -576,6 +759,49 @@ function building(p: P, id: BuildingId, level: number, rng: Rng): void {
     p.rect(b.x + 40, by - 36, 2, 3, GOLD);
   }
   plaque(p, b.x + 2, b.y + b.h + 4, level);
+}
+
+/** What the smithy gathers level by level: a grindstone, coal, bellows, racks of axes, a banner, a gilded anvil, a great hammer sign. */
+function smithyYard(p: P, x: number, by: number, level: number): void {
+  if (level >= 4) {
+    // A grindstone on a frame.
+    p.rect(x + 46, by - 14, 1, 6, "#3a2414");
+    p.rect(x + 52, by - 14, 1, 6, "#3a2414");
+    p.ellipse(x + 49, by - 14, 3, 3, OUTLINE);
+    p.ellipse(x + 49, by - 14, 2, 2, "#9a94a4");
+  }
+  if (level >= 5) for (let k = 0; k < 5; k++) p.rect(x + 38 + (k % 3) * 3, by + 4 - Math.floor(k / 3) * 2, 3, 2, "#1a1418");
+  if (level >= 6) {
+    // Bellows by the hearth.
+    p.poly([[x + 18, by - 4], [x + 24, by - 7], [x + 24, by - 1]], OUTLINE);
+    p.poly([[x + 19, by - 4], [x + 23, by - 6], [x + 23, by - 2]], "#7a5232");
+  }
+  if (level >= 7) {
+    // A rack of axes.
+    p.rect(x + 1, by + 2, 12, 1, "#3a2414");
+    for (let k = 0; k < 3; k++) {
+      p.rect(x + 2 + k * 4, by - 6, 1, 8, "#5a3a22");
+      p.rect(x + 3 + k * 4, by - 6, 2, 3, "#c9ccd4");
+    }
+  }
+  if (level >= 8) {
+    // A banner with a hammer on the wall.
+    const r = ramp("#2e5a9a");
+    p.rect(x + 28, by - 16, 5, 9, r[2]);
+    p.rect(x + 28, by - 16, 1, 9, r[3]);
+    p.rect(x + 30, by - 14, 1, 4, GOLD);
+    p.rect(x + 29, by - 14, 3, 1, GOLD);
+  }
+  if (level >= 9) {
+    // The anvil gilded.
+    p.rect(x + 38, by - 5, 8, 1, GOLD);
+  }
+  if (level >= 10) {
+    // A great hammer sign on the roof.
+    p.rect(x + 22, by - 42, 1, 8, "#3a2414");
+    p.rect(x + 19, by - 45, 7, 4, OUTLINE);
+    p.rect(x + 20, by - 44, 5, 2, GOLD);
+  }
 }
 
 /** The smelter: a round stone furnace tower with a glowing mouth and a conical hood. */
@@ -697,9 +923,19 @@ function anvil(p: P, x: number, y: number): void {
   p.ellipse(x + 3, y + 1, 4, 1, "rgba(20, 12, 40, 0.3)");
 }
 
-function well(p: P): void {
+function well(p: P, stage: number): void {
   const [cx, cy] = PLAZA;
   const s = ramp(STONE);
+  if (stage === 0) {
+    // The old well: a ring of tumbled stones, no roof, a broken post.
+    p.ellipse(cx, cy, 8, 4, OUTLINE);
+    p.ellipse(cx, cy, 7, 3, s[2]);
+    p.ellipse(cx, cy, 5, 2, "#1a2a40");
+    for (const [dx, dy] of [[-9, 3], [8, 2], [5, 5], [-4, 6]] as const) boulder(p, cx + dx, cy + dy, 2);
+    p.rect(cx - 7, cy - 6, 2, 6, "#3a2414");
+    p.line(cx + 2, cy + 4, cx + 10, cy - 1, "#3a2414");
+    return;
+  }
   p.ellipse(cx + 3, cy + 6, 9, 3, "rgba(20, 12, 40, 0.3)");
   p.ellipse(cx, cy, 8, 4, OUTLINE);
   p.ellipse(cx, cy, 7, 3, s[3]);
@@ -717,6 +953,47 @@ function well(p: P): void {
   p.line(cx - 9, cy - 12, cx - 4, cy - 16, shade(SLATE, 0.4));
   p.rect(cx, cy - 11, 1, 6, "#c8b890");
   p.rect(cx - 1, cy - 5, 3, 3, WOOD);
+}
+
+/** A fountain with a dwarf on a pillar where the well was (stronghold on; gilded for a city). */
+function fountain(p: P, stage: number): void {
+  const [cx, cy] = PLAZA;
+  const s = ramp(STONE);
+  p.ellipse(cx + 3, cy + 6, 13, 4, "rgba(20, 12, 40, 0.3)");
+  p.ellipse(cx, cy + 2, 12, 6, OUTLINE);
+  p.ellipse(cx, cy + 2, 11, 5, s[3]);
+  p.ellipse(cx, cy + 1, 9, 4, "#3a6a9a");
+  p.rect(cx - 6, cy, 3, 1, "#9ac8f0");
+  p.rect(cx + 3, cy + 3, 4, 1, "#9ac8f0");
+  p.rect(cx - 12, cy + 2, 25, 3, OUTLINE);
+  p.rect(cx - 11, cy + 2, 23, 2, s[2]);
+  p.rect(cx - 11, cy + 2, 23, 1, s[4]);
+  statue(p, cx, cy + 1, stage >= 5);
+}
+
+/** A stone gate over the road near the shaft (stronghold on; gold and banners for a city). */
+function gate(p: P, stage: number): void {
+  const s = ramp(STONE);
+  const y = 324;
+  for (const x of [ROAD_X - ROAD_HALF - 6, ROAD_X + ROAD_HALF + 1]) {
+    p.ellipse(x + 5, y + 1, 5, 1, "rgba(20, 12, 40, 0.35)");
+    p.rect(x - 1, y - 24, 7, 25, OUTLINE);
+    p.rect(x, y - 23, 5, 23, s[2]);
+    p.rect(x, y - 23, 1, 23, s[4]);
+    p.rect(x + 4, y - 23, 1, 23, s[1]);
+  }
+  p.rect(ROAD_X - ROAD_HALF - 8, y - 29, ROAD_HALF * 2 + 16, 6, OUTLINE);
+  p.rect(ROAD_X - ROAD_HALF - 7, y - 28, ROAD_HALF * 2 + 14, 4, s[3]);
+  p.rect(ROAD_X - ROAD_HALF - 7, y - 28, ROAD_HALF * 2 + 14, 1, s[4]);
+  if (stage >= 5) {
+    p.rect(ROAD_X - ROAD_HALF - 7, y - 25, ROAD_HALF * 2 + 14, 1, GOLD);
+    const r = ramp("#a8302a");
+    for (const x of [ROAD_X - 6, ROAD_X + 3]) {
+      p.rect(x, y - 24, 4, 10, r[2]);
+      p.rect(x, y - 24, 1, 10, r[3]);
+      p.rect(x + 1, y - 21, 2, 3, GOLD);
+    }
+  }
 }
 
 function shaft(p: P, rng: Rng): void {
@@ -784,7 +1061,7 @@ const TREES: readonly (readonly [number, number, number])[] = [
   [146, 380, 0], [44, 376, 1],
 ];
 
-function trees(p: P, rng: Rng): void {
+function trees(p: P, rng: Rng, stage: number): void {
   const sorted = [...TREES].sort((a, b) => a[1] - b[1]);
   for (const [x, y, kind] of sorted) {
     if (kind === 0) pine(p, x, y, 1 + rng.int(2));
@@ -792,15 +1069,23 @@ function trees(p: P, rng: Rng): void {
   }
   // Bushes and lamp posts.
   for (const [x, y] of [[70, 168], [124, 170], [62, 296], [132, 296], [74, 400], [120, 400]] as const) bush(p, x, y);
-  for (const [x, y] of LAMPS) lamp(p, x, y);
+  for (const [x, y] of lamps(stage)) lamp(p, x, y, stage >= 5);
 }
 
-/** Lamp posts at the crossings. */
+/** Lamp posts: one by the shaft in a hamlet, at the crossings in a village, along the roads in a town. */
 const LAMPS: readonly (readonly [number, number])[] = [
+  [86, SHAFT_TOP - 8],
   [86, CROSS_1 - 6],
   [107, CROSS_2 - 6],
-  [86, SHAFT_TOP - 8],
+  [107, CROSS_1 - 6],
+  [86, CROSS_2 - 6],
+  [107, 140],
+  [86, 150],
 ];
+
+function lamps(stage: number): readonly (readonly [number, number])[] {
+  return LAMPS.slice(0, [0, 1, 3, 5, 7, 7][stage] ?? 0);
+}
 
 function pine(p: P, x: number, y: number, size: number): void {
   const g = ramp("#2e5a3a");
@@ -845,16 +1130,22 @@ function bush(p: P, x: number, y: number): void {
   p.px(x + 1, y - 3, "#e8d86a");
 }
 
-function lamp(p: P, x: number, y: number): void {
+function lamp(p: P, x: number, y: number, pennant: boolean): void {
   p.ellipse(x + 4, y + 1, 4, 1, "rgba(20, 12, 40, 0.3)");
   p.rect(x, y - 14, 2, 15, OUTLINE);
   p.rect(x, y - 13, 1, 14, "#4a4450");
   p.rect(x - 2, y - 18, 6, 5, OUTLINE);
   p.rect(x - 1, y - 17, 4, 3, WINDOW);
   p.rect(x - 2, y - 19, 6, 1, "#4a4450");
+  if (pennant) {
+    const r = ramp("#a8302a");
+    p.rect(x + 2, y - 12, 4, 6, r[2]);
+    p.rect(x + 2, y - 12, 1, 6, r[3]);
+    p.px(x + 4, y - 10, GOLD);
+  }
 }
 
-function scatter(p: P, rng: Rng): void {
+function scatter(p: P, rng: Rng, stage: number): void {
   // Stray rocks and a few crates and sacks about the place.
   for (let k = 0; k < 26; k++) {
     const x = rng.int(TOWN_W);
@@ -863,22 +1154,86 @@ function scatter(p: P, rng: Rng): void {
     if (Object.values(BOXES).some((b) => x > b.x - 4 && x < b.x + b.w + 4 && y > b.y - 4 && y < b.y + b.h + 8)) continue;
     boulder(p, x, y, 1 + rng.int(2));
   }
-  // A fence along the brook's bank.
+  // A fence along the brook's bank: broken in the ruins, mended in a village.
   for (let x = 2; x < 50; x += 6) {
+    if (stage < 2 && (x === 14 || x === 32)) continue;
     p.rect(x, 126, 1, 5, "#5a3a22");
     p.px(x, 126, "#8a6238");
   }
-  p.rect(2, 127, 48, 1, "#7a5232");
-  p.rect(2, 129, 48, 1, "#6a4628");
+  if (stage >= 2) {
+    p.rect(2, 127, 48, 1, "#7a5232");
+    p.rect(2, 129, 48, 1, "#6a4628");
+  } else {
+    p.rect(2, 127, 10, 1, "#7a5232");
+    p.rect(20, 129, 10, 1, "#6a4628");
+    p.line(38, 127, 48, 131, "#7a5232");
+  }
+}
+
+/** Where the ruins lie that the town clears away as it grows, and what each is. */
+const RUINS: readonly (readonly [number, number, number])[] = [
+  [72, 152, 0], [122, 156, 1], [30, 304, 2], [158, 300, 0], [24, 388, 3], [168, 392, 1], [70, 424, 0], [128, 426, 2],
+];
+
+/** How many ruins still stand at a stage. */
+export function ruinsAt(stage: number): number {
+  return [8, 5, 2, 0, 0, 0][stage] ?? 0;
+}
+
+/** The ruins of the old town: broken walls, a fallen hut, a wrecked cart, weeds. */
+function ruins(p: P, stage: number): void {
+  const s = ramp("#7a7486");
+  for (const [x, y, kind] of RUINS.slice(0, ruinsAt(stage))) {
+    p.ellipse(x + 4, y + 2, 12, 3, "rgba(20, 12, 40, 0.25)");
+    if (kind === 0) {
+      // A broken wall: courses of stone with a jagged top.
+      for (let k = 0; k < 4; k++) {
+        const h = [9, 6, 11, 4][k] ?? 6;
+        p.rect(x - 8 + k * 4, y - h - 1, 5, h + 1, OUTLINE);
+        p.rect(x - 7 + k * 4, y - h, 3, h, s[2]);
+        p.rect(x - 7 + k * 4, y - h, 3, 1, s[3]);
+      }
+      boulder(p, x + 9, y, 2);
+    } else if (kind === 1) {
+      // A fallen hut: a roof slumped on the ground, a doorpost still up.
+      p.poly([[x - 9, y], [x + 9, y], [x + 4, y - 7], [x - 6, y - 5]], OUTLINE);
+      p.poly([[x - 8, y - 1], [x + 8, y - 1], [x + 3, y - 6], [x - 5, y - 4]], "#6a4a30");
+      for (let k = -6; k < 8; k += 3) p.line(x + k, y - 1, x + k - 1, y - 5, "#4a3020");
+      p.rect(x + 9, y - 10, 2, 10, "#3a2414");
+    } else if (kind === 2) {
+      // A wrecked cart: tipped box and a lost wheel.
+      p.rect(x - 7, y - 6, 11, 6, OUTLINE);
+      p.rect(x - 6, y - 5, 9, 4, "#6a4628");
+      p.ellipse(x + 8, y - 2, 3, 3, OUTLINE);
+      p.ellipse(x + 8, y - 2, 2, 2, "#5a3a22");
+      p.line(x - 10, y, x - 6, y - 3, "#3a2414");
+    } else {
+      // Rank weeds and nettles.
+      for (let k = 0; k < 9; k++) {
+        const wx = x - 8 + k * 2;
+        p.line(wx, y, wx + (k % 2 ? 1 : -1), y - 5 - (k % 3) * 2, shade("#4a6a2e", (k % 3) * 0.1));
+      }
+    }
+    // Weeds round every ruin.
+    for (let k = 0; k < 5; k++) p.line(x - 10 + k * 5, y + 1, x - 10 + k * 5, y - 2, "#4a6a2e");
+  }
 }
 
 /** Light sources: windows, the forge, furnace, braziers, the rune, lamps. */
 export function townLights(levels: Readonly<Record<BuildingId, number>>): TownLight[] {
   const lights: TownLight[] = [];
   const add = (x: number, y: number, radius: number, kind: LightKind): void => void lights.push({ x, y, radius, kind });
-  for (const [x, y] of LAMPS) add(x + 1, y - 16, 22, "lamp");
+  const stage = townStage(levels);
+  for (const [x, y] of lamps(stage)) add(x + 1, y - 16, 22, "lamp");
   add(cx(BOXES.shaft) - 11, BOXES.shaft.y + 42 - 20, 14, "lamp");
-  if (levels.hall > 0) {
+  for (const [x, y] of cliffHomes(stage)) add(x, y - 7, 12, "window");
+  if (stage >= 4) {
+    add(PLAZA[0] - 8, PLAZA[1] + 2, 14, "lamp");
+    add(PLAZA[0] + 8, PLAZA[1] + 2, 14, "lamp");
+  }
+  if (levels.hall > 6) for (const dx of [-28, 28]) add(cx(BOXES.hall) + dx, CLIFF_FOOT - 40, 12, "window");
+  if (levels.tavern >= 5) add(BOXES.tavern.x + 36, BOXES.tavern.y + BOXES.tavern.h - 4 - 10, 12, "lamp");
+  if (levels.hall > 1) {
     const hx = cx(BOXES.hall);
     add(hx - 20, CLIFF_FOOT - 5, 20, "fire");
     add(hx + 20, CLIFF_FOOT - 5, 20, "fire");
