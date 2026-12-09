@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The mission's HUD and its screens on stone tablets: camp, wave, level,
-// danger meter and Oath at the top; the banked stock and the recall button
+// danger meter, Oath and omen at the top (and the alarm when it turns grim); the banked stock and the recall button
 // at the bottom; the speed button under the menu button; level-up cards;
 // and the result when it is over. The Oaths
 // to swear are shown on parchment, since Oath scrolls are scrolls. All
@@ -10,6 +10,8 @@
 
 import type { PixelFont } from "../../engine/font.ts";
 import { type StringKey, t } from "../../lang/index.ts";
+import type { Motion } from "../../core/settings.ts";
+import { Omen } from "../../sim/forecast.ts";
 import { type Oath, oathKept, oathProgress } from "../../sim/oaths.ts";
 import { Resource, RESOURCE_COUNT } from "../../sim/resources.ts";
 import { Rarity, UPGRADES } from "../../sim/upgrades.ts";
@@ -36,6 +38,8 @@ interface Rect {
 }
 
 const ARM_MS = 3000;
+/** How long the alarm's tablet shows. */
+const ALARM_MS = 4000;
 
 /** Game speeds the speed button cycles through. */
 export const SPEEDS = [1, 2, 4, 8] as const;
@@ -80,6 +84,11 @@ export class Hud {
   /** Time until which a tap on Recall confirms it. */
   private armedUntil = 0;
 
+  /** The camp's foreboding (set by the scene), when the alarm last sounded (ms), and how much may move. */
+  omen: Omen = Omen.Calm;
+  alarmAt = Number.NEGATIVE_INFINITY;
+  motion: Motion = "full";
+
   constructor(font: PixelFont, panels: Panels) {
     this.font = font;
     this.panels = panels;
@@ -117,9 +126,10 @@ export class Hud {
   }
 
   draw(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number, speed: number): void {
-    this.drawTop(ctx, world, width);
+    this.drawTop(ctx, world, width, now);
     this.drawSpeed(ctx, width, speed);
     this.drawBottom(ctx, world, width, height, now);
+    if (!world.over && now - this.alarmAt < ALARM_MS) this.drawAlarm(ctx, width, height);
     if (world.over) this.drawEnd(ctx, world, width, height);
     else this.againButton = undefined;
     if (world.oathOffer.length > 0) this.drawOaths(ctx, world, width, height);
@@ -141,9 +151,11 @@ export class Hud {
     this.font.draw(ctx, s, x, y, { color: theme[tone], align, ...(theme.shadow ? { shadow: theme.shadow } : {}) });
   }
 
-  private drawTop(ctx: CanvasRenderingContext2D, world: World, width: number): void {
+  private drawTop(ctx: CanvasRenderingContext2D, world: World, width: number, now: number): void {
     const carried = world.heartCarrier >= 0 && !world.over;
-    const box = { x: 2, y: 2, w: width - 4 - MENU_RESERVE, h: 32 + (world.oath ? LINE : 0) + (carried ? LINE : 0) };
+    // The omen gets its own line (words, not only colour), unless the Heartstone's run home says it all.
+    const omen = carried || world.over ? Omen.Calm : this.omen;
+    const box = { x: 2, y: 2, w: width - 4 - MENU_RESERVE, h: 32 + (world.oath ? LINE : 0) + (carried ? LINE : 0) + (omen !== Omen.Calm ? LINE : 0) };
     this.panels.draw(ctx, "stone", box.x, box.y, box.w, box.h);
     const inner = STONE.interior(box.w, box.h);
     const x0 = box.x + inner.x;
@@ -178,6 +190,7 @@ export class Hud {
     ctx.fillRect(bx + 1, y1 + 2, Math.round((bw - 2) * fill), 4);
     ctx.fillStyle = "#e86a4a";
     ctx.fillRect(bx + 1, y1 + 2, Math.round((bw - 2) * fill), 1);
+    if (omen === Omen.Grim) this.drawCracks(ctx, bx, y1 + 1, bw, now);
 
     const oath = world.oath;
     if (oath) {
@@ -189,6 +202,41 @@ export class Hud {
       this.text(ctx, line, x0, y1 + LINE, kept ? "accent" : "text");
     }
     if (carried) this.text(ctx, t("hud.heartCarried"), x0, y1 + LINE * (oath ? 2 : 1), "danger");
+    if (omen === Omen.Grim) this.text(ctx, t("hud.omenGrim"), x0, y1 + LINE * (oath ? 2 : 1), "danger");
+    else if (omen === Omen.Uneasy) this.text(ctx, t("hud.omenUneasy"), x0, y1 + LINE * (oath ? 2 : 1), "faded");
+  }
+
+  /**
+   * A grim omen cracks the danger meter: jagged dark rifts through the bar
+   * and a red rim, which pulses only when motion is at full.
+   */
+  private drawCracks(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, now: number): void {
+    const bright = this.motion !== "full" || Math.floor(now / 400) % 2 === 0;
+    ctx.fillStyle = bright ? "#ff7a50" : "#8a2a1e";
+    ctx.fillRect(x - 1, y - 1, w + 2, 1);
+    ctx.fillRect(x - 1, y + 6, w + 2, 1);
+    ctx.fillRect(x - 1, y, 1, 6);
+    ctx.fillRect(x + w, y, 1, 6);
+    ctx.fillStyle = "#0b0810";
+    for (let cx = x + 5; cx < x + w - 3; cx += 11) {
+      // A little zig-zag rift, top to bottom.
+      ctx.fillRect(cx, y + 1, 1, 2);
+      ctx.fillRect(cx + 1, y + 3, 1, 1);
+      ctx.fillRect(cx, y + 4, 1, 1);
+      ctx.fillRect(cx - 1, y + 5, 1, 1);
+    }
+  }
+
+  /** The alarm: a tablet with what the omen means and what can be done about it. */
+  private drawAlarm(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    const w = Math.min(width - 16, 170);
+    const lines = [...this.font.wrap(t("hud.alarm"), w - 12), ...this.font.wrap(t("hud.alarmHint"), w - 12)];
+    const inner = STONE.interior(w, 40);
+    const h = lines.length * LINE + 2 * inner.y;
+    const x = Math.floor((width - w) / 2);
+    const y = Math.floor(height * 0.3);
+    this.panels.draw(ctx, "stone", x, y, w, h);
+    lines.forEach((line, k) => this.text(ctx, line, x + (w >> 1), y + inner.y + k * LINE, k === 0 ? "danger" : "text", "center"));
   }
 
   /** The speed button, in the column the menu button keeps free, right under it. */

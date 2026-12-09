@@ -28,6 +28,8 @@ import { Rng } from "../../engine/rng.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
 import { BALLISTA_SPOTS, MAX_BALLISTAS } from "../../sim/defense.ts";
 import { atPost, DwarfState, GUARD_RELOAD } from "../../sim/dwarves.ts";
+import { Foreboding } from "../../sim/forecast.ts";
+import { STEPS_PER_SECOND } from "../../sim/world.ts";
 import { offerOaths } from "../../sim/oaths.ts";
 import { hitPoints, Tile } from "../../sim/tilemap.ts";
 import { MAP_HEIGHT, MAP_WIDTH, type MissionSetup, startMission } from "../../sim/setup.ts";
@@ -130,6 +132,16 @@ export function missionScene(
   const { audio } = ui;
   audio.ambience("amb.mine");
   const sounds = new MissionSounds(world, camera, audio);
+  // The camp's foreboding, checked once a second of mission time.
+  const foreboding = new Foreboding();
+  const forebode = (): void => {
+    if (world.over || world.step % STEPS_PER_SECOND !== 0) return;
+    const said = foreboding.update(world);
+    hud.omen = foreboding.omen;
+    if (!said) return;
+    audio.play("mission.omen");
+    if (said === "grim") hud.alarmAt = performance.now();
+  };
   const particles = new Particles();
   const effects = new MissionEffects(world, particles);
 
@@ -445,6 +457,7 @@ export function missionScene(
       ctx.drawImage(markers, marker * MARKER_SIZE, 0, MARKER_SIZE, MARKER_SIZE, sx, sy, MARKER_SIZE * zoom, MARKER_SIZE * zoom);
     }
 
+    hud.motion = motion;
     hud.draw(ctx, world, width, height, performance.now(), speed);
     ui.menu.draw(ctx, width, height);
 
@@ -466,7 +479,9 @@ export function missionScene(
     update: () => {
       if (ui.menu.isOpen) return;
       for (let k = 0; k < speed && stepsThisFrame < MAX_STEPS_PER_FRAME; k++, stepsThisFrame++) {
+        const before = world.step;
         world.update();
+        if (world.step !== before) forebode();
         sounds.afterStep();
         effects.afterStep();
       }
