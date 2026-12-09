@@ -3,3 +3,4 @@
 
 const canvas = document.createElement("canvas");
 document.body.append(canvas);
+console.info(`oathdelve ${__APP_VERSION__} (${__APP_BUILD__})`);

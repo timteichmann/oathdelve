@@ -23,3 +23,8 @@ declare var process: {
   readonly stdout: { write(text: string): boolean };
   readonly stderr: { write(text: string): boolean };
 };
+
+interface ImportMeta {
+  /** True when this module is the entry point run by Node. */
+  readonly main?: boolean;
+}
