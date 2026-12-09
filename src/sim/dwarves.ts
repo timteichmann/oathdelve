@@ -1,0 +1,275 @@
+// SPDX-FileCopyrightText: 2026 Tim Teichmann
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The dwarves of a mission and their work, all automatic:
+//
+//   idle   → choose the best rock face within reach and reserve it
+//   walk   → follow the path to the open tile next to it
+//   mine   → hit it until it breaks, put the yield into the bag
+//   return → carry a full bag back along the flow field, bank it at camp
+//
+// A rock face's score is what it yields (value × units, plus a little for
+// pushing outward) per second of walking and mining, so dwarves take rich
+// ore when it is worth the trip and otherwise widen the tunnels nearby.
+
+import { FLOW_DX, FLOW_DY } from "./flow.ts";
+import { RESOURCE_COUNT, unitsAt, yieldOf } from "./resources.ts";
+import type { World } from "./world.ts";
+
+export const DwarfState = {
+  Idle: 0,
+  Walk: 1,
+  Mine: 2,
+  Return: 3,
+} as const;
+
+/** Tiles per second. */
+export const DWARF_SPEED = 2;
+/** Damage to rock per step (rock has 100 hit points). */
+export const MINE_POWER = 2;
+/** Units a dwarf carries before walking back. */
+export const BAG_CAPACITY = 4;
+/** Furthest walk a dwarf considers, in path cost (10 per tile). */
+const SEARCH_COST = 900;
+/** Score per tile of distance from the camp, so the mine grows outward. */
+const EXPLORE_BONUS = 0.1;
+/** Flow distance to the camp at which a returning dwarf banks its bag. */
+const DEPOSIT_DISTANCE = 30;
+/** Steps an idle dwarf waits before looking again when nothing was found. */
+const IDLE_RETRY = 60;
+const PATH_MAX = 256;
+const DT = 1 / 60;
+
+const FACE_X = [1, -1, 0, 0] as const;
+const FACE_Y = [0, 0, 1, -1] as const;
+
+export class Dwarves {
+  readonly capacity: number;
+  count = 0;
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+  readonly prevX: Float64Array;
+  readonly prevY: Float64Array;
+  /** Last movement, for facing and animation. */
+  readonly vx: Float64Array;
+  readonly vy: Float64Array;
+  readonly state: Uint8Array;
+  /** Reserved rock tile while walking or mining, else -1. */
+  readonly target: Int32Array;
+  readonly path: Int32Array;
+  readonly pathLength: Int32Array;
+  readonly pathPos: Int32Array;
+  /** Units carried per resource (capacity × RESOURCE_COUNT). */
+  readonly bag: Int32Array;
+  readonly bagCount: Int32Array;
+  readonly cooldown: Int32Array;
+
+  constructor(capacity: number) {
+    this.capacity = capacity;
+    this.x = new Float64Array(capacity);
+    this.y = new Float64Array(capacity);
+    this.prevX = new Float64Array(capacity);
+    this.prevY = new Float64Array(capacity);
+    this.vx = new Float64Array(capacity);
+    this.vy = new Float64Array(capacity);
+    this.state = new Uint8Array(capacity);
+    this.target = new Int32Array(capacity).fill(-1);
+    this.path = new Int32Array(capacity * PATH_MAX);
+    this.pathLength = new Int32Array(capacity);
+    this.pathPos = new Int32Array(capacity);
+    this.bag = new Int32Array(capacity * RESOURCE_COUNT);
+    this.bagCount = new Int32Array(capacity);
+    this.cooldown = new Int32Array(capacity);
+  }
+
+  spawn(x: number, y: number): number {
+    if (this.count === this.capacity) return -1;
+    const i = this.count++;
+    this.x[i] = this.prevX[i] = x;
+    this.y[i] = this.prevY[i] = y;
+    this.state[i] = DwarfState.Idle;
+    this.target[i] = -1;
+    // Spread the first decisions over a few steps.
+    this.cooldown[i] = i * 3;
+    return i;
+  }
+}
+
+/** Advances every dwarf by one step, in index order (deterministic). */
+export function updateDwarves(world: World): void {
+  const { dwarves } = world;
+  dwarves.prevX.set(dwarves.x.subarray(0, dwarves.count));
+  dwarves.prevY.set(dwarves.y.subarray(0, dwarves.count));
+  for (let i = 0; i < dwarves.count; i++) {
+    switch (dwarves.state[i]) {
+      case DwarfState.Idle:
+        idle(world, i);
+        break;
+      case DwarfState.Walk:
+        walk(world, i);
+        break;
+      case DwarfState.Mine:
+        mine(world, i);
+        break;
+      case DwarfState.Return:
+        carryBack(world, i);
+        break;
+    }
+  }
+}
+
+function idle(world: World, i: number): void {
+  const { dwarves } = world;
+  if ((dwarves.cooldown[i] ?? 0) > 0) {
+    dwarves.cooldown[i] = (dwarves.cooldown[i] ?? 0) - 1;
+    return;
+  }
+  if (!chooseWork(world, i)) dwarves.cooldown[i] = IDLE_RETRY;
+}
+
+/** Picks and reserves the best rock face in reach. Returns false if none. */
+export function chooseWork(world: World, i: number): boolean {
+  const { dwarves, map, paths, reserved } = world;
+  const w = map.width;
+  const here = map.index(Math.floor(dwarves.x[i] ?? 0), Math.floor(dwarves.y[i] ?? 0));
+  paths.search(here, SEARCH_COST);
+  let bestScore = 0;
+  let bestRock = -1;
+  let bestSpot = -1;
+  for (let k = 0; k < paths.orderCount; k++) {
+    const spot = paths.order[k] ?? 0;
+    const sx = spot % w;
+    const sy = (spot - sx) / w;
+    const walkSeconds = paths.costTo(spot) / 10 / DWARF_SPEED;
+    for (let f = 0; f < 4; f++) {
+      const rx = sx + (FACE_X[f] ?? 0);
+      const ry = sy + (FACE_Y[f] ?? 0);
+      if (!map.inside(rx, ry)) continue;
+      const rock = ry * w + rx;
+      if (!map.isMineable(rock) || (reserved[rock] ?? -1) !== -1) continue;
+      const found = yieldOf(map.kind[rock] ?? 0);
+      if (!found) continue;
+      const distance = world.campDistance(rx, ry);
+      const reward = found.value * unitsAt(distance) + EXPLORE_BONUS * distance;
+      const mineSeconds = (map.hp[rock] ?? 0) / MINE_POWER / 60;
+      const score = reward / (walkSeconds + mineSeconds + 1);
+      // Strictly better only: ties keep the earlier (cheaper) candidate.
+      if (score > bestScore) {
+        bestScore = score;
+        bestRock = rock;
+        bestSpot = spot;
+      }
+    }
+  }
+  if (bestRock < 0) return false;
+  const length = paths.path(bestSpot, dwarves.path.subarray(i * PATH_MAX, (i + 1) * PATH_MAX));
+  if (length < 0) return false;
+  reserved[bestRock] = i;
+  dwarves.target[i] = bestRock;
+  dwarves.pathLength[i] = length;
+  dwarves.pathPos[i] = 0;
+  dwarves.state[i] = length === 0 ? DwarfState.Mine : DwarfState.Walk;
+  return true;
+}
+
+/** Moves dwarf i toward (tx, ty); returns true on arrival. */
+function moveToward(world: World, i: number, tx: number, ty: number): boolean {
+  const { dwarves } = world;
+  const x = dwarves.x[i] ?? 0;
+  const y = dwarves.y[i] ?? 0;
+  const dx = tx - x;
+  const dy = ty - y;
+  const length = Math.sqrt(dx * dx + dy * dy);
+  const step = DWARF_SPEED * DT;
+  if (length <= step) {
+    dwarves.x[i] = tx;
+    dwarves.y[i] = ty;
+    if (length > 0) {
+      dwarves.vx[i] = dx / DT;
+      dwarves.vy[i] = dy / DT;
+    }
+    return true;
+  }
+  dwarves.vx[i] = (dx / length) * DWARF_SPEED;
+  dwarves.vy[i] = (dy / length) * DWARF_SPEED;
+  dwarves.x[i] = x + (dx / length) * step;
+  dwarves.y[i] = y + (dy / length) * step;
+  return false;
+}
+
+function release(world: World, i: number): void {
+  const target = world.dwarves.target[i] ?? -1;
+  if (target >= 0 && world.reserved[target] === i) world.reserved[target] = -1;
+  world.dwarves.target[i] = -1;
+}
+
+function walk(world: World, i: number): void {
+  const { dwarves, map } = world;
+  const target = dwarves.target[i] ?? -1;
+  if (target < 0 || !map.isMineable(target)) {
+    release(world, i);
+    dwarves.state[i] = DwarfState.Idle;
+    return;
+  }
+  const pos = dwarves.pathPos[i] ?? 0;
+  const tile = dwarves.path[i * PATH_MAX + pos] ?? 0;
+  const tx = tile % map.width;
+  const ty = (tile - tx) / map.width;
+  if (moveToward(world, i, tx + 0.5, ty + 0.5)) {
+    dwarves.pathPos[i] = pos + 1;
+    if (pos + 1 >= (dwarves.pathLength[i] ?? 0)) dwarves.state[i] = DwarfState.Mine;
+  }
+}
+
+function mine(world: World, i: number): void {
+  const { dwarves, map } = world;
+  const target = dwarves.target[i] ?? -1;
+  if (target < 0 || !map.isMineable(target)) {
+    release(world, i);
+    dwarves.state[i] = DwarfState.Idle;
+    return;
+  }
+  const tx = target % map.width;
+  const ty = (target - tx) / map.width;
+  // Face the rock (for drawing) without moving.
+  dwarves.vx[i] = tx + 0.5 - (dwarves.x[i] ?? 0);
+  dwarves.vy[i] = 0;
+  const kind = map.kind[target] ?? 0;
+  if (!map.mine(tx, ty, MINE_POWER)) return;
+  release(world, i);
+  const found = yieldOf(kind);
+  if (found) {
+    const units = unitsAt(world.campDistance(tx, ty));
+    dwarves.bag[i * RESOURCE_COUNT + found.resource] = (dwarves.bag[i * RESOURCE_COUNT + found.resource] ?? 0) + units;
+    dwarves.bagCount[i] = (dwarves.bagCount[i] ?? 0) + units;
+    world.unitsMined += units;
+    world.gainXp(found.xp);
+    world.threat += found.threat;
+  }
+  world.minedTiles++;
+  dwarves.state[i] = (dwarves.bagCount[i] ?? 0) >= BAG_CAPACITY ? DwarfState.Return : DwarfState.Idle;
+}
+
+function carryBack(world: World, i: number): void {
+  const { dwarves, flow } = world;
+  const x = dwarves.x[i] ?? 0;
+  const y = dwarves.y[i] ?? 0;
+  const tx = Math.floor(x);
+  const ty = Math.floor(y);
+  if (flow.at(tx, ty) <= DEPOSIT_DISTANCE) {
+    for (let r = 0; r < RESOURCE_COUNT; r++) {
+      world.stock[r] = (world.stock[r] ?? 0) + (dwarves.bag[i * RESOURCE_COUNT + r] ?? 0);
+      dwarves.bag[i * RESOURCE_COUNT + r] = 0;
+    }
+    dwarves.bagCount[i] = 0;
+    dwarves.state[i] = DwarfState.Idle;
+    return;
+  }
+  const dir = flow.direction(tx, ty);
+  if (dir < 0) {
+    dwarves.state[i] = DwarfState.Idle;
+    dwarves.cooldown[i] = IDLE_RETRY;
+    return;
+  }
+  moveToward(world, i, tx + (FLOW_DX[dir] ?? 0) + 0.5, ty + (FLOW_DY[dir] ?? 0) + 0.5);
+}

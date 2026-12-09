@@ -8,9 +8,12 @@
 
 import { Rng } from "../engine/rng.ts";
 import type { Command, LoggedCommand } from "./commands.ts";
+import { Dwarves, updateDwarves } from "./dwarves.ts";
 import { Enemies } from "./enemies.ts";
 import { FLOW_DX, FLOW_DY, FlowField } from "./flow.ts";
 import { SpatialGrid } from "./grid.ts";
+import { PathFinder } from "./paths.ts";
+import { RESOURCE_COUNT } from "./resources.ts";
 import { Tile, TileMap } from "./tilemap.ts";
 
 export const STEPS_PER_SECOND = 60;
@@ -32,12 +35,35 @@ export interface WorldOptions {
   readonly maxEnemies?: number;
 }
 
+/** Total experience needed to reach `level` (level 1 needs none). */
+export function xpForLevel(level: number): number {
+  return 10 * (level - 1) * level;
+}
+
 export class World {
   readonly map: TileMap;
   readonly flow: FlowField;
   readonly grid: SpatialGrid;
   readonly enemies: Enemies;
+  readonly dwarves: Dwarves;
+  readonly paths: PathFinder;
+  /** Per tile: the dwarf that reserved it for mining, or -1. */
+  readonly reserved: Int32Array;
   readonly rng: Rng;
+  /** The camp's tile (the shaft). */
+  campX = 0;
+  campY = 0;
+  /** Resources banked at the camp this mission. */
+  readonly stock = new Int32Array(RESOURCE_COUNT);
+  xp = 0;
+  level = 1;
+  /** Level-ups whose upgrade choice is still to be made. */
+  pendingLevelUps = 0;
+  /** Rises with mining noise; thresholds bring waves of enemies. */
+  threat = 0;
+  minedTiles = 0;
+  /** All units ever put into a bag this mission (banked or still carried). */
+  unitsMined = 0;
   step = 0;
   /** Enemies that reached the camp so far. */
   arrived = 0;
@@ -57,9 +83,36 @@ export class World {
     this.flow = new FlowField(this.map);
     this.grid = new SpatialGrid(options.width, options.height, 1, capacity);
     this.enemies = new Enemies(capacity);
+    this.dwarves = new Dwarves(32);
+    this.paths = new PathFinder(this.map);
+    this.reserved = new Int32Array(options.width * options.height).fill(-1);
     this.rng = new Rng(options.seed);
     this.nextVx = new Float64Array(capacity);
     this.nextVy = new Float64Array(capacity);
+  }
+
+  /** Straight-line distance of tile (x, y) from the camp, in tiles. */
+  campDistance(x: number, y: number): number {
+    const dx = x - this.campX;
+    const dy = y - this.campY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  gainXp(amount: number): void {
+    this.xp += amount;
+    while (this.xp >= xpForLevel(this.level + 1)) {
+      this.level++;
+      this.pendingLevelUps++;
+    }
+  }
+
+  /** Places n dwarves around the camp. */
+  spawnDwarves(n: number): void {
+    for (let k = 0; k < n; k++) {
+      const ox = ((k % 3) - 1) * 0.3;
+      const oy = (Math.floor(k / 3) % 3 - 1) * 0.3;
+      this.dwarves.spawn(this.campX + 0.5 + ox, this.campY + 0.5 + oy);
+    }
   }
 
   /** Queues a command for the next step. */
@@ -78,6 +131,7 @@ export class World {
     this.applyCommands();
     this.spawn();
     flow.update();
+    updateDwarves(this);
     const n = enemies.count;
     enemies.prevX.set(enemies.x.subarray(0, n));
     enemies.prevY.set(enemies.y.subarray(0, n));
@@ -196,8 +250,14 @@ export class World {
     mix(new Uint8Array(this.enemies.y.buffer, 0, n * 8));
     mix(new Uint8Array(this.enemies.vx.buffer, 0, n * 8));
     mix(new Uint8Array(this.enemies.vy.buffer, 0, n * 8));
+    const d = this.dwarves.count;
+    mix(new Uint8Array(this.dwarves.x.buffer, 0, d * 8));
+    mix(new Uint8Array(this.dwarves.y.buffer, 0, d * 8));
+    mix(this.dwarves.state.subarray(0, d));
+    mix(new Uint8Array(this.stock.buffer));
     mix(this.map.kind);
-    mix(new Uint8Array(new Uint32Array([this.step, this.arrived, this.rng.state]).buffer));
+    mix(new Uint8Array(new Float64Array([this.xp, this.threat]).buffer));
+    mix(new Uint8Array(new Uint32Array([this.step, this.arrived, this.rng.state, this.minedTiles]).buffer));
     return h >>> 0;
   }
 }
