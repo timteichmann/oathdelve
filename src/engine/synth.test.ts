@@ -92,6 +92,36 @@ describe("synth", () => {
     expect(jump).toBeLessThan(0.02);
   });
 
+  it("plucks strings in tune, at any rate", () => {
+    for (const rate of [24000, 48000]) {
+      for (const freq of [55, 147, 440]) {
+        const s = new Synth(rate);
+        const buf = s.pluck(s.buffer(0.5), { dur: 0.5, freq, damp: 0.5 });
+        // The period is where the string's shape repeats best.
+        const from = Math.floor(rate * 0.05);
+        let best = 0;
+        let period = 0;
+        for (let lag = Math.floor((rate / freq) * 0.9); lag <= Math.ceil((rate / freq) * 1.1); lag++) {
+          let sum = 0;
+          for (let k = from; k < from + 4000; k++) sum += (buf[k] ?? 0) * (buf[k + lag] ?? 0);
+          if (sum > best) [best, period] = [sum, lag];
+        }
+        expect(Math.abs(rate / period / freq - 1)).toBeLessThan(0.01);
+        expect(levels(buf).peak).toBeLessThan(1.2);
+      }
+    }
+  });
+
+  it("wraps a loop's tail onto its start, so it repeats as if it never stopped", () => {
+    const s = new Synth(RATE);
+    // A note that starts before the loop's end and rings on past it.
+    const buf = s.tone(s.buffer(1.5), { at: 0.9, dur: 0.5, freq: 200, release: 0.1 });
+    const loop = s.wrap(buf, 1);
+    expect(loop.length).toBe(RATE);
+    for (const k of [0, 100, RATE * 0.3]) expect(loop[k]).toBeCloseTo(buf[RATE + k] ?? 0, 6);
+    expect(loop[RATE * 0.95]).toBeCloseTo(buf[RATE * 0.95] ?? 0, 6);
+  });
+
   it("names notes from A4", () => {
     expect(note(0)).toBe(440);
     expect(note(12)).toBe(880);

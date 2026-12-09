@@ -304,6 +304,58 @@ export class Synth {
   }
 
   /**
+   * Adds a plucked string (Karplus-Strong): a burst of noise circling a
+   * delay line one period long, softened a little on every pass. `damp`
+   * (0..1) is how fast the high overtones die; `bright` (0..1) how hard
+   * the string is plucked. The envelope sets how long it sounds.
+   */
+  pluck(out: Float32Array, o: Envelope & { readonly freq: number; readonly damp?: number; readonly bright?: number }): Float32Array {
+    const { rate, rng } = this;
+    const start = Math.floor((o.at ?? 0) * rate);
+    const n = Math.min(out.length - start, Math.floor(o.dur * rate));
+    const damp = o.damp ?? 0.5;
+    // The softening below delays by up to half a sample; the line is that much shorter.
+    const period = rate / o.freq - damp * 0.5;
+    const size = Math.max(2, Math.floor(period));
+    // The line is one longer than `size`; reading `frac` of the way to the
+    // next tap makes the delay `size` plus the missing fraction.
+    const frac = 1 - (period - size);
+    const line = new Float32Array(size + 1);
+    const bright = o.bright ?? 0.6;
+    let soft = 0;
+    for (let k = 0; k < line.length; k++) {
+      const white = rng.next() * 2 - 1;
+      soft += (white - soft) * bright;
+      line[k] = soft;
+    }
+    let pos = 0;
+    let last = 0;
+    for (let k = 0; k < n; k++) {
+      // Linear interpolation between two taps gives the fraction of a sample.
+      const next = pos + 1 === line.length ? 0 : pos + 1;
+      const v = (line[pos] ?? 0) * (1 - frac) + (line[next] ?? 0) * frac;
+      line[pos] = v + damp * 0.5 * (last - v);
+      last = v;
+      pos = next;
+      out[start + k] = (out[start + k] ?? 0) + v * envelope(o, k / rate);
+    }
+    return out;
+  }
+
+  /**
+   * Turns a buffer rendered `length` seconds plus a tail into an exact loop
+   * of `length` seconds: the tail (reverb, ringing notes) is added onto the
+   * start, which is what the start sounds like while the loop repeats.
+   * Unlike `loop`, nothing is crossfaded, so the beat stays in time.
+   */
+  wrap(buf: Float32Array, length: number): Float32Array {
+    const n = Math.round(length * this.rate);
+    const out = buf.slice(0, n);
+    for (let k = n; k < buf.length; k++) out[k % n] = (out[k % n] ?? 0) + (buf[k] ?? 0);
+    return out;
+  }
+
+  /**
    * Makes a buffer loop without a seam: its last `overlap` seconds fade
    * into its start, and the buffer gets that much shorter.
    */
