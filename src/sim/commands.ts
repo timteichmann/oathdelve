@@ -7,7 +7,9 @@
 
 export type Command =
   /** Debug: break the tile at (x, y) open. */
-  { readonly kind: "dig"; readonly x: number; readonly y: number };
+  | { readonly kind: "dig"; readonly x: number; readonly y: number }
+  /** Call the dwarves back up the shaft: the mission ends once all are back. */
+  | { readonly kind: "recall" };
 
 export interface LoggedCommand {
   readonly step: number;

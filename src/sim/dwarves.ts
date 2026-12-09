@@ -7,6 +7,7 @@
 //   walk   → follow the path to the open tile next to it
 //   mine   → hit it until it breaks, put the yield into the bag
 //   return → carry a full bag back along the flow field, bank it at camp
+//   home   → back at the shaft after a recall, waiting to go up
 //
 // A rock face's score is what it yields (value × units, plus a little for
 // pushing outward) per second of walking and mining, so dwarves take rich
@@ -21,6 +22,7 @@ export const DwarfState = {
   Walk: 1,
   Mine: 2,
   Return: 3,
+  Home: 4,
 } as const;
 
 /** Tiles per second. */
@@ -93,6 +95,23 @@ export class Dwarves {
     this.cooldown[i] = i * 3;
     return i;
   }
+}
+
+/** Sends every dwarf back to the shaft for good (a recall). */
+export function recallDwarves(world: World): void {
+  const { dwarves } = world;
+  for (let i = 0; i < dwarves.count; i++) {
+    if (dwarves.state[i] === DwarfState.Home) continue;
+    release(world, i);
+    dwarves.state[i] = DwarfState.Return;
+  }
+}
+
+/** Whether every dwarf is back at the shaft after a recall. */
+export function allHome(world: World): boolean {
+  const { dwarves } = world;
+  for (let i = 0; i < dwarves.count; i++) if (dwarves.state[i] !== DwarfState.Home) return false;
+  return true;
 }
 
 /** Advances every dwarf by one step, in index order (deterministic). */
@@ -262,7 +281,7 @@ function carryBack(world: World, i: number): void {
       dwarves.bag[i * RESOURCE_COUNT + r] = 0;
     }
     dwarves.bagCount[i] = 0;
-    dwarves.state[i] = DwarfState.Idle;
+    dwarves.state[i] = world.status === "recalling" ? DwarfState.Home : DwarfState.Idle;
     return;
   }
   const dir = flow.direction(tx, ty);

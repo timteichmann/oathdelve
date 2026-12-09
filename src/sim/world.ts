@@ -9,7 +9,7 @@
 import { Rng } from "../engine/rng.ts";
 import type { Command, LoggedCommand } from "./commands.ts";
 import { Defense, updateDefense } from "./defense.ts";
-import { Dwarves, updateDwarves } from "./dwarves.ts";
+import { allHome, Dwarves, recallDwarves, updateDwarves } from "./dwarves.ts";
 import { Enemies, ENEMY_KINDS } from "./enemies.ts";
 import { FLOW_DX, FLOW_DY, FlowField } from "./flow.ts";
 import { SpatialGrid } from "./grid.ts";
@@ -41,6 +41,27 @@ export interface WorldOptions {
   readonly height: number;
   readonly seed: number;
   readonly maxEnemies?: number;
+}
+
+/**
+ * The danger meter's tiers: thresholds of the threat. Every tier reached
+ * raises the payout of a successful mission.
+ */
+export const DANGER_TIERS: readonly number[] = [100, 250, 450, 700, 1000, 1400, 1900, 2500, 3200, 4000];
+export const TIER_BONUS = 0.25;
+/** Share of the banked stock kept when the camp falls. */
+export const FAILURE_KEEP = 0.25;
+
+/** How many danger tiers a threat level has reached. */
+export function dangerTier(threat: number): number {
+  let tier = 0;
+  while (tier < DANGER_TIERS.length && threat >= (DANGER_TIERS[tier] ?? Infinity)) tier++;
+  return tier;
+}
+
+/** Payout multiplier for a successful mission that reached `tier`. */
+export function payoutMultiplier(tier: number): number {
+  return 1 + TIER_BONUS * tier;
 }
 
 /** Enemies in wave n (1-based). */
@@ -79,8 +100,12 @@ export class World {
   /** All units ever put into a bag this mission (banked or still carried). */
   unitsMined = 0;
   step = 0;
-  /** "running" until the camp falls. */
-  status: "running" | "failed" = "running";
+  /**
+   * "running" while the dwarves work, "recalling" while they walk back
+   * after a recall, then "succeeded" once all are home, or "failed" when
+   * the camp falls first.
+   */
+  status: "running" | "recalling" | "succeeded" | "failed" = "running";
   campHp = CAMP_HP;
   campMaxHp = CAMP_HP;
   /** Waves started so far, and the threat that starts the next. */
@@ -110,6 +135,21 @@ export class World {
     this.rng = new Rng(options.seed);
     this.nextVx = new Float64Array(capacity);
     this.nextVy = new Float64Array(capacity);
+  }
+
+  /** The danger tier reached so far. */
+  get tier(): number {
+    return dangerTier(this.threat);
+  }
+
+  /**
+   * What the mission brings home: the banked stock times the tier bonus on
+   * success, a share of it on failure, and the plain stock while running.
+   */
+  payout(): Int32Array {
+    const factor =
+      this.status === "succeeded" ? payoutMultiplier(this.tier) : this.status === "failed" ? FAILURE_KEEP : 1;
+    return this.stock.map((units) => Math.floor(units * factor));
   }
 
   /** Straight-line distance of tile (x, y) from the camp, in tiles. */
@@ -148,7 +188,7 @@ export class World {
 
   /** Advances the simulation by one fixed step. */
   update(): void {
-    if (this.status !== "running") return;
+    if (this.status === "succeeded" || this.status === "failed") return;
     const { enemies, flow, grid, map } = this;
     this.applyCommands();
     this.waves();
@@ -246,6 +286,8 @@ export class World {
     if (this.campHp <= 0) {
       this.campHp = 0;
       this.status = "failed";
+    } else if (this.status === "recalling" && allHome(this)) {
+      this.status = "succeeded";
     }
     this.step++;
   }
@@ -260,6 +302,10 @@ export class World {
       }
       const { command } = entry;
       if (command.kind === "dig") this.map.mine(command.x, command.y, 0xffff);
+      else if (command.kind === "recall" && this.status === "running") {
+        this.status = "recalling";
+        recallDwarves(this);
+      }
       this.log.push({ step: this.step, command });
     }
     this.pending = later;
@@ -303,7 +349,8 @@ export class World {
     mix(new Uint8Array(this.stock.buffer));
     mix(this.map.kind);
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));
-    mix(new Uint8Array(new Uint32Array([this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles]).buffer));
+    const status = ["running", "recalling", "succeeded", "failed"].indexOf(this.status);
+    mix(new Uint8Array(new Uint32Array([status, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles]).buffer));
     return h >>> 0;
   }
 }
