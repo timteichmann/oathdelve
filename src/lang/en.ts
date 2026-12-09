@@ -55,6 +55,7 @@ export const EN = {
   "end.lostText": "The dwarves escaped with their beards. The loot did not.",
   "end.time": "Time below: {time}",
   "end.tier": "Danger tier {tier}, loot x{bonus}",
+  "end.noTier": "Too safe for a danger bonus",
   "end.kept": "All loot is lost",
   "end.loot": "Loot",
   "end.again": "Dig again",

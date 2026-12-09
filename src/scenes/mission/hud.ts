@@ -1,26 +1,27 @@
 // SPDX-FileCopyrightText: 2026 Tim Teichmann
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The mission's HUD and end screen, on parchment scrolls: camp, wave and
-// level with the danger meter at the top; the banked stock and the recall
-// button at the bottom; and a big scroll with the result when it is over.
-// All positions are logical pixels.
+// The mission's HUD and its screens on stone tablets: camp, wave, level,
+// danger meter and Oath at the top; the banked stock and the recall button
+// at the bottom; level-up cards; and the result when it is over. The Oaths
+// to swear are shown on parchment, since Oath scrolls are scrolls. All
+// positions are logical pixels.
 
-import { INK, INK_FADED, INK_RED, scrollInterior } from "../../art/scroll.ts";
 import type { PixelFont } from "../../engine/font.ts";
-import { t } from "../../lang/index.ts";
-import { RESOURCE_COUNT } from "../../sim/resources.ts";
+import { type StringKey, t } from "../../lang/index.ts";
 import { type Oath, oathKept, oathProgress } from "../../sim/oaths.ts";
+import { Resource, RESOURCE_COUNT } from "../../sim/resources.ts";
 import { Rarity, UPGRADES } from "../../sim/upgrades.ts";
 import { DANGER_TIERS, payoutMultiplier, type World } from "../../sim/world.ts";
-import type { StringKey } from "../../lang/index.ts";
-import type { Scrolls } from "../ui/scroll.ts";
+import { type Material, type Panels, THEMES } from "../ui/panels.ts";
 
 export type HudAction = "recall" | "again" | { readonly choose: number } | { readonly swear: number };
 
+type Tone = "text" | "faded" | "accent" | "danger";
+
 interface Card {
   readonly name: string;
-  readonly nameColor: string;
+  readonly nameTone: Tone;
   readonly tag: string;
   readonly lines: readonly string[];
 }
@@ -34,6 +35,7 @@ interface Rect {
 
 const ARM_MS = 3000;
 const LINE = 11;
+const STONE = THEMES.stone;
 
 const inside = (r: Rect, x: number, y: number): boolean => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 
@@ -58,19 +60,19 @@ export function clock(steps: number): string {
 
 export class Hud {
   private readonly font: PixelFont;
-  private readonly scrolls: Scrolls;
+  private readonly panels: Panels;
   private recallButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private againButton: Rect | undefined;
   private cards: Rect[] = [];
   /** Time until which a tap on Recall confirms it. */
   private armedUntil = 0;
 
-  constructor(font: PixelFont, scrolls: Scrolls) {
+  constructor(font: PixelFont, panels: Panels) {
     this.font = font;
-    this.scrolls = scrolls;
+    this.panels = panels;
   }
 
-  /** Handles a tap; returns the action it triggers, or undefined if it missed the HUD. */
+  /** Handles a tap; returns the action it triggers, "handled", or undefined if it missed the HUD. */
   tap(world: World, x: number, y: number, now: number): HudAction | "handled" | undefined {
     if (this.againButton) return inside(this.againButton, x, y) ? "again" : "handled";
     if (world.oathOffer.length > 0) {
@@ -101,39 +103,51 @@ export class Hud {
     else this.cards = [];
   }
 
-  private text(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, color = INK, align: "left" | "center" | "right" = "left"): void {
-    this.font.draw(ctx, s, x, y, { color, align });
+  /** Draws text in a tone of a material's theme (stone text gets its shadow). */
+  private text(
+    ctx: CanvasRenderingContext2D,
+    s: string,
+    x: number,
+    y: number,
+    tone: Tone = "text",
+    align: "left" | "center" | "right" = "left",
+    material: Material = "stone",
+  ): void {
+    const theme = THEMES[material];
+    this.font.draw(ctx, s, x, y, { color: theme[tone], align, ...(theme.shadow ? { shadow: theme.shadow } : {}) });
   }
 
   private drawTop(ctx: CanvasRenderingContext2D, world: World, width: number): void {
-    const box = { x: 2, y: 2, w: width - 4, h: world.oath ? 47 : 36 };
-    this.scrolls.draw(ctx, box.x, box.y, box.w, box.h);
-    const inner = scrollInterior(box.w, box.h);
+    const box = { x: 2, y: 2, w: width - 4, h: world.oath ? 43 : 32 };
+    this.panels.draw(ctx, "stone", box.x, box.y, box.w, box.h);
+    const inner = STONE.interior(box.w, box.h);
     const x0 = box.x + inner.x;
     const y0 = box.y + inner.y;
     const low = world.campHp <= world.campMaxHp / 3;
-    this.text(ctx, t("hud.camp", { hp: world.campHp, max: world.campMaxHp }), x0, y0, low ? INK_RED : INK);
-    this.text(ctx, t("hud.wave", { wave: world.wave }), x0 + Math.floor(inner.w / 2) + 8, y0, INK, "center");
-    this.text(ctx, t("hud.level", { level: world.level }), x0 + inner.w, y0, INK, "right");
+    this.text(ctx, t("hud.camp", { hp: world.campHp, max: world.campMaxHp }), x0, y0, low ? "danger" : "text");
+    this.text(ctx, t("hud.wave", { wave: world.wave }), x0 + Math.floor(inner.w / 2) + 8, y0, "text", "center");
+    this.text(ctx, t("hud.level", { level: world.level }), x0 + inner.w, y0, "text", "right");
 
     // Danger meter: progress toward the next tier, with the tier and its bonus.
     const tier = world.tier;
-    const y1 = y0 + LINE + 1;
+    const y1 = y0 + LINE;
     const label = t("hud.danger");
-    this.text(ctx, label, x0, y1, INK_FADED);
+    this.text(ctx, label, x0, y1, "faded");
     const tierText = tier > 0 ? `${roman(tier)} x${payoutMultiplier(tier)}` : `x${payoutMultiplier(tier)}`;
-    this.text(ctx, tierText, x0 + inner.w, y1, tier > 0 ? INK_RED : INK_FADED, "right");
+    this.text(ctx, tierText, x0 + inner.w, y1, tier > 0 ? "accent" : "faded", "right");
     const bx = x0 + this.font.measure(label) + 4;
     const bw = inner.w - this.font.measure(label) - this.font.measure(tierText) - 8;
     const from = DANGER_TIERS[tier - 1] ?? 0;
     const to = DANGER_TIERS[tier] ?? from;
     const fill = to > from ? Math.min(1, (world.threat - from) / (to - from)) : 1;
-    ctx.fillStyle = INK;
+    ctx.fillStyle = "#120e16";
     ctx.fillRect(bx, y1 + 1, bw, 6);
-    ctx.fillStyle = "#d9c08a";
+    ctx.fillStyle = "#221c2a";
     ctx.fillRect(bx + 1, y1 + 2, bw - 2, 4);
-    ctx.fillStyle = INK_RED;
+    ctx.fillStyle = "#c0402e";
     ctx.fillRect(bx + 1, y1 + 2, Math.round((bw - 2) * fill), 4);
+    ctx.fillStyle = "#e86a4a";
+    ctx.fillRect(bx + 1, y1 + 2, Math.round((bw - 2) * fill), 1);
 
     const oath = world.oath;
     if (oath) {
@@ -142,21 +156,21 @@ export class Hud {
       const line = kept
         ? t("hud.oathKept", { goal })
         : t("hud.oath", { goal, progress: Math.min(oathProgress(world, oath), oath.target), target: oath.target });
-      this.text(ctx, line, x0, y1 + LINE, kept ? INK_RED : INK);
+      this.text(ctx, line, x0, y1 + LINE, kept ? "accent" : "text");
     }
   }
 
   private drawBottom(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number): void {
     const buttonW = 58;
-    const h = 36;
+    const h = 32;
     const y = height - h - 2;
     const stock = { x: 2, y, w: width - 4 - buttonW - 2, h };
-    this.scrolls.draw(ctx, stock.x, stock.y, stock.w, stock.h);
-    const inner = scrollInterior(stock.w, stock.h);
+    this.panels.draw(ctx, "stone", stock.x, stock.y, stock.w, stock.h);
+    const inner = STONE.interior(stock.w, stock.h);
     const items: string[] = [];
     for (let r = 0; r < RESOURCE_COUNT; r++) {
       const units = world.stock[r] ?? 0;
-      if (units > 0 || r === 0) items.push(`${t(`resource.${r}` as "resource.0")} ${units}`);
+      if (units > 0 || r === Resource.Stone) items.push(`${t(`resource.${r}` as StringKey)} ${units}`);
     }
     // Wrap between items only, so a name never parts from its number.
     const lines: string[] = [];
@@ -165,54 +179,53 @@ export class Hud {
       if (last !== undefined && this.font.measure(`${last}  ${item}`) <= inner.w) lines[lines.length - 1] = `${last}  ${item}`;
       else lines.push(item);
     }
-    lines.splice(2);
-    this.font.drawLines(ctx, lines, stock.x + inner.x, stock.y + inner.y, { color: INK });
+    lines.slice(0, 2).forEach((line, k) => this.text(ctx, line, stock.x + inner.x, stock.y + inner.y + k * LINE));
 
     this.recallButton = { x: width - 2 - buttonW, y, w: buttonW, h };
-    this.scrolls.draw(ctx, this.recallButton.x, y, buttonW, h);
+    this.panels.draw(ctx, "stone", this.recallButton.x, y, buttonW, h);
     const armed = now < this.armedUntil && world.status === "running";
     const label = world.status === "running" ? t(armed ? "hud.recallSure" : "hud.recall") : t("hud.recalling");
-    const color = world.status !== "running" ? INK_FADED : armed ? INK_RED : INK;
-    this.text(ctx, label, this.recallButton.x + Math.floor(buttonW / 2), y + Math.floor((h - 7) / 2), color, "center");
+    const tone: Tone = world.status !== "running" ? "faded" : armed ? "danger" : "accent";
+    this.text(ctx, label, this.recallButton.x + Math.floor(buttonW / 2), y + Math.floor((h - 8) / 2), tone, "center");
   }
 
   private drawOffer(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
-    const textWidth = scrollInterior(this.cardWidth(width), 100).w;
+    const textWidth = STONE.interior(this.cardWidth(width), 100).w;
     const cards = world.offer.map((index): Card => {
       const upgrade = UPGRADES[index];
       const id = upgrade?.id ?? "";
       const rarity = upgrade?.rarity ?? Rarity.Common;
       return {
         name: t(`upgrade.${id}.name` as StringKey),
-        nameColor: rarity >= Rarity.Rare ? INK_RED : INK,
+        nameTone: rarity >= Rarity.Rare ? "accent" : "text",
         tag: t(`rarity.${rarity}` as StringKey),
         lines: this.font.wrap(t(`upgrade.${id}.text` as StringKey), textWidth).slice(0, 3),
       };
     });
     const level = world.level - world.pendingLevelUps + 1;
-    this.drawCards(ctx, width, height, t("levelUp.title", { level }), t("levelUp.subtitle"), cards);
+    this.drawCards(ctx, width, height, t("levelUp.title", { level }), t("levelUp.subtitle"), cards, "stone");
   }
 
   private drawOaths(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
-    const textWidth = scrollInterior(this.cardWidth(width), 100).w;
+    const textWidth = THEMES.parchment.interior(this.cardWidth(width), 100).w;
     const cards = world.oathOffer.map((oath: Oath): Card => {
       const vow = t(`oath.${oath.goal}` as StringKey, { target: oath.target });
       const reward = oath.scrolls === 1 ? t("oath.reward.1") : t("oath.reward.n", { scrolls: oath.scrolls });
       return {
         name: t(`oath.difficulty.${oath.difficulty}` as StringKey),
-        nameColor: oath.difficulty >= 2 ? INK_RED : INK,
+        nameTone: oath.difficulty >= 2 ? "danger" : "text",
         tag: "",
         lines: [...this.font.wrap(vow, textWidth).slice(0, 2), reward],
       };
     });
-    this.drawCards(ctx, width, height, t("oath.title"), t("oath.subtitle"), cards);
+    this.drawCards(ctx, width, height, t("oath.title"), t("oath.subtitle"), cards, "parchment");
   }
 
   private cardWidth(width: number): number {
     return Math.min(width - 10, 180);
   }
 
-  /** Dims the screen and stacks cards on scrolls under a title; remembers where they are for taps. */
+  /** Dims the screen and stacks cards under a title; remembers where they are for taps. */
   private drawCards(
     ctx: CanvasRenderingContext2D,
     width: number,
@@ -220,30 +233,30 @@ export class Hud {
     title: string,
     subtitle: string,
     cards: readonly Card[],
+    material: Material,
   ): void {
     ctx.fillStyle = "rgba(8, 5, 12, 0.65)";
     ctx.fillRect(0, 0, width, height);
     const w = this.cardWidth(width);
     const x = Math.floor((width - w) / 2);
-    const inner = scrollInterior(w, 100);
-    const heights = cards.map((card) => (card.lines.length + 1) * LINE + 2 * inner.y + 1);
+    const inner = THEMES[material].interior(w, 100);
+    const heights = cards.map((card) => (card.lines.length + 1) * LINE + 2 * inner.y);
     const gap = 4;
     const titleH = 2 * LINE + 6;
     const total = titleH + heights.reduce((n, h) => n + h + gap, 0);
     let y = Math.max(42, Math.floor((height - total) / 2));
-    const shadow = "#000000";
-    this.font.draw(ctx, title, width >> 1, y, { color: "#ffe9a8", shadow, align: "center" });
-    this.font.draw(ctx, subtitle, width >> 1, y + LINE, { color: "#d9c08a", shadow, align: "center" });
+    this.text(ctx, title, width >> 1, y, "accent", "center");
+    this.text(ctx, subtitle, width >> 1, y + LINE, "faded", "center");
     y += titleH;
     this.cards = [];
     cards.forEach((card, k) => {
       const h = heights[k] ?? 0;
-      this.scrolls.draw(ctx, x, y, w, h);
+      this.panels.draw(ctx, material, x, y, w, h);
       const ix = x + inner.x;
       const iy = y + inner.y;
-      this.text(ctx, card.name, ix, iy, card.nameColor);
-      if (card.tag) this.text(ctx, card.tag, ix + inner.w, iy, INK_FADED, "right");
-      this.font.drawLines(ctx, card.lines, ix, iy + LINE, { color: INK_FADED });
+      this.text(ctx, card.name, ix, iy, card.nameTone, "left", material);
+      if (card.tag) this.text(ctx, card.tag, ix + inner.w, iy, "faded", "right", material);
+      card.lines.forEach((line, n) => this.text(ctx, line, ix, iy + (n + 1) * LINE, "faded", "left", material));
       this.cards.push({ x, y, w, h });
       y += h + gap;
     });
@@ -254,42 +267,38 @@ export class Hud {
     ctx.fillRect(0, 0, width, height);
     const won = world.status === "succeeded";
     const w = Math.min(width - 12, 176);
-    const inner = scrollInterior(w, 100).w;
-    const body: { text: string; color: string }[] = [];
-    const add = (text: string, color = INK): void => {
-      for (const line of this.font.wrap(text, inner)) body.push({ text: line, color });
+    const inner = STONE.interior(w, 100);
+    const body: { text: string; tone: Tone }[] = [];
+    const add = (text: string, tone: Tone = "text"): void => {
+      for (const line of this.font.wrap(text, inner.w)) body.push({ text: line, tone });
     };
-    add(t(won ? "end.wonTitle" : "end.lostTitle"), INK_RED);
-    add(t(won ? "end.wonText" : "end.lostText"), INK_FADED);
-    body.push({ text: "", color: INK });
+    add(t(won ? "end.wonTitle" : "end.lostTitle"), won ? "accent" : "danger");
+    add(t(won ? "end.wonText" : "end.lostText"), "faded");
+    body.push({ text: "", tone: "text" });
     add(t("end.time", { time: clock(world.step) }));
-    if (won) add(t("end.tier", { tier: roman(world.tier), bonus: payoutMultiplier(world.tier) }));
-    else add(t("end.kept"), INK_RED);
+    if (won && world.tier === 0) add(t("end.noTier"), "faded");
+    else if (won) add(t("end.tier", { tier: roman(world.tier), bonus: payoutMultiplier(world.tier) }));
+    else add(t("end.kept"), "danger");
     if (world.oath) {
-      if (won && oathKept(world)) add(t("end.oathKept", { scrolls: world.oath.scrolls }), INK_RED);
-      else add(t("end.oathBroken"), INK_FADED);
+      if (won && oathKept(world)) add(t("end.oathKept", { scrolls: world.oath.scrolls }), "accent");
+      else add(t("end.oathBroken"), "faded");
     }
-    const vaultScrolls = won ? (world.stock[6] ?? 0) : 0;
-    if (vaultScrolls > 0) add(t("end.vaultScrolls", { scrolls: vaultScrolls }), INK_RED);
-    body.push({ text: "", color: INK });
-    add(t("end.loot"), INK_FADED);
+    const vaultScrolls = won ? (world.stock[Resource.Scroll] ?? 0) : 0;
+    if (vaultScrolls > 0) add(t("end.vaultScrolls", { scrolls: vaultScrolls }), "accent");
+    body.push({ text: "", tone: "text" });
+    add(t("end.loot"), "faded");
     const pay = world.payout();
     for (let r = 0; r < RESOURCE_COUNT; r++) {
-      if ((pay[r] ?? 0) > 0) add(`${t(`resource.${r}` as "resource.0")} ${pay[r]}`);
+      if ((pay[r] ?? 0) > 0) add(`${t(`resource.${r}` as StringKey)} ${pay[r]}`);
     }
-    const h = body.length * LINE + 2 * (scrollInterior(w, 100).y) + 2;
+    const h = body.length * LINE + 2 * inner.y;
     const x = Math.floor((width - w) / 2);
-    const y = Math.max(44, Math.floor((height - h - 34) / 2));
-    this.scrolls.draw(ctx, x, y, w, h);
-    const ix = x + scrollInterior(w, h).x;
-    let ty = y + scrollInterior(w, h).y;
-    for (const line of body) {
-      this.text(ctx, line.text, ix, ty, line.color);
-      ty += LINE;
-    }
+    const y = Math.max(46, Math.floor((height - h - 34) / 2));
+    this.panels.draw(ctx, "stone", x, y, w, h);
+    body.forEach((line, k) => this.text(ctx, line.text, x + inner.x, y + inner.y + k * LINE, line.tone));
     const bw = 70;
-    this.againButton = { x: Math.floor((width - bw) / 2), y: y + h + 4, w: bw, h: 26 };
-    this.scrolls.draw(ctx, this.againButton.x, this.againButton.y, bw, 26);
-    this.text(ctx, t("end.again"), this.againButton.x + Math.floor(bw / 2), this.againButton.y + 9, INK, "center");
+    this.againButton = { x: Math.floor((width - bw) / 2), y: y + h + 4, w: bw, h: 24 };
+    this.panels.draw(ctx, "stone", this.againButton.x, this.againButton.y, bw, 24);
+    this.text(ctx, t("end.again"), this.againButton.x + Math.floor(bw / 2), this.againButton.y + 8, "accent", "center");
   }
 }

@@ -7,7 +7,7 @@
 // sorted and interpolated), bolts, then the light, and last whatever must
 // stay visible in the dark.
 //
-// The HUD sits on parchment scrolls on top. A tap that misses it digs the
+// The HUD sits on stone tablets on top. A tap that misses it digs the
 // tapped rock open (a debug command for now).
 
 import { bake } from "../../engine/bake.ts";
@@ -26,7 +26,7 @@ import { generateMine } from "../../sim/generate.ts";
 import { offerOaths } from "../../sim/oaths.ts";
 import { hitPoints, Tile } from "../../sim/tilemap.ts";
 import { World } from "../../sim/world.ts";
-import { Scrolls } from "../ui/scroll.ts";
+import { Panels } from "../ui/panels.ts";
 import { Hud } from "./hud.ts";
 import { Lighting } from "./lighting.ts";
 import { TerrainRenderer } from "./terrain.ts";
@@ -90,7 +90,7 @@ export function runMission(display: Display, params: URLSearchParams): void {
   const dwarfSprite = sprites.id("dwarf");
   const dwarfMine = sprites.id("dwarfMine");
   const sack = sprites.id("sack");
-  const hud = new Hud(new PixelFont(STORYBOOK), new Scrolls());
+  const hud = new Hud(new PixelFont(STORYBOOK), new Panels());
   const camp = bakeCamp();
   const bolt = bakeBolt();
 
