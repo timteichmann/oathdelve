@@ -9,7 +9,7 @@
 //   node tools/progression.ts [--runs 400] [--seed 1] [--every 25]
 
 import { newProgress, type Progress, BUILDINGS } from "../src/core/progress.ts";
-import { bankMission, buildingDef, chooseDive, inscribe, loadoutSlots, missionSetup, smelt, nextRankCost, runeRank, toggleLoadout, upgradeBuilding } from "../src/core/town.ts";
+import { bankMission, buildingDef, chooseDive, inscribe, loadoutSlots, missionSetup, smelt, smeltable, nextRankCost, runeRank, toggleLoadout, upgradeBuilding } from "../src/core/town.ts";
 import { MAX_DEPTH } from "../src/sim/depths.ts";
 import { MAX_RANK, RUNES } from "../src/sim/runes.ts";
 import { BEST_GUARDS, play } from "./balance.ts";
@@ -32,13 +32,7 @@ function smeltForSmithy(progress: Progress): void {
   const steelShort = (cost.steel ?? 0) - progress.goods.steel;
   const ironSpare = progress.goods.iron - (cost.iron ?? 0);
   if (steelShort <= 0 || ironSpare < 2) return;
-  // Smelt a copy with just the spare iron, then take its results over.
-  const batches = Math.min(Math.ceil(steelShort / progress.buildings.smelter), Math.floor(ironSpare / 2));
-  const trial = { ...progress, goods: { ...progress.goods, iron: batches * 2 } };
-  smelt(trial);
-  progress.goods.steel = trial.goods.steel;
-  progress.goods.coal = trial.goods.coal;
-  progress.goods.iron = ironSpare - batches * 2 + (cost.iron ?? 0) + trial.goods.iron;
+  smelt(progress, Math.min(Math.ceil(steelShort / progress.buildings.smelter), Math.floor(ironSpare / 2), smeltable(progress)));
 }
 
 /** Spends like an eager player: raise whatever is furthest behind, smelting as needed, inscribe, fill the loadout. */

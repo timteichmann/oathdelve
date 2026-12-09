@@ -17,6 +17,7 @@ import {
   nextRankCost,
   runeRank,
   smelt,
+  smeltable,
   toggleLoadout,
   upgradeBlock,
   upgradeBuilding,
@@ -47,16 +48,21 @@ describe("buildings", () => {
 });
 
 describe("smelting", () => {
-  it("turns iron and coal into steel, more per batch at higher levels", () => {
+  it("turns iron and coal into steel in whole tranches, more per batch at higher levels", () => {
     const p = newProgress();
-    p.goods.iron = 9;
-    p.goods.coal = 3;
-    expect(smelt(p)).toBe(0);
+    p.goods.iron = 25;
+    p.goods.coal = 30;
+    expect(smeltable(p)).toBe(0);
+    expect(smelt(p, 1)).toBe(0);
     p.buildings.smelter = 2;
-    expect(smelt(p)).toBe(6);
-    expect(p.goods.iron).toBe(3);
-    expect(p.goods.coal).toBe(0);
-    expect(p.goods.steel).toBe(6);
+    expect(smeltable(p)).toBe(12);
+    expect(smelt(p, 100)).toBe(0);
+    expect(smelt(p, 10)).toBe(20);
+    expect(smelt(p, 1)).toBe(2);
+    expect(p.goods).toMatchObject({ iron: 3, coal: 19, steel: 22 });
+    expect(smelt(p, 1)).toBe(2);
+    expect(smelt(p, 1)).toBe(0);
+    expect(smelt(p, 0)).toBe(0);
   });
 });
 

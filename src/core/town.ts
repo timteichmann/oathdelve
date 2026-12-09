@@ -79,14 +79,21 @@ export function steelPerBatch(level: number): number {
   return level;
 }
 
-/** Smelts as many batches as the stores allow. Returns the steel made. */
-export function smelt(progress: Progress): number {
-  const level = progress.buildings.smelter;
-  if (level === 0) return 0;
-  const batches = Math.min(Math.floor(progress.goods.iron / SMELT_IRON), Math.floor(progress.goods.coal / SMELT_COAL));
+/** Batches the smelter could smelt from the stores now (0 if it is not built). */
+export function smeltable(progress: Progress): number {
+  if (progress.buildings.smelter === 0) return 0;
+  return Math.min(Math.floor(progress.goods.iron / SMELT_IRON), Math.floor(progress.goods.coal / SMELT_COAL));
+}
+
+/** Tranches of batches the smelter offers. */
+export const SMELT_TRANCHES: readonly number[] = [1, 10, 100];
+
+/** Smelts exactly `batches` batches if the stores allow. Returns the steel made (0 if not). */
+export function smelt(progress: Progress, batches: number): number {
+  if (batches < 1 || smeltable(progress) < batches) return 0;
   progress.goods.iron -= batches * SMELT_IRON;
   progress.goods.coal -= batches * SMELT_COAL;
-  const steel = batches * steelPerBatch(level);
+  const steel = batches * steelPerBatch(progress.buildings.smelter);
   progress.goods.steel += steel;
   return steel;
 }

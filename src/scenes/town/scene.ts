@@ -23,6 +23,8 @@ import {
   SMELT_COAL,
   SMELT_IRON,
   smelt,
+  SMELT_TRANCHES,
+  smeltable,
   steelPerBatch,
   toggleLoadout,
   upgradeBlock,
@@ -191,6 +193,7 @@ export function townScene(
     if (id === "smelter" && level > 0) {
       body.push({ s: "", tone: "text" });
       add(t("town.smeltText", { iron: SMELT_IRON, coal: SMELT_COAL, steel: steelPerBatch(level) }), "faded");
+      add(t("town.smeltable", { batches: smeltable(progress) }), "faded");
     }
     const runeRows = id === "runestone" && level > 0 ? RUNES.length : 0;
     const selected = runeRows > 0 ? RUNES.find((r) => r.id === selectedRune) : undefined;
@@ -290,10 +293,19 @@ export function townScene(
       }
     }
     if (id === "smelter" && level > 0) {
-      button(ctx, t("town.smelt"), x + inner.x, ty, bw, "accent", () => {
-        const done = smelt(progress) > 0;
-        result(done, "town.smelt");
-        if (done) changed();
+      // One button per tranche of batches, side by side.
+      const gap = 3;
+      const tw = Math.floor((bw - gap * (SMELT_TRANCHES.length - 1)) / SMELT_TRANCHES.length);
+      const can = smeltable(progress);
+      SMELT_TRANCHES.forEach((batches, k) => {
+        const bx = x + inner.x + k * (tw + gap);
+        button(ctx, t("town.smeltBatches", { batches }), bx, ty, k === SMELT_TRANCHES.length - 1 ? bw - k * (tw + gap) : tw, "accent", can >= batches
+          ? () => {
+              const done = smelt(progress, batches) > 0;
+              result(done, "town.smelt");
+              if (done) changed();
+            }
+          : undefined);
       });
       ty += 26;
     }
