@@ -15,6 +15,7 @@ import type { Scene } from "../../engine/scenes.ts";
 import { type BuildingId, GOODS, type Progress } from "../../core/progress.ts";
 import {
   buildingDef,
+  chooseDive,
   inscribe,
   loadoutSlots,
   SMELT_COAL,
@@ -139,6 +140,23 @@ export function townScene(
     panels.draw(ctx, "stone", width - 2 - bw, y, bw, h);
     text(ctx, t("town.descend"), width - 2 - (bw >> 1), y + 12, "accent", "center");
     targets.push({ rect: { x: width - 2 - bw, y, w: bw, h }, action: descend });
+
+    // The depth of the next dive, on a tablet above: its halves go shallower or deeper.
+    const dy = y - h - 2;
+    const dx = width - 2 - bw;
+    panels.draw(ctx, "stone", dx, dy, bw, h);
+    text(ctx, t("town.depth"), dx + (bw >> 1), dy + inner.y, "faded", "center");
+    const ly = dy + inner.y + LINE;
+    text(ctx, "-", dx + 9, ly, progress.dive > 1 ? "accent" : "faded", "center");
+    text(ctx, t("town.depthOf", { dive: progress.dive, depth: progress.depth }), dx + (bw >> 1), ly, "text", "center");
+    text(ctx, "+", dx + bw - 9, ly, progress.dive < progress.depth ? "accent" : "faded", "center");
+    const dive = (step: number) => (): void => {
+      const done = chooseDive(progress, progress.dive + step);
+      result(done, "ui.tap");
+      if (done) changed();
+    };
+    targets.push({ rect: { x: dx, y: dy, w: bw >> 1, h }, action: dive(-1) });
+    targets.push({ rect: { x: dx + (bw >> 1), y: dy, w: bw - (bw >> 1), h }, action: dive(1) });
   };
 
   const drawMenu = (ctx: CanvasRenderingContext2D, id: BuildingId, width: number, height: number): void => {

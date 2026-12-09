@@ -6,6 +6,7 @@
 // JSON (after legacy.ts has migrated it) into a valid Progress, falling
 // back to defaults field by field, so a damaged save never breaks the game.
 
+import { MAX_DEPTH } from "../sim/depths.ts";
 import { migrate } from "./legacy.ts";
 
 export const SAVE_VERSION = 1;
@@ -29,6 +30,9 @@ export interface Progress {
   loadout: string[];
   missions: number;
   successes: number;
+  /** Deepest depth opened on the ladder, and the depth of the next dive. */
+  depth: number;
+  dive: number;
   /** Seed of the next mine. */
   nextSeed: number;
 }
@@ -43,6 +47,8 @@ export function newProgress(): Progress {
     loadout: [],
     missions: 0,
     successes: 0,
+    depth: 1,
+    dive: 1,
     nextSeed: 1,
   };
 }
@@ -64,6 +70,7 @@ export function parseProgress(raw: unknown): Progress {
   const goods = record(data["goods"]);
   const buildings = record(data["buildings"]);
   const runes = [...new Set(strings(data["runes"]))];
+  const depth = Math.max(1, count(data["depth"], 1, MAX_DEPTH));
   return {
     version: SAVE_VERSION,
     goods: Object.fromEntries(GOODS.map((g) => [g, count(goods[g], 0)])) as Record<Good, number>,
@@ -75,6 +82,8 @@ export function parseProgress(raw: unknown): Progress {
     loadout: [...new Set(strings(data["loadout"]))].filter((r) => runes.includes(r)),
     missions: count(data["missions"], 0),
     successes: count(data["successes"], 0),
+    depth,
+    dive: Math.max(1, Math.min(depth, count(data["dive"], depth))),
     nextSeed: Math.max(1, count(data["nextSeed"], 1, 0x7fffffff)),
   };
 }

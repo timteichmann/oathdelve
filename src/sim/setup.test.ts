@@ -6,7 +6,7 @@ import { RUNES } from "./runes.ts";
 import { type MissionSetup, startMission } from "./setup.ts";
 import { CAMP_HP, STEPS_PER_SECOND } from "./world.ts";
 
-const plain: MissionSetup = { seed: 3, dwarves: 5, smithy: 0, runes: [] };
+const plain: MissionSetup = { seed: 3, depth: 1, dwarves: 5, smithy: 0, runes: [] };
 
 describe("startMission", () => {
   it("applies the smithy's gear and the runes", () => {
@@ -29,7 +29,7 @@ describe("startMission", () => {
   });
 
   it("replays from the setup and the log", () => {
-    const setup: MissionSetup = { seed: 8, dwarves: 6, smithy: 1, runes: ["jera", "thurisaz"] };
+    const setup: MissionSetup = { seed: 8, depth: 1, dwarves: 6, smithy: 1, runes: ["jera", "thurisaz"] };
     const live = startMission(setup).world;
     for (let s = 0; s < 3 * 60 * STEPS_PER_SECOND && live.status === "running"; s++) {
       if (live.offer.length > 0) live.enqueue({ kind: "choose", option: live.step % live.offer.length });

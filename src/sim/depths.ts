@@ -1,0 +1,36 @@
+// SPDX-FileCopyrightText: 2026 Tim Teichmann
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The depth ladder: every dive goes to a depth, and winning at the deepest
+// one reached opens the next. Deeper mines hide the Heartstone further
+// out, send tougher and bigger waves sooner, and pay better: richer ore
+// and more scrolls for the Heartstone. Depth 1 is the plain game.
+
+export const MAX_DEPTH = 10;
+
+export interface DepthRules {
+  /** Tiles from the camp to the Heartstone. */
+  readonly heartDistance: number;
+  /** Multipliers on enemy hit points, wave sizes and the deep's stirring. */
+  readonly enemyHp: number;
+  readonly waveScale: number;
+  readonly stirs: number;
+  /** Multiplier on the units mined, and ore veins in the mine. */
+  readonly yield: number;
+  readonly veins: number;
+  /** Oath scrolls the Heartstone is worth. */
+  readonly heartScrolls: number;
+}
+
+export function depthRules(depth: number): DepthRules {
+  const d = Math.max(1, Math.min(MAX_DEPTH, Math.floor(depth))) - 1;
+  return {
+    heartDistance: 30 + 1.5 * d,
+    enemyHp: 1 + 0.2 * d,
+    waveScale: 1 + 0.12 * d,
+    stirs: 1 + 0.2 * d,
+    yield: 1 + 0.15 * d,
+    veins: 80 + 8 * d,
+    heartScrolls: 1 + Math.floor(d / 3),
+  };
+}

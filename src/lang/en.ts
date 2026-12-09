@@ -90,6 +90,8 @@ export const EN = {
   "good.steel": "Steel",
   "town.scrolls": "Oath scrolls {scrolls}",
   "town.descend": "Descend",
+  "town.depth": "Depth",
+  "town.depthOf": "{dive} of {depth}",
   "town.loadout": "Runes: {runes}",
   "town.noRunes": "none",
   "town.close": "Close",

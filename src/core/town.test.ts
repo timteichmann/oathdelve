@@ -3,10 +3,12 @@
 
 import { describe, expect, it } from "vitest";
 import { RUNES } from "../sim/runes.ts";
-import { newProgress } from "./progress.ts";
+import { MAX_DEPTH } from "../sim/depths.ts";
+import { newProgress, parseProgress } from "./progress.ts";
 import {
   BASE_DWARVES,
   bankMission,
+  chooseDive,
   buildingDef,
   inscribe,
   missionSetup,
@@ -88,12 +90,34 @@ describe("missions", () => {
     p.buildings.runestone = 1;
     p.runes = ["algiz"];
     p.loadout = ["algiz"];
-    expect(missionSetup(p)).toEqual({ seed: 1, dwarves: BASE_DWARVES + 2, smithy: 1, runes: ["algiz"] });
+    expect(missionSetup(p)).toEqual({ seed: 1, depth: 1, dwarves: BASE_DWARVES + 2, smithy: 1, runes: ["algiz"] });
     bankMission(p, [10, 2, 3, 4, 5, 6, 7], 2, true);
     expect(p.goods).toMatchObject({ stone: 10, coal: 2, iron: 3, gold: 4, gems: 5, trophies: 6 });
     expect(p.scrolls).toBe(2);
     expect([p.missions, p.successes, p.nextSeed]).toEqual([1, 1, 2]);
     bankMission(p, [0, 0, 0, 0, 0, 0, 0], 0, false);
     expect([p.missions, p.successes]).toEqual([2, 1]);
+  });
+
+  it("open the next depth with a win at the deepest, and let the player dive shallower", () => {
+    const p = newProgress();
+    const nothing = [0, 0, 0, 0, 0, 0, 0];
+    bankMission(p, nothing, 0, false);
+    expect([p.depth, p.dive]).toEqual([1, 1]);
+    bankMission(p, nothing, 0, true);
+    expect([p.depth, p.dive]).toEqual([2, 2]);
+    expect(missionSetup(p).depth).toBe(2);
+    expect(chooseDive(p, 3)).toBe(false);
+    expect(chooseDive(p, 1)).toBe(true);
+    // A win above the deepest opens nothing.
+    bankMission(p, nothing, 0, true);
+    expect([p.depth, p.dive]).toEqual([2, 1]);
+    for (let k = 0; k < 20; k++) {
+      chooseDive(p, p.depth);
+      bankMission(p, nothing, 0, true);
+    }
+    expect([p.depth, p.dive]).toEqual([MAX_DEPTH, MAX_DEPTH]);
+    expect(parseProgress(JSON.parse(JSON.stringify(p)))).toEqual(p);
+    expect(parseProgress({ ...p, depth: 3, dive: 7 })).toMatchObject({ depth: 3, dive: 3 });
   });
 });

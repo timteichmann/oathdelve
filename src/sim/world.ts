@@ -156,6 +156,11 @@ export class World {
   heartScrolls = 1;
   /** Dwarves to stand guard at the camp instead of mining (the player's choice). */
   guards = 0;
+  /** The depth of this mine, and how it scales enemy hit points, wave sizes and the deep's stirring. */
+  depth = 1;
+  enemyHp = 1;
+  waveScale = 1;
+  stirs = 1;
   /** Furthest from the camp a tile was mined, in tiles. */
   maxDepth = 0;
   private regenAccumulator = 0;
@@ -245,10 +250,15 @@ export class World {
     return this.heartScrolls + (oathKept(this) ? (this.oath?.scrolls ?? 0) : 0) + (this.stock[Resource.Scroll] ?? 0);
   }
 
+  /** Enemies in wave n at this depth. */
+  scaledWave(wave: number): number {
+    return Math.round(waveSize(wave) * this.waveScale);
+  }
+
   /** The Heartstone was broken free at (x, y): the deep sends everything it has. */
   wakeTheDeep(x: number, y: number): void {
     this.wave++;
-    this.emerging += waveSize(this.wave) * DEEP_WAKES_FACTOR;
+    this.emerging += this.scaledWave(this.wave) * DEEP_WAKES_FACTOR;
     this.events.push(SimEvent.DeepWakes, x, y);
   }
 
@@ -305,7 +315,7 @@ export class World {
     if (this.oathOffer.length > 0 || this.offer.length > 0) return;
     if (this.status === "running") {
       const minutes = this.step / (60 * STEPS_PER_SECOND);
-      this.threat += (DEEP_STIRS * (1 + minutes)) / STEPS_PER_SECOND;
+      this.threat += (DEEP_STIRS * this.stirs * (1 + minutes)) / STEPS_PER_SECOND;
     }
     this.waves();
     flow.update();
@@ -468,7 +478,7 @@ export class World {
   private waves(): void {
     if (this.threat >= this.nextWaveThreat) {
       this.wave++;
-      this.emerging += waveSize(this.wave);
+      this.emerging += this.scaledWave(this.wave);
       this.nextWaveThreat += (WAVE_THREAT_STEP + WAVE_THREAT_GROWTH * this.wave) * this.mods.waveSpacing;
     }
     if (this.emerging === 0 || this.step % EMERGE_INTERVAL !== 0) return;
@@ -486,7 +496,8 @@ export class World {
     const dy = FACE_DY[d] ?? 0;
     const ex = tx + (dx === 0 ? along : 0.5 + 0.3 * dx);
     const ey = ty + (dy === 0 ? along : 0.5 + 0.3 * dy);
-    this.enemies.spawn(ex, ey, beetle ? 1 : 0);
+    const kind = beetle ? 1 : 0;
+    this.enemies.spawn(ex, ey, kind, Math.round((ENEMY_KINDS[kind]?.hp ?? 1) * this.enemyHp));
     this.events.push(SimEvent.Emerge, ex, ey, beetle ? 1 : 0);
     this.emerging--;
   }

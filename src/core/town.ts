@@ -5,6 +5,7 @@
 // runes, choosing the loadout, and banking what a mission brings home. All
 // pure functions on Progress, so they are easy to test.
 
+import { MAX_DEPTH } from "../sim/depths.ts";
 import { Resource } from "../sim/resources.ts";
 import { runeById } from "../sim/runes.ts";
 import type { MissionSetup } from "../sim/setup.ts";
@@ -114,13 +115,25 @@ export const BASE_DWARVES = 5;
 export function missionSetup(progress: Progress): MissionSetup {
   return {
     seed: progress.nextSeed,
+    depth: progress.dive,
     dwarves: BASE_DWARVES + progress.buildings.tavern,
     smithy: progress.buildings.smithy,
     runes: progress.loadout.slice(0, loadoutSlots(progress)),
   };
 }
 
-/** Banks a finished mission: its payout and scrolls (both zero after a failure); a win counts as a success. */
+/** Picks the depth of the next dive, up to the deepest opened. Returns true if it changed. */
+export function chooseDive(progress: Progress, depth: number): boolean {
+  if (depth < 1 || depth > progress.depth || depth === progress.dive) return false;
+  progress.dive = depth;
+  return true;
+}
+
+/**
+ * Banks a finished mission: its payout and scrolls (both zero after a
+ * failure). A win counts as a success; a win at the deepest depth opened
+ * opens the next one, and the next dive goes there.
+ */
 export function bankMission(progress: Progress, payout: ArrayLike<number>, scrolls: number, won: boolean): void {
   const goods: [Good, number][] = [
     ["stone", Resource.Stone],
@@ -134,5 +147,9 @@ export function bankMission(progress: Progress, payout: ArrayLike<number>, scrol
   progress.scrolls += scrolls;
   progress.missions++;
   if (won) progress.successes++;
+  if (won && progress.dive === progress.depth && progress.depth < MAX_DEPTH) {
+    progress.depth++;
+    progress.dive = progress.depth;
+  }
   progress.nextSeed = (progress.nextSeed % 0x7ffffffe) + 1;
 }
