@@ -3,6 +3,7 @@
 
 import { STORYBOOK } from "./art/font.ts";
 import { parseProgress } from "./core/progress.ts";
+import { parseSettings } from "./core/settings.ts";
 import { Storage } from "./core/storage.ts";
 import { bankMission, missionSetup } from "./core/town.ts";
 import { Display } from "./engine/display.ts";
@@ -10,6 +11,7 @@ import { PixelFont } from "./engine/font.ts";
 import { SceneManager } from "./engine/scenes.ts";
 import { missionScene } from "./scenes/mission/scene.ts";
 import { townScene } from "./scenes/town/scene.ts";
+import { GameMenu } from "./scenes/ui/menu.ts";
 import { Panels } from "./scenes/ui/panels.ts";
 
 console.info(`oathdelve ${__APP_VERSION__} (${__APP_BUILD__})`);
@@ -25,11 +27,18 @@ if (params.has("stress")) {
 }
 
 async function start(): Promise<void> {
-  const storage = new Storage();
+  const storage = new Storage("progress");
+  const settingsStorage = new Storage("settings");
   storage.flushOnHide();
+  settingsStorage.flushOnHide();
   const progress = parseProgress(await storage.load());
+  const settings = parseSettings(await settingsStorage.load());
   const save = (): void => storage.save(progress);
-  const ui = { font: new PixelFont(STORYBOOK), panels: new Panels() };
+  const font = new PixelFont(STORYBOOK);
+  const panels = new Panels();
+  const menu = new GameMenu(font, panels, settings, () => settingsStorage.save(settings));
+  (window as unknown as { __menu: GameMenu }).__menu = menu;
+  const ui = { font, panels, menu };
   const scenes = new SceneManager(display);
 
   const town = (): void =>

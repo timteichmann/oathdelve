@@ -22,6 +22,7 @@ import { DwarfState } from "../../sim/dwarves.ts";
 import { offerOaths } from "../../sim/oaths.ts";
 import { hitPoints, Tile } from "../../sim/tilemap.ts";
 import { MAP_HEIGHT, MAP_WIDTH, type MissionSetup, startMission } from "../../sim/setup.ts";
+import type { GameMenu } from "../ui/menu.ts";
 import type { Panels } from "../ui/panels.ts";
 import { Hud } from "./hud.ts";
 import { Lighting } from "./lighting.ts";
@@ -76,7 +77,7 @@ export interface MissionResult {
 export function missionScene(
   setup: MissionSetup,
   view: { readonly width: number; readonly height: number },
-  ui: { readonly font: PixelFont; readonly panels: Panels },
+  ui: { readonly font: PixelFont; readonly panels: Panels; readonly menu: GameMenu },
   onEnd: (result: MissionResult) => void,
 ): Scene {
   const { world, layout } = startMission(setup);
@@ -99,6 +100,7 @@ export function missionScene(
 
   let ended = false;
   const tap = (x: number, y: number): void => {
+    if (ui.menu.tap(x, y)) return;
     const action = hud.tap(world, x, y, performance.now());
     if (action === "recall") world.enqueue({ kind: "recall" });
     if (typeof action === "object" && "choose" in action) world.enqueue({ kind: "choose", option: action.choose });
@@ -226,6 +228,7 @@ export function missionScene(
     ctx.globalCompositeOperation = "source-over";
 
     hud.draw(ctx, world, width, height, performance.now());
+    ui.menu.draw(ctx, width, height);
 
     if (perf) {
       const s = world.stock;
@@ -241,7 +244,10 @@ export function missionScene(
 
   (window as unknown as { __mission: unknown }).__mission = { world, camera };
   return {
-    update: () => world.update(),
+    // The mission waits while the menu is open.
+    update: () => {
+      if (!ui.menu.isOpen) world.update();
+    },
     render,
     tap,
     pan: (dx, dy) => camera.panBy(dx, dy),

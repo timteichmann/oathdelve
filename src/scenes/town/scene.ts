@@ -25,6 +25,7 @@ import {
 } from "../../core/town.ts";
 import { type StringKey, t } from "../../lang/index.ts";
 import { RUNES } from "../../sim/runes.ts";
+import { type GameMenu, MENU_RESERVE } from "../ui/menu.ts";
 import { type Panels, THEMES } from "../ui/panels.ts";
 
 // Narrow and tall, so the whole town fits a portrait screen.
@@ -59,7 +60,7 @@ type Tone = "text" | "faded" | "accent" | "danger";
 export function townScene(
   progress: Progress,
   view: { readonly width: number; readonly height: number },
-  ui: { readonly font: PixelFont; readonly panels: Panels },
+  ui: { readonly font: PixelFont; readonly panels: Panels; readonly menu: GameMenu },
   actions: { readonly save: () => void; readonly descend: () => void },
 ): Scene {
   const { font, panels } = ui;
@@ -107,7 +108,7 @@ export function townScene(
   const drawStores = (ctx: CanvasRenderingContext2D, width: number): number => {
     const items = GOODS.filter((g) => progress.goods[g] > 0 || g === "stone").map((g) => `${t(`good.${g}` as StringKey)} ${progress.goods[g]}`);
     items.push(t("town.scrolls", { scrolls: progress.scrolls }));
-    const w = width - 4;
+    const w = width - 4 - MENU_RESERVE;
     const inner = STONE.interior(w, 100);
     const lines: string[] = [];
     for (const item of items) {
@@ -258,9 +259,11 @@ export function townScene(
     drawStores(ctx, width);
     if (open) drawMenu(ctx, open, width, height);
     else drawBottom(ctx, width, height);
+    ui.menu.draw(ctx, width, height);
   };
 
   const tap = (x: number, y: number): void => {
+    if (ui.menu.tap(x, y)) return;
     for (const target of targets) {
       if (inside(target.rect, x, y)) {
         target.action();

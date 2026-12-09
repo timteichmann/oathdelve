@@ -13,6 +13,7 @@ import { type Oath, oathKept, oathProgress } from "../../sim/oaths.ts";
 import { Resource, RESOURCE_COUNT } from "../../sim/resources.ts";
 import { Rarity, UPGRADES } from "../../sim/upgrades.ts";
 import { DANGER_TIERS, payoutMultiplier, type World } from "../../sim/world.ts";
+import { MENU_RESERVE } from "../ui/menu.ts";
 import { type Material, type Panels, THEMES } from "../ui/panels.ts";
 
 export type HudAction = "recall" | "again" | { readonly choose: number } | { readonly swear: number };
@@ -118,7 +119,7 @@ export class Hud {
   }
 
   private drawTop(ctx: CanvasRenderingContext2D, world: World, width: number): void {
-    const box = { x: 2, y: 2, w: width - 4, h: world.oath ? 43 : 32 };
+    const box = { x: 2, y: 2, w: width - 4 - MENU_RESERVE, h: world.oath ? 43 : 32 };
     this.panels.draw(ctx, "stone", box.x, box.y, box.w, box.h);
     const inner = STONE.interior(box.w, box.h);
     const x0 = box.x + inner.x;
