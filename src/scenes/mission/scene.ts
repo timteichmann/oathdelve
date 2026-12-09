@@ -23,6 +23,7 @@ import { FLASH, FLIP, SpriteSheet } from "../../engine/sprites.ts";
 import { BALLISTA_DIRECTIONS, BALLISTA_SIZE, bakeBallista, bakeCamp, bakeFire, bakePlatform, FIRE_AT, FIRE_FRAMES } from "../../art/camp.ts";
 import { ATTACK_FRAME, BEETLE_LOOKS, beetleName, CREATURES, GLOW_CENTRE, GOBLIN_LOOKS, goblinName } from "../../art/creatures.ts";
 import { dwarfSheet, HATS, randomLook } from "../../art/dwarves.ts";
+import { bakeMarkers, Marker, MARKER_SIZE } from "../../art/markers.ts";
 import { Rng } from "../../engine/rng.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
 import { BALLISTA_SPOTS, MAX_BALLISTAS } from "../../sim/defense.ts";
@@ -44,6 +45,8 @@ const DEBUG_DIG = typeof location !== "undefined" && new URLSearchParams(locatio
 /** Steps a bolt takes to fly, and a hit flash lasts. */
 const BOLT_STEPS = 8;
 const FLASH_STEPS = 6;
+/** How far above a dwarf's feet its role marker floats (pixels): just over the tallest hat. */
+const MARKER_ABOVE = 29;
 /** Most simulation steps per drawn frame: twice the fastest speed. */
 const MAX_STEPS_PER_FRAME = 2 * Math.max(...SPEEDS);
 
@@ -121,6 +124,7 @@ export function missionScene(
   const platform = bakePlatform();
   const ballista = bakeBallista();
   const fire = bakeFire();
+  const markers = bakeMarkers();
   /** Each ballista's aim in radians (0 = right, clockwise), turning toward its shots. */
   const aims = new Float64Array(MAX_BALLISTAS).fill(Math.PI / 2);
   const { audio } = ui;
@@ -426,6 +430,17 @@ export function missionScene(
       sprites.draw(ctx, enemyGlow[kind] ?? 0, enemyFrame(i), flip, sx, sy, zoom);
     }
     ctx.globalCompositeOperation = "source-over";
+
+    // Role markers over the heads of guards and prospectors, above the dark.
+    for (let i = 0; i < dwarves.count; i++) {
+      const marker = dwarves.state[i] === DwarfState.Guard ? Marker.Guard : dwarves.prospecting[i] ? Marker.Prospector : -1;
+      if (marker < 0) continue;
+      const x = lerp(dwarves.prevX[i] ?? 0, dwarves.x[i] ?? 0, alpha);
+      const y = lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha);
+      const sx = camera.screenX(x * TILE_PX - MARKER_SIZE / 2);
+      const sy = camera.screenY(y * TILE_PX - MARKER_ABOVE);
+      ctx.drawImage(markers, marker * MARKER_SIZE, 0, MARKER_SIZE, MARKER_SIZE, sx, sy, MARKER_SIZE * zoom, MARKER_SIZE * zoom);
+    }
 
     hud.draw(ctx, world, width, height, performance.now(), speed);
     ui.menu.draw(ctx, width, height);
