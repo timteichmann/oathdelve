@@ -5,7 +5,9 @@
 // the top, the buildings on a small map that pans and zooms, a stone menu
 // for the tapped building, and the button to descend into the next mine.
 
+import type { SoundId } from "../../art/sounds.ts";
 import { HOUSE_STYLES, paintGrass, paintHouse, paintLevel, paintPath, paintPlot, paintRuneStone, paintShaft, paintTree } from "../../art/town.ts";
+import type { AudioEngine } from "../../engine/audio.ts";
 import { BakedLayer } from "../../engine/bake.ts";
 import { Camera } from "../../engine/camera.ts";
 import type { PixelFont } from "../../engine/font.ts";
@@ -60,10 +62,17 @@ type Tone = "text" | "faded" | "accent" | "danger";
 export function townScene(
   progress: Progress,
   view: { readonly width: number; readonly height: number },
-  ui: { readonly font: PixelFont; readonly panels: Panels; readonly menu: GameMenu },
+  ui: { readonly font: PixelFont; readonly panels: Panels; readonly menu: GameMenu; readonly audio: AudioEngine<SoundId> },
   actions: { readonly save: () => void; readonly descend: () => void },
 ): Scene {
-  const { font, panels } = ui;
+  const { font, panels, audio } = ui;
+  audio.ambience("amb.town");
+  const descend = (): void => {
+    audio.play("town.descend");
+    actions.descend();
+  };
+  /** Plays `sound` if `done`, or the knock for "not possible". */
+  const result = (done: boolean, sound: SoundId): void => audio.play(done ? sound : "ui.denied");
   const camera = new Camera(WORLD_W, WORLD_H, view.width, view.height, 1, 3);
   camera.centreOn(WORLD_W / 2, WORLD_H / 2 - 20);
   const ground = new BakedLayer();
@@ -80,7 +89,8 @@ export function townScene(
   const button = (ctx: CanvasRenderingContext2D, label: string, x: number, y: number, w: number, tone: Tone, action: (() => void) | undefined): void => {
     panels.draw(ctx, "stone", x, y, w, 22);
     text(ctx, label, x + (w >> 1), y + 7, action ? tone : "faded", "center");
-    if (action) targets.push({ rect: { x, y, w, h: 22 }, action });
+    // A disabled button answers with a dull knock.
+    targets.push({ rect: { x, y, w, h: 22 }, action: action ?? (() => audio.play("ui.denied")) });
   };
 
   const changed = (): void => actions.save();
@@ -134,7 +144,7 @@ export function townScene(
     font.wrap(loadout, inner.w).slice(0, 2).forEach((line, k) => text(ctx, line, info.x + inner.x, info.y + inner.y + k * LINE, k === 0 ? "text" : "faded"));
     panels.draw(ctx, "stone", width - 2 - bw, y, bw, h);
     text(ctx, t("town.descend"), width - 2 - (bw >> 1), y + 12, "accent", "center");
-    targets.push({ rect: { x: width - 2 - bw, y, w: bw, h }, action: actions.descend });
+    targets.push({ rect: { x: width - 2 - bw, y, w: bw, h }, action: descend });
   };
 
   const drawMenu = (ctx: CanvasRenderingContext2D, id: BuildingId, width: number, height: number): void => {
@@ -199,7 +209,13 @@ export function townScene(
         text(ctx, name, x + inner.x, ty, isSelected ? "accent" : owned ? "text" : "faded");
         text(ctx, state, x + inner.x + inner.w, ty, taken ? "accent" : affordable ? "text" : "danger", "right");
         const row = { x: x + inner.x, y: ty - 1, w: inner.w, h: LINE };
-        targets.push({ rect: row, action: () => void (selectedRune = rune.id) });
+        targets.push({
+          rect: row,
+          action: () => {
+            selectedRune = rune.id;
+            audio.play("ui.tap");
+          },
+        });
         ty += LINE;
       }
       if (runeText.length > 0) {
@@ -227,23 +243,34 @@ export function townScene(
         : progress.scrolls >= selected.cost;
       button(ctx, label, x + inner.x, ty, bw, "accent", possible
         ? () => {
-            if (owned ? toggleLoadout(progress, selected.id) : inscribe(progress, selected.id)) changed();
+            const done = owned ? toggleLoadout(progress, selected.id) : inscribe(progress, selected.id);
+            result(done, owned ? "town.rune" : "town.inscribe");
+            if (done) changed();
           }
         : undefined);
       ty += 26;
     }
     if (id === "smelter" && level > 0) {
       button(ctx, t("town.smelt"), x + inner.x, ty, bw, "accent", () => {
-        if (smelt(progress) > 0) changed();
+        const done = smelt(progress) > 0;
+        result(done, "town.smelt");
+        if (done) changed();
       });
       ty += 26;
     }
     const label = level === 0 ? t("town.build") : t("town.upgrade", { level: level + 1 });
     if (block !== "max") {
-      button(ctx, label, x + inner.x, ty, bw, "accent", block === undefined ? () => upgradeBuilding(progress, id) && changed() : undefined);
+      button(ctx, label, x + inner.x, ty, bw, "accent", block === undefined
+        ? () => {
+            const done = upgradeBuilding(progress, id);
+            result(done, "town.build");
+            if (done) changed();
+          }
+        : undefined);
     }
     ty += 26;
     button(ctx, t("town.close"), x + inner.x, ty, bw, "text", () => {
+      audio.play("ui.close");
       open = undefined;
       selectedRune = undefined;
     });
@@ -275,9 +302,12 @@ export function townScene(
     const wy = camera.worldY(y);
     for (const id of Object.keys(SPOTS) as BuildingId[]) {
       const [bx, by] = SPOTS[id];
-      if (wx >= bx && wy >= by && wx < bx + 40 && wy < by + 48) open = id;
+      if (wx >= bx && wy >= by && wx < bx + 40 && wy < by + 48) {
+        open = id;
+        audio.play("ui.open");
+      }
     }
-    if (wx >= SHAFT[0] && wy >= SHAFT[1] && wx < SHAFT[0] + 48 && wy < SHAFT[1] + 48) actions.descend();
+    if (wx >= SHAFT[0] && wy >= SHAFT[1] && wx < SHAFT[0] + 48 && wy < SHAFT[1] + 48) descend();
   };
 
   (window as unknown as { __town: unknown }).__town = { progress, camera, open: (id: BuildingId) => (open = id) };
