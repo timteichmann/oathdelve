@@ -23,7 +23,8 @@ import { PixelFont } from "../../engine/font.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
 import { DwarfState } from "../../sim/dwarves.ts";
 import { generateMine } from "../../sim/generate.ts";
-import { hitPoints } from "../../sim/tilemap.ts";
+import { offerOaths } from "../../sim/oaths.ts";
+import { hitPoints, Tile } from "../../sim/tilemap.ts";
 import { World } from "../../sim/world.ts";
 import { Scrolls } from "../ui/scroll.ts";
 import { Hud } from "./hud.ts";
@@ -75,6 +76,7 @@ export function runMission(display: Display, params: URLSearchParams): void {
   const world = new World({ width: MAP_WIDTH, height: MAP_HEIGHT, seed });
   const layout = generateMine(world);
   world.spawnDwarves(DWARVES);
+  offerOaths(world);
 
   const camera = new Camera(MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, display.width, display.height, 1, 4);
   camera.centreOn((layout.campX + 0.5) * TILE_PX, (layout.campY + 0.5) * TILE_PX);
@@ -100,7 +102,8 @@ export function runMission(display: Display, params: URLSearchParams): void {
     tap: (x, y) => {
       const action = hud.tap(world, x, y, performance.now());
       if (action === "recall") world.enqueue({ kind: "recall" });
-      if (typeof action === "object") world.enqueue({ kind: "choose", option: action.choose });
+      if (typeof action === "object" && "choose" in action) world.enqueue({ kind: "choose", option: action.choose });
+      if (typeof action === "object" && "swear" in action) world.enqueue({ kind: "swear", option: action.swear });
       if (action === "again") {
         params.set("seed", String(seed + 1));
         location.search = params.toString();
@@ -197,6 +200,12 @@ export function runMission(display: Display, params: URLSearchParams): void {
       lighting.clear();
       lighting.add(world.campX + 0.5, world.campY + 0.5, 7, 1, false);
       lighting.add(world.campX + 0.5, world.campY - 0.3, 2, 0.5);
+      // Sealed vaults glow faintly through the dark: something to dig for.
+      for (const v of world.vaults) {
+        if (world.map.kind[v] !== Tile.Vault) continue;
+        const vx = v % world.map.width;
+        lighting.add(vx + 0.5, (v - vx) / world.map.width + 0.4, 2.5, 0.7);
+      }
       for (let i = 0; i < dwarves.count; i++) {
         const x = lerp(dwarves.prevX[i] ?? 0, dwarves.x[i] ?? 0, alpha);
         const y = lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha);

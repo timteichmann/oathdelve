@@ -10,12 +10,20 @@ import { INK, INK_FADED, INK_RED, scrollInterior } from "../../art/scroll.ts";
 import type { PixelFont } from "../../engine/font.ts";
 import { t } from "../../lang/index.ts";
 import { RESOURCE_COUNT } from "../../sim/resources.ts";
+import { type Oath, oathKept, oathProgress } from "../../sim/oaths.ts";
 import { Rarity, UPGRADES } from "../../sim/upgrades.ts";
 import { DANGER_TIERS, payoutMultiplier, type World } from "../../sim/world.ts";
 import type { StringKey } from "../../lang/index.ts";
 import type { Scrolls } from "../ui/scroll.ts";
 
-export type HudAction = "recall" | "again" | { readonly choose: number };
+export type HudAction = "recall" | "again" | { readonly choose: number } | { readonly swear: number };
+
+interface Card {
+  readonly name: string;
+  readonly nameColor: string;
+  readonly tag: string;
+  readonly lines: readonly string[];
+}
 
 interface Rect {
   x: number;
@@ -65,6 +73,10 @@ export class Hud {
   /** Handles a tap; returns the action it triggers, or undefined if it missed the HUD. */
   tap(world: World, x: number, y: number, now: number): HudAction | "handled" | undefined {
     if (this.againButton) return inside(this.againButton, x, y) ? "again" : "handled";
+    if (world.oathOffer.length > 0) {
+      const k = this.cards.findIndex((card) => inside(card, x, y));
+      return k >= 0 && k < world.oathOffer.length ? { swear: k } : "handled";
+    }
     if (world.offer.length > 0) {
       const k = this.cards.findIndex((card) => inside(card, x, y));
       return k >= 0 && k < world.offer.length ? { choose: k } : "handled";
@@ -84,7 +96,8 @@ export class Hud {
     this.drawBottom(ctx, world, width, height, now);
     if (world.status === "succeeded" || world.status === "failed") this.drawEnd(ctx, world, width, height);
     else this.againButton = undefined;
-    if (world.offer.length > 0 && !this.againButton) this.drawOffer(ctx, world, width, height);
+    if (world.oathOffer.length > 0) this.drawOaths(ctx, world, width, height);
+    else if (world.offer.length > 0 && !this.againButton) this.drawOffer(ctx, world, width, height);
     else this.cards = [];
   }
 
@@ -93,7 +106,7 @@ export class Hud {
   }
 
   private drawTop(ctx: CanvasRenderingContext2D, world: World, width: number): void {
-    const box = { x: 2, y: 2, w: width - 4, h: 36 };
+    const box = { x: 2, y: 2, w: width - 4, h: world.oath ? 47 : 36 };
     this.scrolls.draw(ctx, box.x, box.y, box.w, box.h);
     const inner = scrollInterior(box.w, box.h);
     const x0 = box.x + inner.x;
@@ -108,7 +121,7 @@ export class Hud {
     const y1 = y0 + LINE + 1;
     const label = t("hud.danger");
     this.text(ctx, label, x0, y1, INK_FADED);
-    const tierText = `${roman(tier)} x${payoutMultiplier(tier)}`;
+    const tierText = tier > 0 ? `${roman(tier)} x${payoutMultiplier(tier)}` : `x${payoutMultiplier(tier)}`;
     this.text(ctx, tierText, x0 + inner.w, y1, tier > 0 ? INK_RED : INK_FADED, "right");
     const bx = x0 + this.font.measure(label) + 4;
     const bw = inner.w - this.font.measure(label) - this.font.measure(tierText) - 8;
@@ -121,6 +134,16 @@ export class Hud {
     ctx.fillRect(bx + 1, y1 + 2, bw - 2, 4);
     ctx.fillStyle = INK_RED;
     ctx.fillRect(bx + 1, y1 + 2, Math.round((bw - 2) * fill), 4);
+
+    const oath = world.oath;
+    if (oath) {
+      const goal = t(`oath.short.${oath.goal}` as StringKey);
+      const kept = oathKept(world);
+      const line = kept
+        ? t("hud.oathKept", { goal })
+        : t("hud.oath", { goal, progress: Math.min(oathProgress(world, oath), oath.target), target: oath.target });
+      this.text(ctx, line, x0, y1 + LINE, kept ? INK_RED : INK);
+    }
   }
 
   private drawBottom(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number): void {
@@ -135,7 +158,14 @@ export class Hud {
       const units = world.stock[r] ?? 0;
       if (units > 0 || r === 0) items.push(`${t(`resource.${r}` as "resource.0")} ${units}`);
     }
-    const lines = this.font.wrap(items.join("  "), inner.w).slice(0, 2);
+    // Wrap between items only, so a name never parts from its number.
+    const lines: string[] = [];
+    for (const item of items) {
+      const last = lines[lines.length - 1];
+      if (last !== undefined && this.font.measure(`${last}  ${item}`) <= inner.w) lines[lines.length - 1] = `${last}  ${item}`;
+      else lines.push(item);
+    }
+    lines.splice(2);
     this.font.drawLines(ctx, lines, stock.x + inner.x, stock.y + inner.y, { color: INK });
 
     this.recallButton = { x: width - 2 - buttonW, y, w: buttonW, h };
@@ -147,40 +177,76 @@ export class Hud {
   }
 
   private drawOffer(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
-    ctx.fillStyle = "rgba(8, 5, 12, 0.65)";
-    ctx.fillRect(0, 0, width, height);
-    const w = Math.min(width - 10, 180);
-    const x = Math.floor((width - w) / 2);
-    const inner = scrollInterior(w, 100);
-    // Lay the cards out first to centre the whole stack.
-    const cards = world.offer.map((index) => {
+    const textWidth = scrollInterior(this.cardWidth(width), 100).w;
+    const cards = world.offer.map((index): Card => {
       const upgrade = UPGRADES[index];
       const id = upgrade?.id ?? "";
       const rarity = upgrade?.rarity ?? Rarity.Common;
-      const lines = this.font.wrap(t(`upgrade.${id}.text` as StringKey), inner.w).slice(0, 3);
-      const h = (lines.length + 1) * LINE + 2 * inner.y + 1;
-      return { id, rarity, lines, h };
+      return {
+        name: t(`upgrade.${id}.name` as StringKey),
+        nameColor: rarity >= Rarity.Rare ? INK_RED : INK,
+        tag: t(`rarity.${rarity}` as StringKey),
+        lines: this.font.wrap(t(`upgrade.${id}.text` as StringKey), textWidth).slice(0, 3),
+      };
     });
+    const level = world.level - world.pendingLevelUps + 1;
+    this.drawCards(ctx, width, height, t("levelUp.title", { level }), t("levelUp.subtitle"), cards);
+  }
+
+  private drawOaths(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
+    const textWidth = scrollInterior(this.cardWidth(width), 100).w;
+    const cards = world.oathOffer.map((oath: Oath): Card => {
+      const vow = t(`oath.${oath.goal}` as StringKey, { target: oath.target });
+      const reward = oath.scrolls === 1 ? t("oath.reward.1") : t("oath.reward.n", { scrolls: oath.scrolls });
+      return {
+        name: t(`oath.difficulty.${oath.difficulty}` as StringKey),
+        nameColor: oath.difficulty >= 2 ? INK_RED : INK,
+        tag: "",
+        lines: [...this.font.wrap(vow, textWidth).slice(0, 2), reward],
+      };
+    });
+    this.drawCards(ctx, width, height, t("oath.title"), t("oath.subtitle"), cards);
+  }
+
+  private cardWidth(width: number): number {
+    return Math.min(width - 10, 180);
+  }
+
+  /** Dims the screen and stacks cards on scrolls under a title; remembers where they are for taps. */
+  private drawCards(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    title: string,
+    subtitle: string,
+    cards: readonly Card[],
+  ): void {
+    ctx.fillStyle = "rgba(8, 5, 12, 0.65)";
+    ctx.fillRect(0, 0, width, height);
+    const w = this.cardWidth(width);
+    const x = Math.floor((width - w) / 2);
+    const inner = scrollInterior(w, 100);
+    const heights = cards.map((card) => (card.lines.length + 1) * LINE + 2 * inner.y + 1);
     const gap = 4;
     const titleH = 2 * LINE + 6;
-    const total = titleH + cards.reduce((n, c) => n + c.h + gap, 0);
+    const total = titleH + heights.reduce((n, h) => n + h + gap, 0);
     let y = Math.max(42, Math.floor((height - total) / 2));
     const shadow = "#000000";
-    this.font.draw(ctx, t("levelUp.title", { level: world.level - world.pendingLevelUps + 1 }), width >> 1, y, { color: "#ffe9a8", shadow, align: "center" });
-    this.font.draw(ctx, t("levelUp.subtitle"), width >> 1, y + LINE, { color: "#d9c08a", shadow, align: "center" });
+    this.font.draw(ctx, title, width >> 1, y, { color: "#ffe9a8", shadow, align: "center" });
+    this.font.draw(ctx, subtitle, width >> 1, y + LINE, { color: "#d9c08a", shadow, align: "center" });
     y += titleH;
     this.cards = [];
-    for (const card of cards) {
-      this.scrolls.draw(ctx, x, y, w, card.h);
+    cards.forEach((card, k) => {
+      const h = heights[k] ?? 0;
+      this.scrolls.draw(ctx, x, y, w, h);
       const ix = x + inner.x;
       const iy = y + inner.y;
-      const special = card.rarity >= Rarity.Rare;
-      this.text(ctx, t(`upgrade.${card.id}.name` as StringKey), ix, iy, special ? INK_RED : INK);
-      this.text(ctx, t(`rarity.${card.rarity}` as StringKey), ix + inner.w, iy, INK_FADED, "right");
+      this.text(ctx, card.name, ix, iy, card.nameColor);
+      if (card.tag) this.text(ctx, card.tag, ix + inner.w, iy, INK_FADED, "right");
       this.font.drawLines(ctx, card.lines, ix, iy + LINE, { color: INK_FADED });
-      this.cards.push({ x, y, w, h: card.h });
-      y += card.h + gap;
-    }
+      this.cards.push({ x, y, w, h });
+      y += h + gap;
+    });
   }
 
   private drawEnd(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
@@ -199,6 +265,12 @@ export class Hud {
     add(t("end.time", { time: clock(world.step) }));
     if (won) add(t("end.tier", { tier: roman(world.tier), bonus: payoutMultiplier(world.tier) }));
     else add(t("end.kept"), INK_RED);
+    if (world.oath) {
+      if (won && oathKept(world)) add(t("end.oathKept", { scrolls: world.oath.scrolls }), INK_RED);
+      else add(t("end.oathBroken"), INK_FADED);
+    }
+    const vaultScrolls = won ? (world.stock[6] ?? 0) : 0;
+    if (vaultScrolls > 0) add(t("end.vaultScrolls", { scrolls: vaultScrolls }), INK_RED);
     body.push({ text: "", color: INK });
     add(t("end.loot"), INK_FADED);
     const pay = world.payout();
