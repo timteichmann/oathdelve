@@ -3,10 +3,12 @@
 
 // The mission scene: shows the simulation of a dig mission through a
 // pannable, zoomable camera. The simulation runs at a fixed step; the
-// scene draws terrain, the camp and interpolated enemies, then the light.
+// scene draws terrain, cracks, the camp, dwarves and enemies (depth
+// sorted and interpolated), bolts, then the light, and last whatever must
+// stay visible in the dark.
 //
-// For now a tap on rock digs it open (a debug command, the dwarves will do
-// the digging), and enemies trickle in from the tunnel ends.
+// For now a tap on rock digs it open (a debug command), and the mission's
+// numbers are shown in the ?perf overlay until there is a HUD.
 
 import { bake } from "../../engine/bake.ts";
 import { Camera } from "../../engine/camera.ts";
@@ -14,34 +16,53 @@ import type { Display } from "../../engine/display.ts";
 import { attachGestures } from "../../engine/gestures.ts";
 import { Loop } from "../../engine/loop.ts";
 import { measure, perf } from "../../engine/perf.ts";
-import { FLIP, SpriteSheet } from "../../engine/sprites.ts";
+import { FLASH, FLIP, SpriteSheet } from "../../engine/sprites.ts";
 import { CREATURES } from "../../art/creatures.ts";
-import { TILE_PX } from "../../art/terrain.ts";
+import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
+import { DwarfState } from "../../sim/dwarves.ts";
 import { generateMine } from "../../sim/generate.ts";
+import { hitPoints } from "../../sim/tilemap.ts";
 import { World } from "../../sim/world.ts";
 import { Lighting } from "./lighting.ts";
 import { TerrainRenderer } from "./terrain.ts";
 
 const MAP_WIDTH = 64;
 const MAP_HEIGHT = 96;
+const DWARVES = 6;
+/** Steps a bolt takes to fly, and a hit flash lasts. */
+const BOLT_STEPS = 8;
+const FLASH_STEPS = 6;
 
-/** The shaft in the middle of the camp: a dark hole in a wooden frame. */
-function bakeShaft(): ImageBitmap {
-  return bake(28, 24, (ctx) => {
-    ctx.fillStyle = "#5e4524";
-    ctx.fillRect(0, 2, 28, 20);
-    ctx.fillStyle = "#8a6a3a";
-    ctx.fillRect(1, 3, 26, 18);
-    ctx.fillStyle = "#0b0810";
-    ctx.fillRect(4, 6, 20, 13);
-    ctx.fillStyle = "#1a1418";
-    ctx.fillRect(4, 6, 20, 2);
-    // Winch posts.
-    ctx.fillStyle = "#5e4524";
-    ctx.fillRect(2, 0, 3, 8);
-    ctx.fillRect(23, 0, 3, 8);
-    ctx.fillStyle = "#b08850";
-    ctx.fillRect(2, 1, 24, 2);
+/** The shaft with the ballista over it. */
+function bakeCamp(): ImageBitmap {
+  return bake(28, 28, (ctx) => {
+    const r = (x: number, y: number, w: number, h: number, c: string): void => {
+      ctx.fillStyle = c;
+      ctx.fillRect(x, y, w, h);
+    };
+    // Shaft in a wooden frame.
+    r(0, 6, 28, 20, "#5e4524");
+    r(1, 7, 26, 18, "#8a6a3a");
+    r(4, 10, 20, 13, "#0b0810");
+    r(4, 10, 20, 2, "#1a1418");
+    // Ballista: a post, a bow and a loaded bolt.
+    r(12, 4, 4, 12, "#5e4524");
+    r(13, 4, 2, 11, "#8a6a3a");
+    r(4, 2, 20, 2, "#5e4524");
+    r(5, 1, 18, 1, "#b08850");
+    r(3, 3, 2, 3, "#5e4524");
+    r(23, 3, 2, 3, "#5e4524");
+    r(13, 0, 2, 6, "#c9ccd4");
+  });
+}
+
+function bakeBolt(): ImageBitmap {
+  return bake(3, 3, (ctx) => {
+    ctx.fillStyle = "#fff1a8";
+    ctx.fillRect(1, 0, 1, 3);
+    ctx.fillRect(0, 1, 3, 1);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(1, 1, 1, 1);
   });
 }
 
@@ -49,7 +70,7 @@ export function runMission(display: Display, params: URLSearchParams): void {
   const seed = Number(params.get("seed") ?? 1) || 1;
   const world = new World({ width: MAP_WIDTH, height: MAP_HEIGHT, seed });
   const layout = generateMine(world);
-  world.spawnDwarves(6);
+  world.spawnDwarves(DWARVES);
 
   const camera = new Camera(MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, display.width, display.height, 1, 4);
   camera.centreOn((layout.campX + 0.5) * TILE_PX, (layout.campY + 0.5) * TILE_PX);
@@ -58,14 +79,13 @@ export function runMission(display: Display, params: URLSearchParams): void {
   const terrain = new TerrainRenderer(world.map);
   const lighting = new Lighting(world.map);
   const sprites = new SpriteSheet(CREATURES);
-  const kinds = [sprites.id("goblin"), sprites.id("beetle")];
-  const dwarf = sprites.id("dwarf");
-  const shaft = bakeShaft();
-  const campDwarves = [
-    [-1.6, -0.6],
-    [1.7, 0.2],
-    [-0.4, 1.6],
-  ] as const;
+  const enemySprite = [sprites.id("goblin"), sprites.id("beetle")];
+  const enemyGlow = [sprites.id("goblinEyes"), sprites.id("beetleGlow")];
+  const dwarfSprite = sprites.id("dwarf");
+  const dwarfMine = sprites.id("dwarfMine");
+  const sack = sprites.id("sack");
+  const camp = bakeCamp();
+  const bolt = bakeBolt();
 
   attachGestures(display.canvas, (x, y) => display.toLogical(x, y), () => display, {
     zoom: () => camera.zoom,
@@ -79,62 +99,120 @@ export function runMission(display: Display, params: URLSearchParams): void {
     },
   });
 
-  // Y-sort buckets per screen row, reused every frame.
+  // Depth sort: one bucket per screen row, entries are enemies (0..) and
+  // dwarves (offset by the enemy capacity). Reused every frame.
+  const { enemies, dwarves } = world;
+  const DWARF_OFFSET = enemies.capacity;
   let bucketHead = new Int32Array(0);
-  const bucketNext = new Int32Array(world.enemies.capacity);
+  const bucketNext = new Int32Array(enemies.capacity + dwarves.capacity);
+  const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
   const render = (alpha: number): void => {
     const { ctx, width, height } = display;
     const zoom = camera.zoom;
+    const step = world.step;
     ctx.fillStyle = "#0b0810";
     ctx.fillRect(0, 0, width, height);
     terrain.update();
     const rebakes = terrain.draw(ctx, camera);
 
-    const campPx = (layout.campX + 0.5) * TILE_PX;
-    const campPy = (layout.campY + 0.5) * TILE_PX;
-    ctx.drawImage(shaft, camera.screenX(campPx - 14), camera.screenY(campPy - 12), 28 * zoom, 24 * zoom);
+    // Cracks in the rock the dwarves are working on.
+    for (let i = 0; i < dwarves.count; i++) {
+      const target = dwarves.target[i] ?? -1;
+      if (dwarves.state[i] !== DwarfState.Mine || target < 0) continue;
+      const full = hitPoints(world.map.kind[target] ?? 0);
+      const left = (world.map.hp[target] ?? 0) / (full || 1);
+      if (left > 0.75) continue;
+      const stage = left > 0.5 ? 0 : left > 0.25 ? 1 : 2;
+      const tx = target % world.map.width;
+      terrain.drawCell(ctx, camera, TerrainCell.Crack + stage, tx, (target - tx) / world.map.width);
+    }
 
-    // Enemies, interpolated between the last two steps, back to front.
-    const { enemies } = world;
+    const campPx = (world.campX + 0.5) * TILE_PX;
+    const campPy = (world.campY + 0.5) * TILE_PX;
+    ctx.drawImage(camp, camera.screenX(campPx - 14), camera.screenY(campPy - 16), 28 * zoom, 28 * zoom);
+
     const rows = height + 64;
     if (bucketHead.length < rows) bucketHead = new Int32Array(rows);
     bucketHead.fill(-1, 0, rows);
-    for (let i = 0; i < enemies.count; i++) {
-      const y = (enemies.prevY[i] ?? 0) + ((enemies.y[i] ?? 0) - (enemies.prevY[i] ?? 0)) * alpha;
-      const row = camera.screenY(y * TILE_PX) + 32;
-      if (row < 0 || row >= rows) continue;
-      bucketNext[i] = bucketHead[row] ?? -1;
-      bucketHead[row] = i;
-    }
+    const bucket = (entry: number, worldY: number): void => {
+      const row = camera.screenY(worldY * TILE_PX) + 32;
+      if (row < 0 || row >= rows) return;
+      bucketNext[entry] = bucketHead[row] ?? -1;
+      bucketHead[row] = entry;
+    };
+    for (let i = 0; i < enemies.count; i++) bucket(i, lerp(enemies.prevY[i] ?? 0, enemies.y[i] ?? 0, alpha));
+    for (let i = 0; i < dwarves.count; i++) bucket(DWARF_OFFSET + i, lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha));
     for (let row = 0; row < rows; row++) {
-      for (let i = bucketHead[row] ?? -1; i >= 0; i = bucketNext[i] ?? -1) {
-        const x = (enemies.prevX[i] ?? 0) + ((enemies.x[i] ?? 0) - (enemies.prevX[i] ?? 0)) * alpha;
-        const frame = ((world.step + i * 7) >> 3) & 1;
-        const variant = (enemies.vx[i] ?? 0) < 0 ? FLIP : 0;
-        sprites.draw(ctx, kinds[enemies.kind[i] ?? 0] ?? 0, frame, variant, camera.screenX(x * TILE_PX), row - 32, zoom);
+      for (let e = bucketHead[row] ?? -1; e >= 0; e = bucketNext[e] ?? -1) {
+        const sy = row - 32;
+        if (e < DWARF_OFFSET) {
+          const x = lerp(enemies.prevX[e] ?? 0, enemies.x[e] ?? 0, alpha);
+          const frame = ((step + e * 7) >> 3) & 1;
+          const flash = step - (enemies.hitStep[e] ?? -100) < FLASH_STEPS ? FLASH : 0;
+          const flip = (enemies.vx[e] ?? 0) < 0 ? FLIP : 0;
+          sprites.draw(ctx, enemySprite[enemies.kind[e] ?? 0] ?? 0, frame, flip | flash, camera.screenX(x * TILE_PX), sy, zoom);
+        } else {
+          const i = e - DWARF_OFFSET;
+          const x = lerp(dwarves.prevX[i] ?? 0, dwarves.x[i] ?? 0, alpha);
+          const sx = camera.screenX(x * TILE_PX);
+          const flip = (dwarves.vx[i] ?? 0) < 0 ? FLIP : 0;
+          const moving = dwarves.x[i] !== dwarves.prevX[i] || dwarves.y[i] !== dwarves.prevY[i];
+          if (dwarves.state[i] === DwarfState.Mine) {
+            sprites.draw(ctx, dwarfMine, ((step + i * 5) >> 3) & 1, flip, sx, sy, zoom);
+          } else {
+            sprites.draw(ctx, dwarfSprite, moving ? ((step + i * 5) >> 3) & 1 : 0, flip, sx, sy, zoom);
+          }
+          if ((dwarves.bagCount[i] ?? 0) > 0) sprites.draw(ctx, sack, 0, 0, sx, sy - 11 * zoom, zoom);
+        }
       }
     }
-    campDwarves.forEach(([dx, dy], k) => {
-      const frame = ((world.step >> 5) + k) & 1;
-      sprites.draw(ctx, dwarf, frame, k === 1 ? FLIP : 0, camera.screenX(campPx + dx * TILE_PX), camera.screenY(campPy + dy * TILE_PX), zoom);
-    });
 
-    // Light: the camp fire and the camp dwarves' torches.
+    // Bolts in flight from the ballista to their targets.
+    const { defense } = world;
+    for (let s = 0; s < defense.shotStep.length; s++) {
+      const age = step - (defense.shotStep[s] ?? -1000) + alpha;
+      if (age < 0 || age > BOLT_STEPS) continue;
+      const t = age / BOLT_STEPS;
+      const bx = lerp(campPx, (defense.shotX[s] ?? 0) * TILE_PX, t);
+      const by = lerp(campPy - 12, (defense.shotY[s] ?? 0) * TILE_PX - 5, t);
+      ctx.drawImage(bolt, camera.screenX(bx) - zoom, camera.screenY(by) - zoom, 3 * zoom, 3 * zoom);
+    }
+
+    // Light: the camp fire and every dwarf's torch.
     measure("light", () => {
       lighting.clear();
-      lighting.add(layout.campX + 0.5, layout.campY + 0.5, 7, 1, false);
-      lighting.add(layout.campX + 0.5, layout.campY + 0.2, 2, 0.5);
-      for (const [dx, dy] of campDwarves) lighting.add(layout.campX + 0.5 + dx, layout.campY + dy - 0.2, 4, 0.8);
+      lighting.add(world.campX + 0.5, world.campY + 0.5, 7, 1, false);
+      lighting.add(world.campX + 0.5, world.campY - 0.3, 2, 0.5);
+      for (let i = 0; i < dwarves.count; i++) {
+        const x = lerp(dwarves.prevX[i] ?? 0, dwarves.x[i] ?? 0, alpha);
+        const y = lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha);
+        lighting.add(x, y - 0.3, 4, 0.8, false);
+      }
       lighting.draw(ctx, camera);
     });
 
-    perf?.set("enemies", enemies.count);
-    perf?.set("camp", `${world.campHp}/${world.campMaxHp} ${world.status}`);
-    perf?.set("wave", `${world.wave} (next at threat ${world.nextWaveThreat})`);
-    perf?.set("threat", world.threat.toFixed(0));
-    perf?.set("zoom", `${zoom}x`);
-    if (rebakes > 0) perf?.set("chunk rebakes", rebakes);
+    // Eyes and antenna tips glow, so enemies can be seen in the dark.
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = 0; i < enemies.count; i++) {
+      const x = lerp(enemies.prevX[i] ?? 0, enemies.x[i] ?? 0, alpha);
+      const y = lerp(enemies.prevY[i] ?? 0, enemies.y[i] ?? 0, alpha);
+      const frame = ((step + i * 7) >> 3) & 1;
+      const flip = (enemies.vx[i] ?? 0) < 0 ? FLIP : 0;
+      sprites.draw(ctx, enemyGlow[enemies.kind[i] ?? 0] ?? 0, frame, flip, camera.screenX(x * TILE_PX), camera.screenY(y * TILE_PX), zoom);
+    }
+    ctx.globalCompositeOperation = "source-over";
+
+    if (perf) {
+      const s = world.stock;
+      perf.set("mission", `${world.status}, camp ${world.campHp}/${world.campMaxHp}, ${(step / 60).toFixed(0)} s`);
+      perf.set("threat", `${world.threat.toFixed(0)}, wave ${world.wave}, next at ${world.nextWaveThreat}`);
+      perf.set("level", `${world.level} (xp ${world.xp}, ${world.pendingLevelUps} choices pending)`);
+      perf.set("stock", `stone ${s[0]} coal ${s[1]} iron ${s[2]} gold ${s[3]} gems ${s[4]} trophies ${s[5]}`);
+      perf.set("units", `enemies ${enemies.count}, kills ${world.kills}, mined ${world.minedTiles}`);
+      perf.set("zoom", `${zoom}x`);
+      if (rebakes > 0) perf.set("chunk rebakes", rebakes);
+    }
   };
 
   const loop = new Loop(

@@ -29,6 +29,11 @@ const HIT_POINTS: Record<TileKind, number> = {
   [Tile.Gem]: 320,
 };
 
+/** Hit points of a fresh tile of this kind (0 = not mineable). */
+export function hitPoints(kind: number): number {
+  return HIT_POINTS[kind as TileKind] ?? 0;
+}
+
 export class TileMap {
   readonly width: number;
   readonly height: number;

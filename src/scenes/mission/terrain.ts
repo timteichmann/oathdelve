@@ -37,6 +37,12 @@ export class TerrainRenderer {
     this.cursor = map.changeCount;
   }
 
+  /** Draws one atlas cell (e.g. cracks) over tile (tx, ty). */
+  drawCell(ctx: CanvasRenderingContext2D, camera: Camera, cell: number, tx: number, ty: number): void {
+    const size = TILE_PX * camera.zoom;
+    ctx.drawImage(this.atlas, cell * TILE_PX, 0, TILE_PX, TILE_PX, camera.screenX(tx * TILE_PX), camera.screenY(ty * TILE_PX), size, size);
+  }
+
   /** Marks chunks touched by map changes since the last call. */
   update(): void {
     const { map } = this;
@@ -101,6 +107,7 @@ export class TerrainRenderer {
           } else {
             const bedrock = kind === Tile.Bedrock;
             put(bedrock ? TerrainCell.Bedrock + variant(x, y, 2) : TerrainCell.Rock + variant(x, y, 4), px, py);
+            if (kind !== undefined && kind >= Tile.Coal) put(TerrainCell.Ore + kind - Tile.Coal, px, py);
             if (map.isOpen(x, y - 1)) put(TerrainCell.Rim, px, py);
             if (openLeft) put(TerrainCell.EdgeLeft, px, py);
             if (openRight) put(TerrainCell.EdgeRight, px, py);
