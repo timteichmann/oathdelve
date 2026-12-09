@@ -20,10 +20,12 @@ import type { PixelFont } from "../../engine/font.ts";
 import { measure, perf } from "../../engine/perf.ts";
 import type { Scene } from "../../engine/scenes.ts";
 import { FLASH, FLIP, SpriteSheet } from "../../engine/sprites.ts";
+import { BALLISTA_DIRECTIONS, BALLISTA_SIZE, bakeBallista, bakeCamp, bakeFire, bakePlatform, FIRE_AT, FIRE_FRAMES } from "../../art/camp.ts";
 import { ATTACK_FRAME, BEETLE_LOOKS, beetleName, CREATURES, GLOW_CENTRE, GOBLIN_LOOKS, goblinName } from "../../art/creatures.ts";
 import { dwarfSheet, randomLook } from "../../art/dwarves.ts";
 import { Rng } from "../../engine/rng.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
+import { BALLISTA_SPOTS, MAX_BALLISTAS } from "../../sim/defense.ts";
 import { DwarfState } from "../../sim/dwarves.ts";
 import { offerOaths } from "../../sim/oaths.ts";
 import { hitPoints, Tile } from "../../sim/tilemap.ts";
@@ -42,39 +44,6 @@ const BOLT_STEPS = 8;
 const FLASH_STEPS = 6;
 /** Most simulation steps per drawn frame: twice the fastest speed. */
 const MAX_STEPS_PER_FRAME = 2 * Math.max(...SPEEDS);
-
-/** The shaft with the ballista over it. */
-function bakeCamp(): ImageBitmap {
-  return bake(28, 28, (ctx) => {
-    const r = (x: number, y: number, w: number, h: number, c: string): void => {
-      ctx.fillStyle = c;
-      ctx.fillRect(x, y, w, h);
-    };
-    // Shaft in a wooden frame.
-    r(0, 6, 28, 20, "#5e4524");
-    r(1, 7, 26, 18, "#8a6a3a");
-    r(4, 10, 20, 13, "#0b0810");
-    r(4, 10, 20, 2, "#1a1418");
-    // Ballista: a post, a bow and a loaded bolt.
-    r(12, 4, 4, 12, "#5e4524");
-    r(13, 4, 2, 11, "#8a6a3a");
-    r(4, 2, 20, 2, "#5e4524");
-    r(5, 1, 18, 1, "#b08850");
-    r(3, 3, 2, 3, "#5e4524");
-    r(23, 3, 2, 3, "#5e4524");
-    r(13, 0, 2, 6, "#c9ccd4");
-  });
-}
-
-function bakeBolt(): ImageBitmap {
-  return bake(3, 3, (ctx) => {
-    ctx.fillStyle = "#fff1a8";
-    ctx.fillRect(1, 0, 1, 3);
-    ctx.fillRect(0, 1, 3, 1);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(1, 1, 1, 1);
-  });
-}
 
 /** What a mission brings back to the town. */
 export interface MissionResult {
@@ -144,7 +113,11 @@ export function missionScene(
   }
   const hud = new Hud(ui.font, ui.panels);
   const camp = bakeCamp();
-  const bolt = bakeBolt();
+  const platform = bakePlatform();
+  const ballista = bakeBallista();
+  const fire = bakeFire();
+  /** Each ballista's aim in radians (0 = right, clockwise), turning toward its shots. */
+  const aims = new Float64Array(MAX_BALLISTAS).fill(Math.PI / 2);
   const { audio } = ui;
   audio.ambience("amb.mine");
   const sounds = new MissionSounds(world, camera, audio);
@@ -190,8 +163,41 @@ export function missionScene(
   const { enemies, dwarves } = world;
   const DWARF_OFFSET = enemies.capacity;
   let bucketHead = new Int32Array(0);
-  const bucketNext = new Int32Array(enemies.capacity + dwarves.capacity);
+  // Camp props after the dwarves: its parts, the ballistas, the fire.
+  const PROP_OFFSET = enemies.capacity + dwarves.capacity;
+  const PROP_FIRE = camp.parts.length + MAX_BALLISTAS;
+  const bucketNext = new Int32Array(PROP_OFFSET + PROP_FIRE + 1);
   const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+  /** Ring index of ballista b's latest shot, or -1. */
+  const latestShot = (b: number): number => {
+    const { defense } = world;
+    const [ox, oy] = BALLISTA_SPOTS[b] ?? [0, 0];
+    let latest = -1;
+    let found = -1;
+    for (let s = 0; s < defense.shotStep.length; s++) {
+      const at = defense.shotStep[s] ?? -1;
+      if (at <= latest) continue;
+      if (Math.abs((defense.shotFromX[s] ?? 0) - (world.campX + 0.5 + ox)) > 0.01) continue;
+      if (Math.abs((defense.shotFromY[s] ?? 0) - (world.campY + 0.5 + oy)) > 0.01) continue;
+      latest = at;
+      found = s;
+    }
+    return found;
+  };
+  /** Turns each ballista toward its latest shot's target. */
+  const aimBallistas = (count: number): void => {
+    const { defense } = world;
+    for (let b = 0; b < count; b++) {
+      const s = latestShot(b);
+      if (s < 0) continue;
+      const want = Math.atan2(((defense.shotY[s] ?? 0) - (defense.shotFromY[s] ?? 0)) * 0.75, (defense.shotX[s] ?? 0) - (defense.shotFromX[s] ?? 0));
+      const current = aims[b] ?? 0;
+      // Turn the short way round, quickly but not in a snap.
+      const diff = Math.atan2(Math.sin(want - current), Math.cos(want - current));
+      aims[b] = current + diff * 0.35;
+    }
+  };
 
   const render = (ctx: CanvasRenderingContext2D, width: number, height: number, alpha: number): void => {
     stepsThisFrame = 0;
@@ -216,7 +222,13 @@ export function missionScene(
 
     const campPx = (world.campX + 0.5) * TILE_PX;
     const campPy = (world.campY + 0.5) * TILE_PX;
-    ctx.drawImage(camp, camera.screenX(campPx - 14), camera.screenY(campPy - 16), 28 * zoom, 28 * zoom);
+    const drawPart = (part: { image: ImageBitmap; x: number; y: number }, x: number, y: number): void => {
+      ctx.drawImage(part.image, camera.screenX(x + part.x), camera.screenY(y + part.y), part.image.width * zoom, part.image.height * zoom);
+    };
+    drawPart(camp.ground, campPx, campPy);
+    const { defense } = world;
+    const ballistas = Math.min(MAX_BALLISTAS, world.mods.ballistas);
+    aimBallistas(ballistas);
 
     const rows = height + 64;
     if (bucketHead.length < rows) bucketHead = new Int32Array(rows);
@@ -229,10 +241,36 @@ export function missionScene(
     };
     for (let i = 0; i < enemies.count; i++) bucket(i, lerp(enemies.prevY[i] ?? 0, enemies.y[i] ?? 0, alpha));
     for (let i = 0; i < dwarves.count; i++) bucket(DWARF_OFFSET + i, lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha));
+    camp.parts.forEach((part, k) => bucket(PROP_OFFSET + k, (campPy + part.foot) / TILE_PX));
+    for (let b = 0; b < ballistas; b++) {
+      const [, oy] = BALLISTA_SPOTS[b] ?? [0, 0];
+      bucket(PROP_OFFSET + camp.parts.length + b, (campPy + oy * TILE_PX + platform.foot) / TILE_PX);
+    }
+    bucket(PROP_OFFSET + PROP_FIRE, (campPy + FIRE_AT[1] + 2) / TILE_PX);
     for (let row = 0; row < rows; row++) {
       for (let e = bucketHead[row] ?? -1; e >= 0; e = bucketNext[e] ?? -1) {
         const sy = row - 32;
-        if (e < DWARF_OFFSET) {
+        if (e >= PROP_OFFSET) {
+          const k = e - PROP_OFFSET;
+          const part = camp.parts[k];
+          if (part) drawPart(part, campPx, campPy);
+          else if (k === PROP_FIRE) {
+            const frame = Math.floor(performance.now() / 110) % FIRE_FRAMES;
+            ctx.drawImage(fire, frame * 10, 0, 10, 12, camera.screenX(campPx + FIRE_AT[0] - 5), camera.screenY(campPy + FIRE_AT[1] - 10), 10 * zoom, 12 * zoom);
+          } else {
+            const b = k - camp.parts.length;
+            const [ox, oy] = BALLISTA_SPOTS[b] ?? [0, 0];
+            const bx = campPx + ox * TILE_PX;
+            const by = campPy + oy * TILE_PX;
+            drawPart(platform, bx, by);
+            const direction = Math.round(((aims[b] ?? 0) / (Math.PI * 2)) * BALLISTA_DIRECTIONS + BALLISTA_DIRECTIONS) % BALLISTA_DIRECTIONS;
+            const shot = latestShot(b);
+            const loaded = shot < 0 || step - (world.defense.shotStep[shot] ?? 0) > 15 ? 1 : 0;
+            const image = ballista[direction * 2 + loaded];
+            const half = BALLISTA_SIZE / 2;
+            if (image) ctx.drawImage(image, camera.screenX(bx - half), camera.screenY(by - 2 - half), BALLISTA_SIZE * zoom, BALLISTA_SIZE * zoom);
+          }
+        } else if (e < DWARF_OFFSET) {
           const x = lerp(enemies.prevX[e] ?? 0, enemies.x[e] ?? 0, alpha);
           const flash = step - (enemies.hitStep[e] ?? -100) < FLASH_STEPS ? FLASH : 0;
           const looks = enemyLooks[enemies.kind[e] ?? 0] ?? [];
@@ -262,22 +300,31 @@ export function missionScene(
       }
     }
 
-    // Bolts in flight from the ballista to their targets.
-    const { defense } = world;
+    // Bolts in flight from the ballistas to their targets: a bright head
+    // and a fading trail.
     for (let s = 0; s < defense.shotStep.length; s++) {
       const age = step - (defense.shotStep[s] ?? -1000) + alpha;
       if (age < 0 || age > BOLT_STEPS) continue;
-      const t = age / BOLT_STEPS;
-      const bx = lerp((defense.shotFromX[s] ?? 0) * TILE_PX, (defense.shotX[s] ?? 0) * TILE_PX, t);
-      const by = lerp((defense.shotFromY[s] ?? 0) * TILE_PX - 12, (defense.shotY[s] ?? 0) * TILE_PX - 5, t);
-      ctx.drawImage(bolt, camera.screenX(bx) - zoom, camera.screenY(by) - zoom, 3 * zoom, 3 * zoom);
+      const x0 = (defense.shotFromX[s] ?? 0) * TILE_PX;
+      const y0 = (defense.shotFromY[s] ?? 0) * TILE_PX - 4;
+      const x1 = (defense.shotX[s] ?? 0) * TILE_PX;
+      const y1 = (defense.shotY[s] ?? 0) * TILE_PX - 5;
+      for (let k = 3; k >= 0; k--) {
+        const t = Math.max(0, (age - k * 0.6) / BOLT_STEPS);
+        ctx.fillStyle = k === 0 ? "#ffffff" : k === 1 ? "#fff1a8" : k === 2 ? "rgba(255, 220, 140, 0.6)" : "rgba(255, 200, 120, 0.3)";
+        ctx.fillRect(camera.screenX(lerp(x0, x1, t)) - (k === 0 ? zoom : 0), camera.screenY(lerp(y0, y1, t)) - (k === 0 ? zoom : 0), (k === 0 ? 2 : 1) * zoom, (k === 0 ? 2 : 1) * zoom);
+      }
     }
 
     // Light: the camp fire and every dwarf's torch.
     measure("light", () => {
       lighting.clear();
-      lighting.add(world.campX + 0.5, world.campY + 0.5, 7, 1, false);
-      lighting.add(world.campX + 0.5, world.campY - 0.3, 2, 0.5);
+      // The camp fire flickers.
+      const t = performance.now() / 1000;
+      const flicker = 0.08 * Math.sin(t * 9.1) + 0.05 * Math.sin(t * 23.7 + 1);
+      lighting.add(world.campX + 0.5, world.campY + 0.5, 7, 0.9, false);
+      lighting.add(world.campX + 0.5 + FIRE_AT[0] / TILE_PX, world.campY + 0.5 + (FIRE_AT[1] - 3) / TILE_PX, 3.5 + flicker * 4, 0.6 + flicker);
+      lighting.add(world.campX + 0.5 - 8 / TILE_PX, world.campY + 0.5 - 30 / TILE_PX, 1.5, 0.4);
       // Sealed vaults glow faintly through the dark: something to dig for.
       for (const v of world.vaults) {
         if (world.map.kind[v] !== Tile.Vault) continue;
