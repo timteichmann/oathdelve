@@ -231,6 +231,7 @@ export function missionScene(
     stepsThisFrame = 0;
     const zoom = camera.zoom;
     const step = world.step;
+    const motion = ui.menu.settings.motion;
     ctx.fillStyle = "#0b0810";
     ctx.fillRect(0, 0, width, height);
     terrain.update();
@@ -300,7 +301,8 @@ export function missionScene(
           }
         } else if (e < DWARF_OFFSET) {
           const x = lerp(enemies.prevX[e] ?? 0, enemies.x[e] ?? 0, alpha);
-          const flash = step - (enemies.hitStep[e] ?? -100) < FLASH_STEPS ? FLASH : 0;
+          // With motion off, hits do not flash.
+          const flash = motion !== "off" && step - (enemies.hitStep[e] ?? -100) < FLASH_STEPS ? FLASH : 0;
           const looks = enemyLooks[enemies.kind[e] ?? 0] ?? [];
           const look = looks[((Math.imul(enemies.serial[e] ?? 0, 2654435761) >>> 8) % looks.length)] ?? 0;
           sprites.draw(ctx, look, enemyFrame(e), enemyFlip(e, x) | flash, camera.screenX(x * TILE_PX), sy, zoom);

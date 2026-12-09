@@ -7,7 +7,7 @@
 
 import type { SoundId } from "../../art/sounds.ts";
 import { COPYRIGHT, GAME_NAME, openSource, SOURCE_URL } from "../../core/about.ts";
-import type { Settings } from "../../core/settings.ts";
+import { nextMotion, type Settings } from "../../core/settings.ts";
 import type { PixelFont } from "../../engine/font.ts";
 import { t } from "../../lang/index.ts";
 import { type Panels, THEMES } from "./panels.ts";
@@ -35,7 +35,8 @@ export class GameMenu {
   private targets: Target[] = [];
   private readonly font: PixelFont;
   private readonly panels: Panels;
-  private readonly settings: Settings;
+  /** The player's settings (shared: scenes read motion from here). */
+  readonly settings: Settings;
   private readonly saveSettings: () => void;
   private readonly play: (sound: SoundId) => void;
 
@@ -133,7 +134,7 @@ export class GameMenu {
   }
 
   private drawMain(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-    const { x, y, w, inner } = this.panel(ctx, width, height, 2, 4);
+    const { x, y, w, inner } = this.panel(ctx, width, height, 2, 5);
     let ty = y + inner.y;
     this.text(ctx, t("menu.title"), x + (w >> 1), ty, "accent", "center");
     ty += LINE + 4;
@@ -150,6 +151,13 @@ export class GameMenu {
       this.settings.sounds = !this.settings.sounds;
       this.saveSettings();
       this.play(this.settings.sounds ? "ui.on" : "ui.off");
+    });
+    ty += 26;
+    const motion = this.settings.motion;
+    this.button(ctx, t("menu.motion", { state: t(`menu.motion.${motion}`) }), bx, ty, bw, motion === "full" ? "text" : "faded", () => {
+      this.settings.motion = nextMotion(motion);
+      this.saveSettings();
+      this.play("ui.tap");
     });
     ty += 26 + LINE - 4;
     this.button(ctx, t("menu.about"), bx, ty, bw, "text", () => {
