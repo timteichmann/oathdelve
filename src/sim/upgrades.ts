@@ -22,6 +22,8 @@ export interface Upgrade {
   /** How many times it can be taken in one mission. */
   readonly max: number;
   readonly requires?: (world: World) => boolean;
+  /** Only offered when this rune is in the mission's loadout. */
+  readonly rune?: string;
   readonly apply: (world: World) => void;
 }
 
@@ -99,6 +101,28 @@ export const UPGRADES: readonly Upgrade[] = [
   // Luck.
   { id: "fourLeafClover", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.luck += 0.5) },
   { id: "quickLearner", rarity: Rarity.Rare, max: 1, apply: (w) => void (w.mods.extraChoices += 3) },
+  // Cards that only runes bring.
+  {
+    id: "runicBolts",
+    rarity: Rarity.Rare,
+    max: 2,
+    rune: "thurisaz",
+    apply: (w) => {
+      w.mods.ballistaDamage += 6;
+      w.mods.ballistaReload *= 0.9;
+    },
+  },
+  { id: "deepDelvers", rarity: Rarity.Legendary, max: 1, rune: "uruz", apply: (w) => void (w.mods.oreUnits += 2) },
+  {
+    id: "stoneskin",
+    rarity: Rarity.Rare,
+    max: 2,
+    rune: "berkano",
+    apply: (w) => void (w.mods.campArmor = Math.min(0.6, w.mods.campArmor + 0.25)),
+  },
+  { id: "roadSong", rarity: Rarity.Uncommon, max: 3, rune: "raido", apply: (w) => void ((w.mods.dwarfSpeed *= 1.1), (w.mods.bagCapacity += 1)) },
+  { id: "hearthFire", rarity: Rarity.Uncommon, max: 3, rune: "othala", apply: (w) => void (w.mods.coalHeal += 1) },
+  { id: "treasureMap", rarity: Rarity.Rare, max: 1, rune: "fehu", apply: (w) => void (w.mods.goldUnits += 3) },
 ];
 
 /** Index of an upgrade by id (throws if unknown). */
@@ -120,6 +144,7 @@ export function makeOffer(world: World): void {
   UPGRADES.forEach((upgrade, i) => {
     if ((world.stacks[i] ?? 0) >= upgrade.max) return;
     if (upgrade.requires && !upgrade.requires(world)) return;
+    if (upgrade.rune !== undefined && !world.runes.includes(upgrade.rune)) return;
     const base = RARITY_WEIGHT[upgrade.rarity] ?? 1;
     candidates.push(i);
     weights.push(upgrade.rarity >= Rarity.Rare ? base * (1 + world.mods.luck) : base);

@@ -28,3 +28,13 @@ describe("upgrade texts", () => {
     }
   });
 });
+
+describe("rune texts", () => {
+  it("exist for every rune", async () => {
+    const { RUNES } = await import("../sim/runes.ts");
+    for (const r of RUNES) {
+      expect(EN[`rune.${r.id}.name` as keyof typeof EN], r.id).toBeDefined();
+      expect(EN[`rune.${r.id}.text` as keyof typeof EN], r.id).toBeDefined();
+    }
+  });
+});

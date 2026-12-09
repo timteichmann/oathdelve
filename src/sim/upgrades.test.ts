@@ -29,6 +29,21 @@ describe("upgrades", () => {
     }
   });
 
+  it("bring rune cards only with their rune", () => {
+    const plain = mission(11);
+    plain.pendingLevelUps = 1000;
+    makeOffer(plain);
+    for (let k = 0; k < 1000 && plain.offer.length > 0; k++) choose(plain, 0);
+    expect(plain.picks.some((i) => UPGRADES[i]?.rune !== undefined)).toBe(false);
+    const runed = mission(11);
+    runed.runes.push("uruz");
+    runed.pendingLevelUps = 1000;
+    makeOffer(runed);
+    for (let k = 0; k < 1000 && runed.offer.length > 0; k++) choose(runed, 0);
+    expect(runed.picks).toContain(upgradeIndex("deepDelvers"));
+    expect(runed.picks).not.toContain(upgradeIndex("stoneskin"));
+  });
+
   it("each change something", () => {
     for (const upgrade of UPGRADES) {
       const world = mission(1);
@@ -59,7 +74,8 @@ describe("offers", () => {
     makeOffer(world);
     for (let k = 0; k < 1000 && world.offer.length > 0; k++) choose(world, k % world.offer.length);
     UPGRADES.forEach((u, i) => expect(world.stacks[i] ?? 0, u.id).toBeLessThanOrEqual(u.max));
-    const limits = UPGRADES.reduce((n, u) => n + u.max, 0);
+    // Cards that runes bring are not on offer without their rune.
+    const limits = UPGRADES.reduce((n, u) => n + (u.rune === undefined ? u.max : 0), 0);
     expect(world.picks.length).toBeLessThanOrEqual(limits);
     expect(world.picks.length).toBeGreaterThan(limits - 10); // only "new recruit" may stop early
     // With nothing left to offer, the mission does not pause.

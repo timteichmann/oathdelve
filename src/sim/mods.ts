@@ -32,6 +32,8 @@ export interface Mods {
   campRegen: number;
   coalHeal: number;
   stoneWalls: boolean;
+  /** Share of attack damage the camp shrugs off. */
+  campArmor: number;
   /** Damage to an enemy each time it attacks the camp. */
   spikes: number;
   /** Slowdown (0..1) of enemies near the camp. */
@@ -72,6 +74,7 @@ export function baseMods(): Mods {
     campRegen: 0,
     coalHeal: 0,
     stoneWalls: false,
+    campArmor: 0,
     spikes: 0,
     tarSlow: 0,
     splash: 0,

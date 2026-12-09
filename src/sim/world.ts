@@ -126,6 +126,8 @@ export class World {
   /** Oaths to choose from before the mission starts; it waits until one is sworn. */
   oathOffer: Oath[] = [];
   oath: Oath | undefined;
+  /** Runes taken on this mission (they also unlock upgrade cards). */
+  readonly runes: string[] = [];
   /** Tile indices of the sealed vaults. */
   vaults: readonly number[] = [];
   /** Furthest from the camp a tile was mined, in tiles. */
@@ -334,7 +336,8 @@ export class World {
       const attack = (enemies.attack[i] ?? 0) + 1;
       if (attack >= STEPS_PER_SECOND) {
         enemies.attack[i] = 0;
-        this.campHp -= ENEMY_KINDS[enemies.kind[i] ?? 0]?.damage ?? 0;
+        const damage = ENEMY_KINDS[enemies.kind[i] ?? 0]?.damage ?? 0;
+        this.campHp -= mods.campArmor > 0 ? Math.max(1, Math.round(damage * (1 - mods.campArmor))) : damage;
         if (mods.spikes > 0) damageEnemy(this, i, mods.spikes);
       } else {
         enemies.attack[i] = attack;
@@ -427,6 +430,7 @@ export class World {
     mix(this.dwarves.state.subarray(0, d));
     mix(new Uint8Array(this.stock.buffer));
     mix(new Uint8Array(this.stacks.buffer));
+    mix(new TextEncoder().encode(this.runes.join(",")));
     mix(new TextEncoder().encode(JSON.stringify([this.oath ?? null, this.oathOffer])));
     mix(new Uint8Array(new Int32Array(this.offer).buffer));
     mix(this.map.kind);
