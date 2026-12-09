@@ -10,6 +10,8 @@
 // The HUD sits on stone tablets on top. With ?dig in the URL, a tap that
 // misses it digs the tapped rock open (a debug aid).
 
+import type { SoundId } from "../../art/sounds.ts";
+import type { AudioEngine } from "../../engine/audio.ts";
 import { bake } from "../../engine/bake.ts";
 import { Camera } from "../../engine/camera.ts";
 import type { PixelFont } from "../../engine/font.ts";
@@ -26,6 +28,7 @@ import type { GameMenu } from "../ui/menu.ts";
 import type { Panels } from "../ui/panels.ts";
 import { Hud } from "./hud.ts";
 import { Lighting } from "./lighting.ts";
+import { MissionSounds } from "./sounds.ts";
 import { TerrainRenderer } from "./terrain.ts";
 
 /** Tapping rock digs it open (?dig in the URL): a debug aid. */
@@ -77,7 +80,7 @@ export interface MissionResult {
 export function missionScene(
   setup: MissionSetup,
   view: { readonly width: number; readonly height: number },
-  ui: { readonly font: PixelFont; readonly panels: Panels; readonly menu: GameMenu },
+  ui: { readonly font: PixelFont; readonly panels: Panels; readonly menu: GameMenu; readonly audio: AudioEngine<SoundId> },
   onEnd: (result: MissionResult) => void,
 ): Scene {
   const { world, layout } = startMission(setup);
@@ -97,16 +100,27 @@ export function missionScene(
   const hud = new Hud(ui.font, ui.panels);
   const camp = bakeCamp();
   const bolt = bakeBolt();
+  const { audio } = ui;
+  audio.ambience("amb.mine");
+  const sounds = new MissionSounds(world, camera, audio);
 
   let ended = false;
   const tap = (x: number, y: number): void => {
     if (ui.menu.tap(x, y)) return;
     const action = hud.tap(world, x, y, performance.now());
     if (action === "recall") world.enqueue({ kind: "recall" });
-    if (typeof action === "object" && "choose" in action) world.enqueue({ kind: "choose", option: action.choose });
-    if (typeof action === "object" && "swear" in action) world.enqueue({ kind: "swear", option: action.swear });
+    if (action === "arm") audio.play("mission.recallArm");
+    if (typeof action === "object" && "choose" in action) {
+      world.enqueue({ kind: "choose", option: action.choose });
+      audio.play("mission.choose");
+    }
+    if (typeof action === "object" && "swear" in action) {
+      world.enqueue({ kind: "swear", option: action.swear });
+      audio.play("mission.swear");
+    }
     if (action === "again" && !ended) {
       ended = true;
+      audio.play("ui.tap");
       onEnd({ succeeded: world.status === "succeeded", payout: world.payout(), scrolls: world.scrollsEarned() });
     }
     if (action !== undefined) return;
@@ -246,7 +260,9 @@ export function missionScene(
   return {
     // The mission waits while the menu is open.
     update: () => {
-      if (!ui.menu.isOpen) world.update();
+      if (ui.menu.isOpen) return;
+      world.update();
+      sounds.afterStep();
     },
     render,
     tap,

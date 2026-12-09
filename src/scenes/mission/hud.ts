@@ -16,7 +16,7 @@ import { DANGER_TIERS, payoutMultiplier, type World } from "../../sim/world.ts";
 import { MENU_RESERVE } from "../ui/menu.ts";
 import { type Material, type Panels, THEMES } from "../ui/panels.ts";
 
-export type HudAction = "recall" | "again" | { readonly choose: number } | { readonly swear: number };
+export type HudAction = "recall" | "arm" | "again" | { readonly choose: number } | { readonly swear: number };
 
 type Tone = "text" | "faded" | "accent" | "danger";
 
@@ -91,7 +91,7 @@ export class Hud {
       return "recall";
     }
     this.armedUntil = now + ARM_MS;
-    return "handled";
+    return "arm";
   }
 
   draw(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number): void {
