@@ -281,9 +281,10 @@ export class Synth {
 
   /**
    * Finishes a sound: removes any DC offset, scales the peak to `peak`, and
-   * fades the last few milliseconds so it never ends with a click.
+   * fades the last few milliseconds so it never ends with a click (not for
+   * loops, which run on into their start).
    */
-  finish(buf: Float32Array, peak = 0.9): Float32Array {
+  finish(buf: Float32Array, peak = 0.9, fadeEnd = true): Float32Array {
     let mean = 0;
     for (let k = 0; k < buf.length; k++) mean += buf[k] ?? 0;
     mean /= buf.length;
@@ -293,7 +294,7 @@ export class Synth {
       buf[k] = v;
       max = Math.max(max, Math.abs(v));
     }
-    const fade = Math.min(buf.length, Math.round(this.rate * 0.01));
+    const fade = fadeEnd ? Math.min(buf.length, Math.round(this.rate * 0.01)) : 0;
     const scale = max > 0 ? peak / max : 0;
     for (let k = 0; k < buf.length; k++) {
       const left = buf.length - 1 - k;

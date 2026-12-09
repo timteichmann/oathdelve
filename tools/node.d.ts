@@ -26,6 +26,7 @@ declare module "node:fs" {
   export function readFileSync(path: string | URL, encoding: "utf8"): string;
   export function writeFileSync(path: string | URL, data: string | Uint8Array): void;
   export function mkdtempSync(prefix: string): string;
+  export function mkdirSync(path: string, options?: { recursive?: boolean }): void;
   export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean; maxRetries?: number }): void;
 }
 
