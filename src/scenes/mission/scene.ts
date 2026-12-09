@@ -7,8 +7,8 @@
 // sorted and interpolated), bolts, then the light, and last whatever must
 // stay visible in the dark.
 //
-// For now a tap on rock digs it open (a debug command), and the mission's
-// numbers are shown in the ?perf overlay until there is a HUD.
+// The HUD sits on parchment scrolls on top. A tap that misses it digs the
+// tapped rock open (a debug command for now).
 
 import { bake } from "../../engine/bake.ts";
 import { Camera } from "../../engine/camera.ts";
@@ -18,11 +18,15 @@ import { Loop } from "../../engine/loop.ts";
 import { measure, perf } from "../../engine/perf.ts";
 import { FLASH, FLIP, SpriteSheet } from "../../engine/sprites.ts";
 import { CREATURES } from "../../art/creatures.ts";
+import { STORYBOOK } from "../../art/font.ts";
+import { PixelFont } from "../../engine/font.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
 import { DwarfState } from "../../sim/dwarves.ts";
 import { generateMine } from "../../sim/generate.ts";
 import { hitPoints } from "../../sim/tilemap.ts";
 import { World } from "../../sim/world.ts";
+import { Scrolls } from "../ui/scroll.ts";
+import { Hud } from "./hud.ts";
 import { Lighting } from "./lighting.ts";
 import { TerrainRenderer } from "./terrain.ts";
 
@@ -84,6 +88,7 @@ export function runMission(display: Display, params: URLSearchParams): void {
   const dwarfSprite = sprites.id("dwarf");
   const dwarfMine = sprites.id("dwarfMine");
   const sack = sprites.id("sack");
+  const hud = new Hud(new PixelFont(STORYBOOK), new Scrolls());
   const camp = bakeCamp();
   const bolt = bakeBolt();
 
@@ -93,6 +98,13 @@ export function runMission(display: Display, params: URLSearchParams): void {
     pinch: (zoom, x, y) => camera.zoomAt(zoom, x, y),
     zoomStep: (direction, x, y) => camera.zoomAt(camera.zoom + direction, x, y),
     tap: (x, y) => {
+      const action = hud.tap(world, x, y, performance.now());
+      if (action === "recall") world.enqueue({ kind: "recall" });
+      if (action === "again") {
+        params.set("seed", String(seed + 1));
+        location.search = params.toString();
+      }
+      if (action !== undefined) return;
       const tx = Math.floor(camera.worldX(x) / TILE_PX);
       const ty = Math.floor(camera.worldY(y) / TILE_PX);
       world.enqueue({ kind: "dig", x: tx, y: ty });
@@ -202,6 +214,8 @@ export function runMission(display: Display, params: URLSearchParams): void {
       sprites.draw(ctx, enemyGlow[enemies.kind[i] ?? 0] ?? 0, frame, flip, camera.screenX(x * TILE_PX), camera.screenY(y * TILE_PX), zoom);
     }
     ctx.globalCompositeOperation = "source-over";
+
+    hud.draw(ctx, world, width, height, performance.now());
 
     if (perf) {
       const s = world.stock;

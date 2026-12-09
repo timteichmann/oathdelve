@@ -11,7 +11,7 @@ export const EN = {
   "hud.tier": "Tier {tier}: x{bonus}",
   "hud.recall": "Recall",
   "hud.recallSure": "Sure?",
-  "hud.recalling": "Coming home...",
+  "hud.recalling": "Homeward",
   "resource.0": "Stone",
   "resource.1": "Coal",
   "resource.2": "Iron",
