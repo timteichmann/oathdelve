@@ -453,6 +453,28 @@ const SOUNDS = {
         s.reverb(out, 0.35, 1.8, 1.4);
       }),
   },
+  /**
+   * A grim omen: the camp will not hold what is coming. Slow heartbeats
+   * deep below, the rock groaning, and a low horn swelling a tritone apart:
+   * unlike the wave's quick drums, it means "too much".
+   */
+  "mission.omen": {
+    volume: 0.75,
+    priority: 3,
+    cooldown: 20000,
+    duck: 0.7,
+    render: (s) =>
+      make(3.6, s, (out) => {
+        noise(s, out, 0, 2.6, { type: "lowpass", freq: 90, to: 220, q: 0.9, attack: 0.6, decay: 0.8, color: "brown", gain: 2.2 });
+        for (const at of [0, 0.32, 1.1, 1.42]) {
+          const beat = s.tone(s.buffer(0.45), { dur: 0.45, freq: 62, to: 38, decay: 0.14 });
+          s.mix(out, s.drive(beat, 2.5), at % 1.1 === 0 ? 1 : 0.7, at);
+        }
+        horn(s, out, 0.5, 1.9, note(-26), 0.5, note(-27));
+        horn(s, out, 0.7, 1.7, note(-20), 0.35, note(-21));
+        s.reverb(out, 0.4, 2.2, 1.5);
+      }),
+  },
   /** The danger meter reaches a new tier: a deep bell tolls. */
   "mission.tier": {
     volume: 0.55,
