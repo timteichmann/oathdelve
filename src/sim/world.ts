@@ -7,6 +7,7 @@
 // seed and the same commands always produce the same mission.
 
 import { Rng } from "../engine/rng.ts";
+import type { Command, LoggedCommand } from "./commands.ts";
 import { Enemies } from "./enemies.ts";
 import { FLOW_DX, FLOW_DY, FlowField } from "./flow.ts";
 import { SpatialGrid } from "./grid.ts";
@@ -40,6 +41,12 @@ export class World {
   step = 0;
   /** Enemies that reached the camp so far. */
   arrived = 0;
+  /** Tiles enemies come from, and steps between two arrivals (0 = none). */
+  spawnPoints: readonly number[] = [];
+  spawnInterval = 0;
+  /** Commands applied so far, with their steps: enough to replay the mission. */
+  readonly log: LoggedCommand[] = [];
+  private pending: LoggedCommand[] = [];
   private readonly nextVx: Float64Array;
   private readonly nextVy: Float64Array;
   private readonly neighbours = new Int32Array(MAX_NEIGHBOURS);
@@ -55,9 +62,21 @@ export class World {
     this.nextVy = new Float64Array(capacity);
   }
 
+  /** Queues a command for the next step. */
+  enqueue(command: Command): void {
+    this.schedule(this.step, command);
+  }
+
+  /** Queues a command for a given step (from now on), e.g. from a replay log. */
+  schedule(step: number, command: Command): void {
+    this.pending.push({ step: Math.max(step, this.step), command });
+  }
+
   /** Advances the simulation by one fixed step. */
   update(): void {
     const { enemies, flow, grid, map } = this;
+    this.applyCommands();
+    this.spawn();
     flow.update();
     const n = enemies.count;
     enemies.prevX.set(enemies.x.subarray(0, n));
@@ -140,6 +159,30 @@ export class World {
       }
     }
     this.step++;
+  }
+
+  private applyCommands(): void {
+    if (this.pending.length === 0) return;
+    const later: LoggedCommand[] = [];
+    for (const entry of this.pending) {
+      if (entry.step > this.step) {
+        later.push(entry);
+        continue;
+      }
+      const { command } = entry;
+      if (command.kind === "dig") this.map.mine(command.x, command.y, 0xffff);
+      this.log.push({ step: this.step, command });
+    }
+    this.pending = later;
+  }
+
+  /** Debug trickle: one enemy every spawnInterval steps at a random spawn point. */
+  private spawn(): void {
+    if (this.spawnInterval <= 0 || this.spawnPoints.length === 0 || this.step % this.spawnInterval !== 0) return;
+    const point = this.spawnPoints[this.rng.int(this.spawnPoints.length)] ?? 0;
+    const tx = point % this.map.width;
+    const ty = (point - tx) / this.map.width;
+    this.enemies.spawn(tx + this.rng.range(0.2, 0.8), ty + this.rng.range(0.2, 0.8), this.rng.int(2), 10);
   }
 
   /** A hash of the whole simulation state, to compare runs. */

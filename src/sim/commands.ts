@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2026 Tim Teichmann
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Everything from outside that changes the simulation arrives as a command
+// for a particular step. The applied commands form a log; replaying the
+// log from the same seed reproduces the mission exactly.
+
+export type Command =
+  /** Debug: break the tile at (x, y) open. */
+  { readonly kind: "dig"; readonly x: number; readonly y: number };
+
+export interface LoggedCommand {
+  readonly step: number;
+  readonly command: Command;
+}
