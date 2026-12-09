@@ -9,7 +9,8 @@
 // Busy moments stay listenable: a voice table caps how many sounds play at
 // once, lets important sounds take the place of minor ones, and throttles
 // each sound (fifty hits in one step play as a few). Big moments duck the
-// ambience, and the effects get quieter the more of them play at once.
+// ambience and the music, and the effects get quieter the more of them
+// play at once. Music renders only when it is wanted, as it is long.
 //
 // Browsers only allow audio after a user gesture, so nothing plays until
 // the first tap or key press. Hidden pages and switched-off sound suspend
@@ -31,8 +32,19 @@ export interface SoundSpec {
   readonly volume?: number;
   /** Random pitch change per play, as a ratio (0.05 = up to 5 % up or down). */
   readonly pitch?: number;
-  /** How far the ambience ducks while this plays (0..1). */
+  /** How far the ambience (and half as far the music) ducks while this plays (0..1). */
   readonly duck?: number;
+  /**
+   * Most samples per second to render at (default: the device's rate).
+   * Long sounds without high notes save memory and time this way; the
+   * browser resamples them as they play.
+   */
+  readonly rate?: number;
+  /**
+   * Music: rendered only once asked for while music is on (not ahead with
+   * the effects), and looped on the music bus.
+   */
+  readonly music?: boolean;
 }
 
 export interface VoiceRules {
@@ -137,8 +149,16 @@ const VOICE_LIMIT = 20;
 const MAX_WAIT = 250;
 /** Effects get quieter once more than this many play at once. */
 const BUSY_VOICES = 6;
-/** How long ambience takes to fade in or out, in seconds. */
-const AMBIENCE_FADE = 1.2;
+/** How long ambience and music take to fade in or out, in seconds. */
+const LOOP_FADE = 1.2;
+/** How much of a sound's ducking applies to the music. */
+const MUSIC_DUCK = 0.5;
+
+/** A looping sound on a bus: the ambience or the music. */
+interface LoopSlot<Id> {
+  id: Id | undefined;
+  node: { source: AudioBufferSourceNode; gain: GainNode } | undefined;
+}
 
 type AudioContextClass = typeof AudioContext;
 
@@ -147,14 +167,14 @@ export class AudioEngine<Id extends string = string> {
   private ctx: AudioContext | undefined;
   private effects: GainNode | undefined;
   private bed: GainNode | undefined;
-  private music: GainNode | undefined;
+  private musicBus: GainNode | undefined;
   private readonly buffers = new Map<Id, AudioBuffer[]>();
   private readonly renderer: Renderer<Id>;
   private readonly table = new VoiceTable(VOICE_LIMIT);
   private soundsOn = true;
   private musicOn = true;
-  private ambienceId: Id | undefined;
-  private ambienceNode: { source: AudioBufferSourceNode; gain: GainNode } | undefined;
+  private readonly ambienceSlot: LoopSlot<Id> = { id: undefined, node: undefined };
+  private readonly musicSlot: LoopSlot<Id> = { id: undefined, node: undefined };
   private rendering = false;
   private readonly loading = new Map<Id, Promise<void>>();
   /** Sounds asked for before they could play, and when. */
@@ -184,16 +204,22 @@ export class AudioEngine<Id extends string = string> {
     const now = this.ctx?.currentTime ?? 0;
     this.effects?.gain.setTargetAtTime(sounds ? 1 : 0, now, 0.02);
     this.bed?.gain.setTargetAtTime(sounds ? 1 : 0, now, 0.05);
-    this.music?.gain.setTargetAtTime(music ? 1 : 0, now, 0.05);
+    this.musicBus?.gain.setTargetAtTime(music ? 1 : 0, now, 0.05);
     if (sounds && this.ctx) {
-      this.startAmbience();
+      this.startLoop(this.ambienceSlot);
       this.prerender();
     }
+    if (music && this.ctx) this.startLoop(this.musicSlot);
     this.updateRunning();
   }
 
   get state(): string {
     return this.ctx?.state ?? "locked";
+  }
+
+  /** The music playing now, if any (for the smoke test). */
+  get musicPlaying(): Id | undefined {
+    return this.musicSlot.node ? this.musicSlot.id : undefined;
   }
 
   get voices(): number {
@@ -226,9 +252,10 @@ export class AudioEngine<Id extends string = string> {
       };
       this.effects = bus(this.soundsOn);
       this.bed = bus(this.soundsOn);
-      this.music = bus(this.musicOn);
+      this.musicBus = bus(this.musicOn);
       this.prerender();
-      this.startAmbience();
+      this.startLoop(this.ambienceSlot);
+      this.startLoop(this.musicSlot);
     }
     this.updateRunning();
   }
@@ -242,14 +269,15 @@ export class AudioEngine<Id extends string = string> {
     if (!audible && ctx.state === "running") void ctx.suspend();
   }
 
-  /** Renders every sound ahead of need, one after another, while sound is on. */
+  /** Renders every sound ahead of need, one after another, while sound is on; then the music. */
   private prerender(): void {
     if (this.rendering) return;
     this.rendering = true;
     const next = (): void => {
-      const id = (Object.keys(this.specs) as Id[]).find((key) => !this.buffers.has(key));
+      const id = (Object.keys(this.specs) as Id[]).find((key) => !this.buffers.has(key) && !this.specs[key].music);
       if (id === undefined || !this.soundsOn) {
         this.rendering = false;
+        this.startLoop(this.musicSlot);
         return;
       }
       void this.load(id).then(() => setTimeout(next, 0));
@@ -264,18 +292,20 @@ export class AudioEngine<Id extends string = string> {
     const ctx = this.ctx;
     const spec = this.specs[id];
     if (!ctx) return Promise.resolve();
-    const variants = Array.from({ length: spec.variants ?? 1 }, (_, v) => this.renderer(id, v, ctx.sampleRate));
+    const rate = Math.min(spec.rate ?? ctx.sampleRate, ctx.sampleRate);
+    const variants = Array.from({ length: spec.variants ?? 1 }, (_, v) => this.renderer(id, v, rate));
     loading = Promise.all(variants).then(
       (rendered) => {
         this.buffers.set(
           id,
           rendered.map((samples) => {
-            const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+            const buffer = ctx.createBuffer(1, samples.length, rate);
             buffer.getChannelData(0).set(samples);
             return buffer;
           }),
         );
-        if (id === this.ambienceId) this.startAmbience();
+        if (id === this.ambienceSlot.id) this.startLoop(this.ambienceSlot);
+        if (id === this.musicSlot.id) this.startLoop(this.musicSlot);
         this.playWaiting();
       },
       (error: unknown) => console.warn(`sound ${id}:`, error),
@@ -356,7 +386,7 @@ export class AudioEngine<Id extends string = string> {
 
   private duck(depth: number, seconds: number): void {
     const ctx = this.ctx;
-    if (!ctx || !this.bed) return;
+    if (!ctx || !this.bed || !this.musicBus) return;
     const now = ctx.currentTime;
     if (now < this.duckUntil && depth <= this.duckDepth) {
       this.duckUntil = Math.max(this.duckUntil, now + seconds);
@@ -364,36 +394,47 @@ export class AudioEngine<Id extends string = string> {
       this.duckDepth = depth;
       this.duckUntil = now + seconds;
     }
-    const level = this.soundsOn ? 1 - this.duckDepth : 0;
-    this.bed.gain.cancelScheduledValues(now);
-    this.bed.gain.setTargetAtTime(level, now, 0.05);
-    this.bed.gain.setTargetAtTime(this.soundsOn ? 1 : 0, this.duckUntil, 0.4);
+    const ducks: [GainNode, boolean, number][] = [[this.bed, this.soundsOn, this.duckDepth], [this.musicBus, this.musicOn, this.duckDepth * MUSIC_DUCK]];
+    for (const [bus, on, depth] of ducks) {
+      bus.gain.cancelScheduledValues(now);
+      bus.gain.setTargetAtTime(on ? 1 - depth : 0, now, 0.05);
+      bus.gain.setTargetAtTime(on ? 1 : 0, this.duckUntil, 0.4);
+    }
   }
 
   /** Loops a sound as the background of the scene (undefined: silence), fading over. */
   ambience(id: Id | undefined): void {
-    if (id === this.ambienceId) return;
-    this.ambienceId = id;
-    this.stopAmbience();
-    this.startAmbience();
+    this.switchLoop(this.ambienceSlot, id);
   }
 
-  private stopAmbience(): void {
-    const ctx = this.ctx;
-    const node = this.ambienceNode;
-    if (!ctx || !node) return;
-    node.gain.gain.setTargetAtTime(0, ctx.currentTime, AMBIENCE_FADE / 4);
-    node.source.stop(ctx.currentTime + AMBIENCE_FADE * 2);
-    this.ambienceNode = undefined;
+  /** Loops a piece of music (undefined: none), fading over. */
+  music(id: Id | undefined): void {
+    this.switchLoop(this.musicSlot, id);
   }
 
-  private startAmbience(): void {
+  private switchLoop(slot: LoopSlot<Id>, id: Id | undefined): void {
+    if (id === slot.id) return;
+    slot.id = id;
     const ctx = this.ctx;
-    const id = this.ambienceId;
-    if (!ctx || !this.bed || !this.soundsOn || id === undefined || this.ambienceNode) return;
+    const node = slot.node;
+    if (ctx && node) {
+      node.gain.gain.setTargetAtTime(0, ctx.currentTime, LOOP_FADE / 4);
+      node.source.stop(ctx.currentTime + LOOP_FADE * 2);
+    }
+    slot.node = undefined;
+    this.startLoop(slot);
+  }
+
+  private startLoop(slot: LoopSlot<Id>): void {
+    const ctx = this.ctx;
+    const id = slot.id;
+    const isMusic = slot === this.musicSlot;
+    const bus = isMusic ? this.musicBus : this.bed;
+    if (!ctx || !bus || !(isMusic ? this.musicOn : this.soundsOn) || id === undefined || slot.node) return;
     const buffer = this.buffers.get(id)?.[0];
     if (!buffer) {
-      void this.load(id);
+      // Music takes long to render: the effects go first, so none must wait.
+      if (!isMusic || !this.rendering) void this.load(id);
       return;
     }
     const source = ctx.createBufferSource();
@@ -401,10 +442,10 @@ export class AudioEngine<Id extends string = string> {
     source.loop = true;
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    gain.gain.setTargetAtTime(this.specs[id]?.volume ?? 1, ctx.currentTime, AMBIENCE_FADE / 4);
-    source.connect(gain).connect(this.bed);
+    gain.gain.setTargetAtTime(this.specs[id]?.volume ?? 1, ctx.currentTime, LOOP_FADE / 4);
+    source.connect(gain).connect(bus);
     source.start();
-    this.ambienceNode = { source, gain };
+    slot.node = { source, gain };
   }
 }
 
