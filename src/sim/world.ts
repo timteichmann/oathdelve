@@ -161,8 +161,9 @@ export class World {
   heartCarrier = -1;
   /** Oath scrolls the Heartstone itself is worth when it comes home. */
   heartScrolls = 1;
-  /** Dwarves to stand guard at the camp instead of mining (the player's choice). */
+  /** Dwarves to stand guard at the camp instead of mining, and to prospect instead of delving (the player's choices). */
   guards = 0;
+  prospectors = 0;
   /** The depth of this mine, and how it scales enemy hit points, wave sizes and the deep's stirring. */
   depth = 1;
   enemyHp = 1;
@@ -466,6 +467,9 @@ export class World {
       } else if (command.kind === "guards") {
         if (this.status !== "running") continue;
         this.guards = Math.max(0, Math.min(this.dwarves.count, Math.floor(command.count)));
+      } else if (command.kind === "prospectors") {
+        if (this.status !== "running") continue;
+        this.prospectors = Math.max(0, Math.min(this.dwarves.count, Math.floor(command.count)));
       } else if (command.kind === "swear") {
         const oath = this.oathOffer[command.option];
         if (!oath) continue;
@@ -573,7 +577,8 @@ export class World {
     mix(this.map.kind);
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));
     const status = ["running", "recalling", "won", "retreated", "failed"].indexOf(this.status);
-    mix(new Uint8Array(new Uint32Array([status, this.guards, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles]).buffer));
+    mix(this.dwarves.prospecting.subarray(0, d));
+    mix(new Uint8Array(new Uint32Array([status, this.guards, this.prospectors, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles]).buffer));
     return h >>> 0;
   }
 }

@@ -6,10 +6,10 @@
 //
 //   node tools/balance.ts [--seeds 20] [--depth 1] [--town 0] [--runes uruz:2,algiz]
 //                         [--strategies rush,fortress] [--guards best,none,fixed,adaptive]
+//                         [--prospect share]   (of the non-guards; default per strategy)
 //
 // --town n stands for a town n tenths of the way to its fullest (see townAt).
 
-import { Resource } from "../src/sim/resources.ts";
 import { startMission, type MissionSetup } from "../src/sim/setup.ts";
 import { UPGRADES } from "../src/sim/upgrades.ts";
 import { STEPS_PER_SECOND, type World } from "../src/sim/world.ts";
@@ -50,7 +50,7 @@ export interface Outcome {
   readonly waves: number;
   readonly tier: number;
   readonly level: number;
-  /** Payout in rough "stone units" (the dwarves' own values), and scrolls earned. */
+  /** Payout in rough "stone units" (the dwarves' own values), and scrolls earned (Heartstone, Oath and vaults). */
   readonly value: number;
   readonly scrolls: number;
   readonly payout: Int32Array;
@@ -80,7 +80,10 @@ function guardsWanted(world: World, policy: GuardPolicy): number {
   return threat === 0 ? 0 : Math.min(n - 1, Math.ceil(threat / 5));
 }
 
-export function play(setup: MissionSetup, strategy: string, guards: GuardPolicy, retreatHp = 0.25): Outcome {
+/** Share of the dwarves that are not guards each strategy sends prospecting. */
+export const PROSPECT_SHARE: Readonly<Record<string, number>> = { greed: 0.5 };
+
+export function play(setup: MissionSetup, strategy: string, guards: GuardPolicy, retreatHp = 0.25, prospect = PROSPECT_SHARE[strategy] ?? 0): Outcome {
   const { world } = startMission(setup);
   let r = (setup.seed * 7919) >>> 0;
   const rng = (): number => {
@@ -98,6 +101,8 @@ export function play(setup: MissionSetup, strategy: string, guards: GuardPolicy,
       if (world.step % 60 === 0) {
         const want = guardsWanted(world, guards);
         if (want !== world.guards) world.enqueue({ kind: "guards", count: want });
+        const prospectors = Math.round(prospect * (world.dwarves.count - want));
+        if (prospectors !== world.prospectors) world.enqueue({ kind: "prospectors", count: prospectors });
       }
       if (world.heartCarrier < 0 && world.campHp < world.campMaxHp * retreatHp) world.enqueue({ kind: "recall" });
     }
@@ -112,7 +117,7 @@ export function play(setup: MissionSetup, strategy: string, guards: GuardPolicy,
     tier: world.tier,
     level: world.level,
     value,
-    scrolls: world.scrollsEarned() - (world.stock[Resource.Scroll] ?? 0),
+    scrolls: world.scrollsEarned(),
     payout: pay,
   };
 }
@@ -129,7 +134,8 @@ export function summarise(outs: readonly Outcome[]): string {
     `time ${String(median(outs.map((o) => o.seconds))).padStart(3)}s (won ${String(median(won.map((o) => o.seconds))).padStart(3)}s)`,
     `waves ${median(outs.map((o) => o.waves))}`,
     `lvl ${median(outs.map((o) => o.level))}`,
-    `value ${String(median(outs.map((o) => o.value))).padStart(5)}`,
+    `value ${String(median(outs.map((o) => o.value))).padStart(5)} (won ${String(median(won.map((o) => o.value))).padStart(5)})`,
+    `scrolls ${(outs.reduce((n, o) => n + o.scrolls, 0) / outs.length).toFixed(1)}`,
   ].join("  ");
 }
 
@@ -154,7 +160,8 @@ if (process.argv[1]?.endsWith("balance.ts")) {
     for (const name of guards) {
       const policy = name === "best" ? (BEST_GUARDS[strategy] ?? "fixed") : (name as GuardPolicy);
       const outs: Outcome[] = [];
-      for (let s = 1; s <= seeds; s++) outs.push(play({ ...base, seed: 1000 + s }, strategy, policy));
+      const share = opts.has("prospect") ? Number(opts.get("prospect")) : undefined;
+      for (let s = 1; s <= seeds; s++) outs.push(play({ ...base, seed: 1000 + s }, strategy, policy, 0.25, share ?? PROSPECT_SHARE[strategy] ?? 0));
       console.log(`${strategy.padEnd(8)} ${policy.padEnd(8)}`, summarise(outs));
     }
   }

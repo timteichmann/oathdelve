@@ -15,7 +15,9 @@ export type Command =
   /** Swear Oath `option` of the offered three. */
   | { readonly kind: "swear"; readonly option: number }
   /** Have `count` dwarves stand guard at the camp; the rest mine. */
-  | { readonly kind: "guards"; readonly count: number };
+  | { readonly kind: "guards"; readonly count: number }
+  /** Have `count` of the dwarves that are not guards prospect for ore and vaults instead of delving. */
+  | { readonly kind: "prospectors"; readonly count: number };
 
 export interface LoggedCommand {
   readonly step: number;

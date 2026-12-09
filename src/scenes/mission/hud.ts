@@ -17,7 +17,7 @@ import { DANGER_TIERS, payoutMultiplier, type World } from "../../sim/world.ts";
 import { MENU_BUTTON, MENU_RESERVE } from "../ui/menu.ts";
 import { type Material, type Panels, THEMES } from "../ui/panels.ts";
 
-export type HudAction = "recall" | "arm" | "again" | "speed" | "fewerGuards" | "moreGuards" | { readonly choose: number } | { readonly swear: number };
+export type HudAction = "recall" | "arm" | "again" | "speed" | "fewerGuards" | "moreGuards" | "fewerProspectors" | "moreProspectors" | { readonly choose: number } | { readonly swear: number };
 
 type Tone = "text" | "faded" | "accent" | "danger";
 
@@ -74,6 +74,7 @@ export class Hud {
   private recallButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private speedButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private guardsButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  private prospectButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private againButton: Rect | undefined;
   private cards: Rect[] = [];
   /** Time until which a tap on Recall confirms it. */
@@ -96,10 +97,14 @@ export class Hud {
       return k >= 0 && k < world.offer.length ? { choose: k } : "handled";
     }
     if (inside(this.speedButton, x, y)) return "speed";
+    // On the role tablets, the left half takes one off, the right half adds one.
     if (inside(this.guardsButton, x, y)) {
       if (world.status !== "running") return "handled";
-      // Left half takes a guard off, right half adds one.
       return x < this.guardsButton.x + this.guardsButton.w / 2 ? "fewerGuards" : "moreGuards";
+    }
+    if (inside(this.prospectButton, x, y)) {
+      if (world.status !== "running") return "handled";
+      return x < this.prospectButton.x + this.prospectButton.w / 2 ? "fewerProspectors" : "moreProspectors";
     }
     if (!inside(this.recallButton, x, y)) return undefined;
     if (world.status !== "running") return "handled";
@@ -217,16 +222,13 @@ export class Hud {
     }
     lines.slice(0, 2).forEach((line, k) => this.text(ctx, line, stock.x + inner.x, stock.y + inner.y + k * LINE));
 
-    // Guards, on a tablet above Retreat: tap its halves for fewer or more.
+    // The dwarves' roles, on tablets above Retreat: guards, then prospectors
+    // (from those not on guard); tap a tablet's halves for fewer or more.
     this.guardsButton = { x: width - 2 - buttonW, y: y - h - 2, w: buttonW, h };
-    const g = this.guardsButton;
-    this.panels.draw(ctx, "stone", g.x, g.y, g.w, g.h);
-    const running = world.status === "running";
-    this.text(ctx, t("hud.guards"), g.x + Math.floor(g.w / 2), g.y + inner.y, "faded", "center");
-    const gy = g.y + inner.y + LINE;
-    this.text(ctx, "-", g.x + 9, gy, running && world.guards > 0 ? "accent" : "faded", "center");
-    this.text(ctx, `${world.guards}/${world.dwarves.count}`, g.x + Math.floor(g.w / 2), gy, "text", "center");
-    this.text(ctx, "+", g.x + g.w - 9, gy, running && world.guards < world.dwarves.count ? "accent" : "faded", "center");
+    this.prospectButton = { x: width - 2 - buttonW, y: y - 2 * (h + 2), w: buttonW, h };
+    const free = world.dwarves.count - world.guards;
+    this.drawRole(ctx, world, this.guardsButton, t("hud.guards"), world.guards, world.dwarves.count);
+    this.drawRole(ctx, world, this.prospectButton, t("hud.prospectors"), Math.min(world.prospectors, free), free);
 
     this.recallButton = { x: width - 2 - buttonW, y, w: buttonW, h };
     this.panels.draw(ctx, "stone", this.recallButton.x, y, buttonW, h);
@@ -234,6 +236,18 @@ export class Hud {
     const label = world.status === "running" ? t(armed ? "hud.recallSure" : "hud.recall") : t("hud.recalling");
     const tone: Tone = world.status !== "running" ? "faded" : armed ? "danger" : "accent";
     this.text(ctx, label, this.recallButton.x + Math.floor(buttonW / 2), y + Math.floor((h - 8) / 2), tone, "center");
+  }
+
+  /** A role tablet: its name, and "- n/max +" with the signs lit while they can be used. */
+  private drawRole(ctx: CanvasRenderingContext2D, world: World, r: Rect, label: string, n: number, max: number): void {
+    this.panels.draw(ctx, "stone", r.x, r.y, r.w, r.h);
+    const inner = STONE.interior(r.w, r.h);
+    const running = world.status === "running";
+    this.text(ctx, label, r.x + Math.floor(r.w / 2), r.y + inner.y, "faded", "center");
+    const ly = r.y + inner.y + LINE;
+    this.text(ctx, "-", r.x + 9, ly, running && n > 0 ? "accent" : "faded", "center");
+    this.text(ctx, `${n}/${max}`, r.x + Math.floor(r.w / 2), ly, "text", "center");
+    this.text(ctx, "+", r.x + r.w - 9, ly, running && n < max ? "accent" : "faded", "center");
   }
 
   private drawOffer(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {

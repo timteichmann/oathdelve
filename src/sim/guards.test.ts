@@ -85,3 +85,45 @@ describe("guards", () => {
     expect(world.status).toBe("retreated");
   });
 });
+
+describe("prospectors", () => {
+  const prospecting = (world: World): number[] =>
+    Array.from({ length: world.dwarves.count }, (_, i) => i).filter((i) => world.dwarves.prospecting[i] === 1);
+
+  it("are told off from the dwarves that are not guards, never the Heartstone's carrier", () => {
+    const world = mission(6);
+    world.enqueue({ kind: "prospectors", count: 2 });
+    world.update();
+    expect(prospecting(world)).toEqual([0, 1]);
+    world.enqueue({ kind: "guards", count: 4 });
+    run(world, 1);
+    // Guards come first; one dwarf is left to prospect.
+    expect(guarding(world)).toHaveLength(4);
+    expect(prospecting(world)).toHaveLength(1);
+    world.enqueue({ kind: "guards", count: 0 });
+    run(world, 1);
+    expect(prospecting(world)).toHaveLength(2);
+    world.heartCarrier = prospecting(world)[0] ?? 0;
+    world.update();
+    expect(prospecting(world)).not.toContain(world.heartCarrier);
+    expect(prospecting(world)).toHaveLength(2);
+  });
+
+  it("leave the Heartstone be and bring home more ore than delvers", () => {
+    const ore = (world: World): number => (world.stock[1] ?? 0) * 3 + (world.stock[2] ?? 0) * 5 + (world.stock[3] ?? 0) * 12 + (world.stock[4] ?? 0) * 20;
+    let delved = 0;
+    let prospected = 0;
+    for (const seed of [7, 8, 9]) {
+      const delvers = mission(seed);
+      run(delvers, 150);
+      delved += ore(delvers);
+      const prospectors = mission(seed);
+      prospectors.enqueue({ kind: "prospectors", count: 5 });
+      run(prospectors, 150);
+      prospected += ore(prospectors);
+      expect(prospectors.heartCarrier).toBe(-1);
+      expect(prospectors.map.kind[prospectors.heart]).not.toBe(0);
+    }
+    expect(prospected).toBeGreaterThan(delved);
+  });
+});

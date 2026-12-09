@@ -11,6 +11,10 @@
 //   guard  → told off to defend: bank the bag, stand at a post by the
 //            camp and strike at enemies in reach
 //
+// Dwarves that are not guards either delve (dig toward the Heartstone and
+// take what lies on the way) or prospect: leave the Heartstone be and go
+// after ore and sealed vaults instead.
+//
 // A rock face's score is what it yields (value × units, plus a little for
 // pushing outward) per second of walking and mining, so dwarves take rich
 // ore when it is worth the trip and otherwise widen the tunnels nearby.
@@ -37,6 +41,9 @@ export const DWARF_SPEED = 2;
 export const MINE_POWER = 2;
 /** Units a dwarf carries before walking back. */
 export const BAG_CAPACITY = 6;
+/** Prospectors: what plain stone is worth to them (of its value), and how much more vaults pull. */
+export const PROSPECT_STONE = 0.25;
+export const PROSPECT_VAULT = 2;
 /** Furthest walk a dwarf considers, in path cost (10 per tile). */
 const SEARCH_COST = 900;
 /** Score per tile of distance from the camp, so the mine grows outward. */
@@ -108,6 +115,8 @@ export class Dwarves {
   readonly bag: Int32Array;
   readonly bagCount: Int32Array;
   readonly cooldown: Int32Array;
+  /** 1 for a prospector, 0 for a delver (guards are neither). */
+  readonly prospecting: Uint8Array;
 
   constructor(capacity: number) {
     this.capacity = capacity;
@@ -125,6 +134,7 @@ export class Dwarves {
     this.bag = new Int32Array(capacity * RESOURCE_COUNT);
     this.bagCount = new Int32Array(capacity);
     this.cooldown = new Int32Array(capacity);
+    this.prospecting = new Uint8Array(capacity);
   }
 
   spawn(x: number, y: number): number {
@@ -181,6 +191,7 @@ function assignGuards(world: World): void {
     if (best < 0) break;
     release(world, best);
     dwarves.state[best] = DwarfState.Guard;
+    dwarves.prospecting[best] = 0;
     dwarves.cooldown[best] = 0;
     guards++;
   }
@@ -192,12 +203,41 @@ function assignGuards(world: World): void {
   }
 }
 
+/**
+ * Lets world.prospectors of the dwarves that are not guards prospect (as
+ * many as there are): new ones the first in order, released ones the last.
+ * The Heartstone's carrier stays a delver.
+ */
+function assignProspectors(world: World): void {
+  const { dwarves } = world;
+  const eligible = (i: number): boolean =>
+    dwarves.state[i] !== DwarfState.Guard && dwarves.state[i] !== DwarfState.Home && i !== world.heartCarrier;
+  let prospectors = 0;
+  for (let i = 0; i < dwarves.count; i++) {
+    if (dwarves.prospecting[i] && !eligible(i)) dwarves.prospecting[i] = 0;
+    if (dwarves.prospecting[i]) prospectors++;
+  }
+  for (let i = 0; i < dwarves.count && prospectors < world.prospectors; i++) {
+    if (dwarves.prospecting[i] || !eligible(i)) continue;
+    dwarves.prospecting[i] = 1;
+    prospectors++;
+  }
+  for (let i = dwarves.count - 1; i >= 0 && prospectors > world.prospectors; i--) {
+    if (!dwarves.prospecting[i]) continue;
+    dwarves.prospecting[i] = 0;
+    prospectors--;
+  }
+}
+
 /** Advances every dwarf by one step, in index order (deterministic). */
 export function updateDwarves(world: World): void {
   const { dwarves } = world;
   dwarves.prevX.set(dwarves.x.subarray(0, dwarves.count));
   dwarves.prevY.set(dwarves.y.subarray(0, dwarves.count));
-  if (world.status === "running") assignGuards(world);
+  if (world.status === "running") {
+    assignGuards(world);
+    assignProspectors(world);
+  }
   let post = 0;
   for (let i = 0; i < dwarves.count; i++) {
     switch (dwarves.state[i]) {
@@ -305,6 +345,7 @@ export function chooseWork(world: World, i: number): boolean {
   const here = map.index(Math.floor(dwarves.x[i] ?? 0), Math.floor(dwarves.y[i] ?? 0));
   const { mods } = world;
   const speed = DWARF_SPEED * mods.dwarfSpeed;
+  const prospector = dwarves.prospecting[i] === 1;
   paths.search(here, SEARCH_COST + mods.searchCost);
   let bestScore = 0;
   let bestRock = -1;
@@ -321,12 +362,17 @@ export function chooseWork(world: World, i: number): boolean {
       const rock = ry * w + rx;
       if (!map.isMineable(rock) || (reserved[rock] ?? -1) !== -1) continue;
       const kind = map.kind[rock] ?? 0;
+      // Prospectors leave the Heartstone where it is.
+      if (kind === Tile.Heartstone && prospector) continue;
       const found = kind === Tile.Heartstone ? undefined : yieldOf(kind);
       if (!found && kind !== Tile.Heartstone) continue;
       const distance = world.campDistance(rx, ry);
       const units = kind === Tile.Vault ? 1 : unitsAt(kind, distance);
-      const value = found ? found.value * units : HEART_VALUE;
-      const reward = value + EXPLORE_BONUS * distance + vaultPull(world, rx, ry) + heartPull(world, rx, ry);
+      const worth = prospector && kind === Tile.Rock ? PROSPECT_STONE : 1;
+      const value = found ? found.value * units * worth : HEART_VALUE;
+      const reward = prospector
+        ? value + EXPLORE_BONUS * distance + PROSPECT_VAULT * vaultPull(world, rx, ry)
+        : value + EXPLORE_BONUS * distance + vaultPull(world, rx, ry) + heartPull(world, rx, ry);
       const mineSeconds = (map.hp[rock] ?? 0) / minePower(world, map.kind[rock] ?? 0) / 60;
       const score = reward / (walkSeconds + mineSeconds + 1);
       // Strictly better only: ties keep the earlier (cheaper) candidate.

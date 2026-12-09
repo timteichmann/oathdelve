@@ -146,6 +146,15 @@ export function missionScene(
         audio.play("ui.tap");
       } else audio.play("ui.denied");
     }
+    if (action === "fewerProspectors" || action === "moreProspectors") {
+      // Count from what the tablet shows: no more prospectors than dwarves off guard.
+      const free = world.dwarves.count - world.guards;
+      const count = Math.min(world.prospectors, free) + (action === "moreProspectors" ? 1 : -1);
+      if (count >= 0 && count <= free) {
+        world.enqueue({ kind: "prospectors", count });
+        audio.play("ui.tap");
+      } else audio.play("ui.denied");
+    }
     if (action === "speed") {
       speed = nextSpeed(speed);
       audio.play("ui.tap");
