@@ -4,7 +4,9 @@
 import { describe, expect, it } from "vitest";
 import { timed } from "../../tools/warn-if-slow.ts";
 import { Tile } from "./tilemap.ts";
-import { ATTACK_DISTANCE, CAMP_HP, STEPS_PER_SECOND, waveSize, World } from "./world.ts";
+import { SimEvent } from "./events.ts";
+import { generateMine } from "./generate.ts";
+import { ATTACK_DISTANCE, CAMP_HP, EMERGE_MIN_DISTANCE, STEPS_PER_SECOND, waveSize, World } from "./world.ts";
 
 const W = 48;
 const H = 80;
@@ -25,6 +27,8 @@ function scenario(seed: number, n: number): World {
     }
   }
   world.flow.setGoals([map.index(CAMP_X, CAMP_Y)]);
+  // No waves unless a test asks for them.
+  world.nextWaveThreat = Number.POSITIVE_INFINITY;
   for (let k = 0; k < n; k++) {
     // Start near one of the four tunnel ends.
     const end = rng.int(4);
@@ -93,7 +97,7 @@ describe("World", () => {
 
   it("starts a wave when the threat crosses a threshold, enemies emerging one by one", () => {
     const world = scenario(5, 0);
-    world.spawnPoints = [world.map.index(3, CAMP_Y), world.map.index(W - 4, CAMP_Y)];
+    world.nextWaveThreat = 60;
     runSteps(world, 60);
     expect(world.wave).toBe(0);
     world.threat = 60;
@@ -106,6 +110,55 @@ describe("World", () => {
     world.threat = world.nextWaveThreat;
     runSteps(world, 1);
     expect(world.wave).toBe(2);
+  });
+
+  it("lets enemies emerge only from stone faces far from the shaft", () => {
+    const stone = (world: World, x: number, y: number): boolean => {
+      const k = world.map.kind[world.map.index(x, y)];
+      return k !== Tile.Floor && k !== Tile.Bedrock && k !== Tile.Vault;
+    };
+    for (let seed = 1; seed <= 20; seed++) {
+      const world = new World({ width: 64, height: 96, seed, offers: false });
+      generateMine(world);
+      world.threat = 60;
+      let emerged = 0;
+      for (let s = 0; s < 15 * waveSize(1) + 1; s++) {
+        world.update();
+        const { events } = world;
+        for (let e = 0; e < events.count; e++) {
+          if (events.kind[e] !== SimEvent.Emerge) continue;
+          emerged++;
+          const x = events.x[e] ?? 0;
+          const y = events.y[e] ?? 0;
+          const tx = Math.floor(x);
+          const ty = Math.floor(y);
+          expect(world.map.isOpen(tx, ty)).toBe(true);
+          expect(world.flow.at(tx, ty)).toBeGreaterThanOrEqual(EMERGE_MIN_DISTANCE);
+          // Within a few tenths of a tile of the stone it came out of.
+          const touching =
+            (x - tx > 0.75 && stone(world, tx + 1, ty)) ||
+            (x - tx < 0.25 && stone(world, tx - 1, ty)) ||
+            (y - ty > 0.75 && stone(world, tx, ty + 1)) ||
+            (y - ty < 0.25 && stone(world, tx, ty - 1));
+          expect(touching).toBe(true);
+        }
+      }
+      expect(emerged).toBe(waveSize(1));
+    }
+  });
+
+  it("uses the farthest stone faces when none are far enough", () => {
+    const world = new World({ width: 16, height: 16, seed: 1, offers: false });
+    // A short corridor from the shaft at (3, 8) to (8, 8), in solid rock.
+    for (let x = 3; x <= 8; x++) world.map.set(x, 8, Tile.Floor);
+    world.flow.setGoals([world.map.index(3, 8)]);
+    world.threat = 60;
+    runSteps(world, 15 * waveSize(1) + 1);
+    expect(world.enemies.count).toBe(waveSize(1));
+    for (let i = 0; i < world.enemies.count; i++) {
+      // Born at the dead end (the walking may have moved them a little since).
+      expect(world.enemies.x[i] ?? 0).toBeGreaterThan(5);
+    }
   });
 
   it("fails the mission when the camp falls, and then stops", () => {

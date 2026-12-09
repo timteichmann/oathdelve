@@ -27,7 +27,7 @@ describe("generateMine", () => {
         expect(map.kind[map.index(x, map.height - 1)]).toBe(Tile.Bedrock);
       }
       expect(map.isOpen(layout.campX, layout.campY)).toBe(true);
-      for (const point of layout.spawnPoints) expect(world.flow.distance[point]).not.toBe(UNREACHABLE);
+      for (const point of layout.tunnelEnds) expect(world.flow.distance[point]).not.toBe(UNREACHABLE);
     }
   });
 });

@@ -19,7 +19,7 @@ export const SimEvent = {
   Deposit: 4,
   /** An enemy struck the camp; arg is the damage. */
   CampHit: 5,
-  /** An enemy came out of the dark at a spawn point; arg is its kind. */
+  /** An enemy burrowed out of a stone face; arg is its kind. */
   Emerge: 6,
   /** The camp would have fallen, but rose again. */
   SecondWind: 7,

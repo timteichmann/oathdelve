@@ -3,7 +3,8 @@
 
 // Generates a mine from the world's seed: solid rock inside a bedrock
 // border, an open cavern for the camp in the middle, and winding tunnels
-// leading away from it. The tunnel ends are where enemies come from.
+// leading away from it. Enemies burrow out of the tunnels' far stone faces
+// (see World.waves).
 
 import { Tile, type TileKind } from "./tilemap.ts";
 import type { World } from "./world.ts";
@@ -11,7 +12,6 @@ import type { World } from "./world.ts";
 /** Neighbour steps, straight first. */
 const STEP_X = [1, -1, 0, 0, 1, -1, 1, -1] as const;
 const STEP_Y = [0, 0, 1, -1, 1, 1, -1, -1] as const;
-
 /** The eight directions around the compass, so a turn by one is 45 degrees. */
 const RING_X = [1, 1, 0, -1, -1, -1, 0, 1] as const;
 const RING_Y = [0, 1, 1, 1, 0, -1, -1, -1] as const;
@@ -20,7 +20,7 @@ export interface MineLayout {
   readonly campX: number;
   readonly campY: number;
   /** Tile indices at the far ends of the tunnels. */
-  readonly spawnPoints: readonly number[];
+  readonly tunnelEnds: readonly number[];
 }
 
 /** Ores by how far from the camp (tiles) they may appear, and how common. */
@@ -55,7 +55,7 @@ export function generateMine(world: World, tunnels = 5, veins = 80): MineLayout 
       if (dx * dx * 16 + dy * dy * 25 <= 400) open(campX + dx, campY + dy);
     }
   }
-  const spawnPoints: number[] = [];
+  const tunnelEnds: number[] = [];
   for (let t = 0; t < tunnels; t++) {
     // Spread the tunnels' general headings around the camp; a tunnel winds
     // but never turns more than 45 degrees off its own, so it leads away.
@@ -77,7 +77,7 @@ export function generateMine(world: World, tunnels = 5, veins = 80): MineLayout 
       open(x + 1, y);
       open(x, y + 1);
     }
-    spawnPoints.push(map.index(x, y));
+    tunnelEnds.push(map.index(x, y));
   }
   // Ore veins: short random walks through rock, richer further out.
   for (let v = 0; v < veins; v++) {
@@ -126,7 +126,6 @@ export function generateMine(world: World, tunnels = 5, veins = 80): MineLayout 
   world.vaults = vaults;
   world.campX = campX;
   world.campY = campY;
-  world.spawnPoints = spawnPoints;
   world.flow.setGoals([map.index(campX, campY)]);
-  return { campX, campY, spawnPoints };
+  return { campX, campY, tunnelEnds };
 }

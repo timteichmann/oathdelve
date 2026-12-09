@@ -16,7 +16,7 @@ import { baseMods, type Mods } from "./mods.ts";
 import { type Oath, oathKept } from "./oaths.ts";
 import { Resource } from "./resources.ts";
 import { choose, makeOffer, UPGRADES } from "./upgrades.ts";
-import { FLOW_DX, FLOW_DY, FlowField } from "./flow.ts";
+import { FLOW_DX, FLOW_DY, FlowField, UNREACHABLE } from "./flow.ts";
 import { SpatialGrid } from "./grid.ts";
 import { PathFinder } from "./paths.ts";
 import { RESOURCE_COUNT } from "./resources.ts";
@@ -42,6 +42,14 @@ const WAVE_THREAT_GROWTH = 30;
 export const DEEP_STIRS = 0.5;
 /** Steps between two enemies of a wave emerging. */
 const EMERGE_INTERVAL = 15;
+/**
+ * Enemies burrow out of stone faces at least this far (flow distance, 10
+ * per tile) from the shaft; when the mine has none yet, the farthest ones.
+ */
+export const EMERGE_MIN_DISTANCE = 120;
+/** The four straight steps from an open tile to the stone it borders. */
+const FACE_DX = [1, -1, 0, 0] as const;
+const FACE_DY = [0, 0, 1, -1] as const;
 /** Enemies closer than this (tiles) push each other apart. */
 const SEPARATION_RADIUS = 0.6;
 const SEPARATION_STRENGTH = 2.5;
@@ -159,14 +167,15 @@ export class World {
   /** Enemies of the current wave still to emerge. */
   emerging = 0;
   kills = 0;
-  /** Tiles enemies come from (the far ends of the tunnels). */
-  spawnPoints: readonly number[] = [];
   /** Commands applied so far, with their steps: enough to replay the mission. */
   readonly log: LoggedCommand[] = [];
   private pending: LoggedCommand[] = [];
   private readonly nextVx: Float64Array;
   private readonly nextVy: Float64Array;
   private readonly neighbours = new Int32Array(MAX_NEIGHBOURS);
+  /** Stone faces enemies may emerge from, as open tile * 4 + direction. */
+  private readonly faces: Int32Array;
+  private faceCount = 0;
 
   constructor(options: WorldOptions) {
     const capacity = options.maxEnemies ?? 4096;
@@ -183,6 +192,7 @@ export class World {
     this.oathRng = new Rng((options.seed ^ 0x27d4eb2f) >>> 0);
     this.nextVx = new Float64Array(capacity);
     this.nextVy = new Float64Array(capacity);
+    this.faces = new Int32Array(options.width * options.height * 4);
   }
 
   /** The danger tier reached so far. */
@@ -402,7 +412,7 @@ export class World {
 
   /**
    * Starts a wave when the threat crosses the next threshold, and lets its
-   * enemies emerge one by one from random spawn points. Beetles join from
+   * enemies emerge one by one from random stone faces. Beetles join from
    * the second wave on, more of them each time.
    */
   private waves(): void {
@@ -411,16 +421,63 @@ export class World {
       this.emerging += waveSize(this.wave);
       this.nextWaveThreat += (WAVE_THREAT_STEP + WAVE_THREAT_GROWTH * this.wave) * this.mods.waveSpacing;
     }
-    if (this.emerging === 0 || this.spawnPoints.length === 0 || this.step % EMERGE_INTERVAL !== 0) return;
-    const point = this.spawnPoints[this.rng.int(this.spawnPoints.length)] ?? 0;
-    const tx = point % this.map.width;
-    const ty = (point - tx) / this.map.width;
+    if (this.emerging === 0 || this.step % EMERGE_INTERVAL !== 0) return;
+    const count = this.findFaces();
+    if (count === 0) return;
+    const face = this.faces[this.rng.int(count)] ?? 0;
+    const d = face & 3;
+    const tile = face >> 2;
+    const tx = tile % this.map.width;
+    const ty = (tile - tx) / this.map.width;
     const beetle = this.wave >= 2 && this.rng.chance(Math.min(0.5, 0.1 * this.wave));
-    const ex = tx + this.rng.range(0.2, 0.8);
-    const ey = ty + this.rng.range(0.2, 0.8);
+    // Pressed against the stone it came out of, somewhere along the face.
+    const along = this.rng.range(0.2, 0.8);
+    const dx = FACE_DX[d] ?? 0;
+    const dy = FACE_DY[d] ?? 0;
+    const ex = tx + (dx === 0 ? along : 0.5 + 0.3 * dx);
+    const ey = ty + (dy === 0 ? along : 0.5 + 0.3 * dy);
     this.enemies.spawn(ex, ey, beetle ? 1 : 0);
     this.events.push(SimEvent.Emerge, ex, ey, beetle ? 1 : 0);
     this.emerging--;
+  }
+
+  /**
+   * Collects the stone faces enemies may emerge from: rock or ore (never
+   * bedrock or a vault) bordering open ground the enemies can walk to the
+   * shaft from, at least EMERGE_MIN_DISTANCE away, or else the farthest
+   * such faces. Returns how many there are in `faces`.
+   */
+  private findFaces(): number {
+    const farthest = this.scanFaces(EMERGE_MIN_DISTANCE);
+    if (farthest >= 0 && farthest < EMERGE_MIN_DISTANCE) this.scanFaces(farthest);
+    return this.faceCount;
+  }
+
+  /**
+   * Fills `faces` with the faces at least `min` away (setting faceCount)
+   * and returns the distance of the farthest face of all, -1 if none.
+   */
+  private scanFaces(min: number): number {
+    const { faces } = this;
+    const { width, height, kind } = this.map;
+    const distance = this.flow.distance;
+    let count = 0;
+    let farthest = -1;
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        const i = y * width + x;
+        const di = distance[i] ?? UNREACHABLE;
+        if (kind[i] !== Tile.Floor || di === UNREACHABLE) continue;
+        for (let d = 0; d < 4; d++) {
+          const k = kind[i + (FACE_DX[d] ?? 0) + (FACE_DY[d] ?? 0) * width];
+          if (k === Tile.Floor || k === Tile.Bedrock || k === Tile.Vault) continue;
+          if (di > farthest) farthest = di;
+          if (di >= min) faces[count++] = i * 4 + d;
+        }
+      }
+    }
+    this.faceCount = count;
+    return farthest;
   }
 
   /** A hash of the whole simulation state, to compare runs. */
