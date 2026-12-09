@@ -7,19 +7,35 @@
 //   node tools/balance.ts [--seeds 20] [--depth 1] [--town 0] [--runes uruz:2,algiz]
 //                         [--strategies rush,fortress] [--guards best,none,fixed,adaptive]
 //                         [--prospect share]   (of the non-guards; default per strategy)
+//                         [--actions 1]        (also blast, rally and buy like a player)
 //
 // --town n stands for a town n tenths of the way to its fullest (see townAt).
 
+import { BLAST_COAL, blastCost, canBlast, canBuy, rallyWait } from "../src/sim/actions.ts";
+import { Foreboding, Omen } from "../src/sim/forecast.ts";
+import { Resource } from "../src/sim/resources.ts";
+import { Tile } from "../src/sim/tilemap.ts";
 import { startMission, type MissionSetup } from "../src/sim/setup.ts";
 import { UPGRADES } from "../src/sim/upgrades.ts";
 import { STEPS_PER_SECOND, type World } from "../src/sim/world.ts";
 
 /** Cards each strategy wants, best first; anything else is taken only if nothing wanted is offered. */
 export const STRATEGIES: Readonly<Record<string, readonly string[]>> = {
-  rush: ["heartCompass", "newRecruit", "sharpPicks", "sturdyBoots", "bigSacks", "overtime", "roadSong", "scholars", "quietPicks", "alarmBell", "palisade"],
-  fortress: ["anotherBallista", "boomBolts", "barbedBolts", "crankedWinches", "secondWind", "stoneskin", "runicBolts", "longerBows", "spikedWalls", "mending", "palisade", "tarPits", "alarmBell", "quietPicks"],
-  warband: ["warHorn", "shieldWall", "longSpears", "newRecruit", "veterans", "trophyHunters", "goldenBolts", "spikedWalls", "palisade", "mending", "alarmBell"],
-  greed: ["goldFever", "gemCutter", "prospector", "deepDelvers", "treasureMap", "luckyStrike", "chainMining", "dowsingRod", "loudAndProud", "oreBreakers", "palisade", "mending"],
+  rush: ["heartCompass", "tunnelVision", "lightLoads", "newRecruit", "sharpPicks", "blastingPowder", "sturdyBoots", "overtime", "roadSong", "bigSacks", "scholars", "quietPicks", "alarmBell", "palisade"],
+  fortress: ["anotherBallista", "fortressMind", "boomBolts", "glassBolts", "barbedBolts", "overdrawnWinches", "crankedWinches", "secondWind", "stoneskin", "shieldBearers", "runicBolts", "ironRations", "longerBows", "spikedWalls", "mending", "palisade", "tarPits", "quietFeet", "alarmBell", "quietPicks"],
+  warband: ["berserkers", "warHorn", "shieldWall", "veterans", "longSpears", "newRecruit", "warPaint", "trophyHunters", "goldenBolts", "bloodOath", "spikedWalls", "palisade", "mending", "alarmBell"],
+  greed: ["goldFever", "gemCutter", "packMules", "quietFeet", "deepDelvers", "treasureMap", "anotherBallista", "prospector", "barbedBolts", "palisade", "ironRations", "luckyStrike", "chainMining", "dowsingRod", "mending", "crankedWinches", "oreBreakers", "alarmBell"],
+  blitz: ["bloodOath", "blastingPowder", "lightLoads", "heartCompass", "glassBolts", "overdrawnWinches", "anotherBallista", "quickLearner", "scholars", "barbedBolts", "sharpPicks", "sturdyBoots", "palisade", "mending"],
+  random: [],
+};
+
+/** Cards whose drawback hurts a strategy: it takes them only when nothing else is offered. */
+export const AVOID: Readonly<Record<string, readonly string[]>> = {
+  rush: ["packMules", "quietFeet", "ironRations", "fortressMind", "hoarders", "deepGreed"],
+  fortress: ["hoarders", "berserkers", "lightLoads", "overtime", "blastingPowder", "warPaint", "deepGreed", "loudAndProud", "bloodOath"],
+  warband: ["shieldBearers", "glassBolts", "overdrawnWinches", "fortressMind", "quietFeet"],
+  greed: ["tunnelVision", "lightLoads", "berserkers", "blastingPowder", "warPaint", "bloodOath", "deepGreed", "hoarders", "loudAndProud"],
+  blitz: ["quietFeet", "ironRations", "packMules", "fortressMind", "hoarders", "shieldBearers", "deepGreed"],
   random: [],
 };
 
@@ -34,13 +50,14 @@ export function townAt(n: number): { dwarves: number; hall: number; smithy: numb
   };
 }
 
-export type GuardPolicy = "none" | "fixed" | "adaptive";
+export type GuardPolicy = "none" | "light" | "fixed" | "heavy" | "adaptive";
 /** The guard policy that suits each strategy best (measured): what "best" stands for. */
 export const BEST_GUARDS: Readonly<Record<string, GuardPolicy>> = {
   rush: "fixed",
-  fortress: "none",
+  fortress: "light",
   warband: "fixed",
   greed: "fixed",
+  blitz: "fixed",
   random: "fixed",
 };
 
@@ -54,6 +71,11 @@ export interface Outcome {
   readonly value: number;
   readonly scrolls: number;
   readonly payout: Int32Array;
+  readonly kills: number;
+  /** Dwarves on guard, on average over the dive. */
+  readonly guards: number;
+  /** The player's decisions during the dive (commands other than cards and the Oath). */
+  readonly decisions: number;
 }
 
 function pickCard(world: World, strategy: string, rng: () => number): number {
@@ -68,6 +90,12 @@ function pickCard(world: World, strategy: string, rng: () => number): number {
     }
   });
   if (best >= 0) return best;
+  // Nothing wanted: a card without a drawback, else one whose drawback does not hurt, else any.
+  const avoid = AVOID[strategy] ?? [];
+  const plain = world.offer.map((_, k) => k).filter((k) => !UPGRADES[world.offer[k] ?? 0]?.drawback);
+  const harmless = world.offer.map((_, k) => k).filter((k) => !avoid.includes(UPGRADES[world.offer[k] ?? 0]?.id ?? ""));
+  const pool = strategy === "random" ? [] : plain.length > 0 ? plain : harmless;
+  if (pool.length > 0) return pool[Math.floor(rng() * pool.length)] ?? 0;
   return Math.floor(rng() * world.offer.length);
 }
 
@@ -75,9 +103,98 @@ function guardsWanted(world: World, policy: GuardPolicy): number {
   const n = world.dwarves.count;
   if (policy === "none") return 0;
   if (policy === "fixed") return Math.floor(n / 3);
+  if (policy === "light") return 1;
+  if (policy === "heavy") return Math.floor(n / 2);
   // Adaptive: stand guard while enemies are about, one per few of them, but always keep a miner.
   const threat = world.enemies.count + world.emerging;
   return threat === 0 ? 0 : Math.min(n - 1, Math.ceil(threat / 5));
+}
+
+/** Strategies that heed the foreboding: while it is grim they stop prospecting and guard with at least half. */
+export const HEEDS: ReadonlySet<string> = new Set(["rush", "fortress", "warband", "greed", "blitz"]);
+
+/** Seconds after which prospectors are called to delve (beat the deep's fury home). */
+export const PROSPECT_UNTIL = Number(process.env["PROSPECT_UNTIL"] ?? 90);
+
+/**
+ * A player who uses the dive's actions with simple rules, checked once a
+ * second: repair the camp when it is low, buy a ballista or barricade and
+ * sound the horn when the omen is grim and a fight is on, and blast toward
+ * the Heartstone while all is calm and there is coal to spare.
+ */
+export function actionBot(use: ReadonlySet<string> = new Set((process.env["ACTIONS"] ?? "blast,rally,buy").split(","))): (world: World) => void {
+  const foreboding = new Foreboding();
+  let lastBlast = -Infinity;
+  const spam = process.env["SPAM"];
+  return (world) => {
+    foreboding.update(world);
+    // A careless player: one action whenever it can be done at all.
+    if (spam === "blast") {
+      const target = blastTarget(world);
+      if (target >= 0) world.enqueue({ kind: "blast", x: target % world.map.width, y: Math.floor(target / world.map.width) });
+      return;
+    }
+    if (spam === "rally") {
+      if (rallyWait(world) === 0) world.enqueue({ kind: "rally" });
+      return;
+    }
+    if (spam === "buy") {
+      for (const item of ["ballista", "barricade", "repair"] as const) if (canBuy(world, item)) world.enqueue({ kind: "buy", item });
+      return;
+    }
+    const grim = foreboding.omen === Omen.Grim;
+    const fighting = world.enemies.count > 0 || world.emerging > 0;
+    if (use.has("buy") && world.campHp < 0.6 * world.campMaxHp && canBuy(world, "repair")) world.enqueue({ kind: "buy", item: "repair" });
+    if (grim) {
+      if (use.has("buy") && canBuy(world, "ballista")) world.enqueue({ kind: "buy", item: "ballista" });
+      else if (use.has("buy") && canBuy(world, "barricade")) world.enqueue({ kind: "buy", item: "barricade" });
+    }
+    // The horn when the camp is being hit hard right now (the walk back takes a while).
+    if (use.has("rally") && fighting && world.campHp < 0.5 * world.campMaxHp && enemiesAtCamp(world) >= 4 && rallyWait(world) === 0 && world.heartCarrier < 0) {
+      world.enqueue({ kind: "rally" });
+    }
+    const seconds = world.step / STEPS_PER_SECOND;
+    if (use.has("blast") && foreboding.omen === Omen.Calm && seconds - lastBlast >= 20 && (world.stock[Resource.Coal] ?? 0) >= blastCost(world) + BLAST_COAL) {
+      const target = blastTarget(world);
+      if (target >= 0) {
+        world.enqueue({ kind: "blast", x: target % world.map.width, y: Math.floor(target / world.map.width) });
+        lastBlast = seconds;
+      }
+    }
+  };
+}
+
+/** Enemies within 6 tiles of the shaft. */
+function enemiesAtCamp(world: World): number {
+  let n = 0;
+  for (let i = 0; i < world.enemies.count; i++) {
+    const dx = (world.enemies.x[i] ?? 0) - world.campX - 0.5;
+    const dy = (world.enemies.y[i] ?? 0) - world.campY - 0.5;
+    if (dx * dx + dy * dy < 36) n++;
+  }
+  return n;
+}
+
+/** The rock tile at a face of the mine closest to the Heartstone (-1 if none or no Heartstone). */
+function blastTarget(world: World): number {
+  const { map } = world;
+  if (world.heart < 0 || map.kind[world.heart] !== Tile.Heartstone) return -1;
+  const hx = world.heart % map.width;
+  const hy = Math.floor(world.heart / map.width);
+  let best = -1;
+  let bestD = Infinity;
+  for (let y = 1; y < map.height - 1; y++) {
+    for (let x = 1; x < map.width - 1; x++) {
+      const i = y * map.width + x;
+      if (map.kind[i] !== Tile.Rock) continue;
+      const d = (x - hx) * (x - hx) + (y - hy) * (y - hy);
+      if (d < bestD && d > 4 && canBlast(world, x, y)) {
+        bestD = d;
+        best = i;
+      }
+    }
+  }
+  return best;
 }
 
 /** Share of the dwarves that are not guards each strategy sends prospecting. */
@@ -85,6 +202,8 @@ export const PROSPECT_SHARE: Readonly<Record<string, number>> = { greed: 0.5 };
 
 /** Optional hooks into a played mission: watch every step, and act like a player every second. */
 export interface PlayHooks {
+  /** Called once before the first step (e.g. to hand out a card). */
+  readonly prepare?: (world: World) => void;
   readonly observe?: (world: World) => void;
   /** Called once a second while running, after the bot's own choices; may enqueue commands. */
   readonly act?: (world: World) => void;
@@ -105,6 +224,9 @@ export function play(
     return r / 4294967296;
   };
   const cap = 20 * 60 * STEPS_PER_SECOND;
+  const foreboding = HEEDS.has(strategy) ? new Foreboding() : undefined;
+  hooks.prepare?.(world);
+  let guardSteps = 0;
   while (!world.over && world.step < cap) {
     while (world.offer.length > 0) {
       world.enqueue({ kind: "choose", option: pickCard(world, strategy, rng) });
@@ -113,15 +235,20 @@ export function play(
     if (world.status === "running") {
       // A player checks now and then, not every step.
       if (world.step % 60 === 0) {
-        const want = guardsWanted(world, guards);
+        foreboding?.update(world);
+        const grim = foreboding?.omen === Omen.Grim;
+        const policy = guardsWanted(world, guards);
+        const want = grim ? Math.min(world.dwarves.count - 1, Math.max(policy + 1, Math.floor(world.dwarves.count / 2))) : policy;
         if (want !== world.guards) world.enqueue({ kind: "guards", count: want });
-        const prospectors = Math.round(prospect * (world.dwarves.count - want));
+        const late = world.step > PROSPECT_UNTIL * STEPS_PER_SECOND;
+        const prospectors = grim || late ? 0 : Math.round(prospect * (world.dwarves.count - want));
         if (prospectors !== world.prospectors) world.enqueue({ kind: "prospectors", count: prospectors });
         hooks.act?.(world);
       }
       if (world.heartCarrier < 0 && world.campHp < world.campMaxHp * retreatHp) world.enqueue({ kind: "recall" });
     }
     world.update();
+    guardSteps += world.guards;
     hooks.observe?.(world);
   }
   const pay = world.payout();
@@ -135,6 +262,9 @@ export function play(
     value,
     scrolls: world.scrollsEarned(),
     payout: pay,
+    kills: world.kills,
+    decisions: world.log.filter((e) => e.command.kind !== "choose" && e.command.kind !== "swear").length,
+    guards: world.step > 0 ? guardSteps / world.step : 0,
   };
 }
 
@@ -152,6 +282,7 @@ export function summarise(outs: readonly Outcome[]): string {
     `lvl ${median(outs.map((o) => o.level))}`,
     `value ${String(median(outs.map((o) => o.value))).padStart(5)} (won ${String(median(won.map((o) => o.value))).padStart(5)})`,
     `scrolls ${(outs.reduce((n, o) => n + o.scrolls, 0) / outs.length).toFixed(1)}`,
+    `decisions/30s ${((30 * outs.reduce((n, o) => n + o.decisions, 0)) / Math.max(1, outs.reduce((n, o) => n + o.seconds, 0))).toFixed(1)}`,
   ].join("  ");
 }
 
@@ -177,7 +308,10 @@ if (process.argv[1]?.endsWith("balance.ts")) {
       const policy = name === "best" ? (BEST_GUARDS[strategy] ?? "fixed") : (name as GuardPolicy);
       const outs: Outcome[] = [];
       const share = opts.has("prospect") ? Number(opts.get("prospect")) : undefined;
-      for (let s = 1; s <= seeds; s++) outs.push(play({ ...base, seed: 1000 + s }, strategy, policy, 0.25, share ?? PROSPECT_SHARE[strategy] ?? 0));
+      for (let s = 1; s <= seeds; s++) {
+        const hooks = opts.has("actions") ? { act: actionBot() } : {};
+        outs.push(play({ ...base, seed: 1000 + s }, strategy, policy, 0.25, share ?? PROSPECT_SHARE[strategy] ?? 0, hooks));
+      }
       console.log(`${strategy.padEnd(8)} ${policy.padEnd(8)}`, summarise(outs));
     }
   }
