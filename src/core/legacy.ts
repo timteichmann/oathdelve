@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: 2026 Tim Teichmann
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Save migrations, and only here: each step turns the raw JSON of one
+// save version into the next, before parseProgress() validates it. Old
+// formats never leak into the normal parsing code, and a step can be
+// deleted once no saves of its version are left.
+
+type Raw = Record<string, unknown>;
+
+/** Steps by the version they upgrade from. Version 1 is the first; none yet. */
+const STEPS: Readonly<Record<number, (save: Raw) => Raw>> = {};
+
+/** Brings raw saved JSON up to the current version (unknown shapes pass through). */
+export function migrate(raw: unknown): unknown {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
+  let save = raw as Raw;
+  for (;;) {
+    const version = typeof save["version"] === "number" ? save["version"] : 1;
+    const step = STEPS[version];
+    if (!step) return save;
+    save = step(save);
+  }
+}
+
+/** For tests: migrate with a given set of steps. */
+export function migrateWith(raw: Raw, steps: Readonly<Record<number, (save: Raw) => Raw>>): Raw {
+  let save = raw;
+  for (;;) {
+    const version = typeof save["version"] === "number" ? save["version"] : 1;
+    const step = steps[version];
+    if (!step) return save;
+    save = step(save);
+  }
+}
