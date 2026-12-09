@@ -31,6 +31,12 @@ const TAR_DISTANCE = 40;
 const FIRST_WAVE_THREAT = 60;
 const WAVE_THREAT_STEP = 60;
 const WAVE_THREAT_GROWTH = 30;
+/**
+ * "The deep stirs": threat per second from time below alone, mining or
+ * not, growing by the same amount every minute. Sooner or later every
+ * mission gets too dangerous to stay.
+ */
+export const DEEP_STIRS = 0.5;
 /** Steps between two enemies of a wave emerging. */
 const EMERGE_INTERVAL = 15;
 /** Enemies closer than this (tiles) push each other apart. */
@@ -219,6 +225,10 @@ export class World {
     this.applyCommands();
     // A level-up waits for its choice: the mission pauses meanwhile.
     if (this.offer.length > 0) return;
+    if (this.status === "running") {
+      const minutes = this.step / (60 * STEPS_PER_SECOND);
+      this.threat += (DEEP_STIRS * (1 + minutes)) / STEPS_PER_SECOND;
+    }
     this.waves();
     flow.update();
     updateDwarves(this);
