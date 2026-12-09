@@ -1,0 +1,20 @@
+{
+  "name": "oathdelve",
+  "version": "0.1.0",
+  "description": "Mine, fight, repeat: a pixel-art dwarf mining roguelike for the browser",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc --noEmit && vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}
