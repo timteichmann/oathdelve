@@ -35,9 +35,11 @@ declare module "node:zlib" {
 }
 
 declare module "node:crypto" {
-  export function createHash(algorithm: "sha256"): {
-    update(data: string | Uint8Array): { digest(encoding: "hex"): string };
-  };
+  export interface Hash {
+    update(data: string | Uint8Array): Hash;
+    digest(encoding: "hex"): string;
+  }
+  export function createHash(algorithm: "sha256"): Hash;
 }
 
 declare var process: {
