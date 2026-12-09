@@ -8,10 +8,11 @@
 
 import { Rng } from "../engine/rng.ts";
 import type { Command, LoggedCommand } from "./commands.ts";
-import { Defense, updateDefense } from "./defense.ts";
+import { damageEnemy, Defense, updateDefense } from "./defense.ts";
 import { allHome, Dwarves, recallDwarves, updateDwarves } from "./dwarves.ts";
 import { Enemies, ENEMY_KINDS } from "./enemies.ts";
 import { baseMods, type Mods } from "./mods.ts";
+import { choose, makeOffer, UPGRADES } from "./upgrades.ts";
 import { FLOW_DX, FLOW_DY, FlowField } from "./flow.ts";
 import { SpatialGrid } from "./grid.ts";
 import { PathFinder } from "./paths.ts";
@@ -24,6 +25,8 @@ const DT = 1 / STEPS_PER_SECOND;
 /** Flow distance (10 per tile) from the shaft within which enemies attack the camp. */
 export const ATTACK_DISTANCE = 25;
 export const CAMP_HP = 100;
+/** Flow distance from the shaft within which tar slows enemies. */
+const TAR_DISTANCE = 40;
 /** Threat at which the first wave comes, and how the following thresholds grow. */
 const FIRST_WAVE_THREAT = 60;
 const WAVE_THREAT_STEP = 60;
@@ -42,6 +45,8 @@ export interface WorldOptions {
   readonly height: number;
   readonly seed: number;
   readonly maxEnemies?: number;
+  /** Whether level-ups pause for a choice (off in tests of other systems). */
+  readonly offers?: boolean;
 }
 
 /**
@@ -70,9 +75,14 @@ export function waveSize(wave: number): number {
   return 4 + 3 * wave;
 }
 
-/** Total experience needed to reach `level` (level 1 needs none). */
+/**
+ * Total experience needed to reach `level` (level 1 needs none). Each
+ * level costs 6 + 3 x level more than the last, so level-ups come often
+ * early on and stay frequent: many small choices per mission.
+ */
 export function xpForLevel(level: number): number {
-  return 10 * (level - 1) * level;
+  const n = level - 1;
+  return 6 * n + Math.floor((3 * n * (n + 1)) / 2);
 }
 
 export class World {
@@ -97,6 +107,17 @@ export class World {
   level = 1;
   /** Level-ups whose upgrade choice is still to be made. */
   pendingLevelUps = 0;
+  /** Upgrade indices on the cards of the current offer; while any are shown, the mission waits. */
+  offer: number[] = [];
+  /** How often each upgrade was taken, and in which order. */
+  readonly stacks = new Int32Array(UPGRADES.length);
+  readonly picks: number[] = [];
+  /** Separate stream for offers, so cards never change the rest of the simulation. */
+  readonly choiceRng: Rng;
+  private regenAccumulator = 0;
+  private readonly offers: boolean;
+  /** Stone banked toward the next wall point (stone walls upgrade). */
+  stoneForWalls = 0;
   /** Rises with mining noise; thresholds bring waves of enemies. */
   threat = 0;
   minedTiles = 0;
@@ -136,6 +157,8 @@ export class World {
     this.paths = new PathFinder(this.map);
     this.reserved = new Int32Array(options.width * options.height).fill(-1);
     this.rng = new Rng(options.seed);
+    this.choiceRng = new Rng((options.seed ^ 0x5bd1e995) >>> 0);
+    this.offers = options.offers ?? true;
     this.nextVx = new Float64Array(capacity);
     this.nextVy = new Float64Array(capacity);
   }
@@ -192,8 +215,10 @@ export class World {
   /** Advances the simulation by one fixed step. */
   update(): void {
     if (this.status === "succeeded" || this.status === "failed") return;
-    const { enemies, flow, grid, map } = this;
+    const { enemies, flow, grid, map, mods } = this;
     this.applyCommands();
+    // A level-up waits for its choice: the mission pauses meanwhile.
+    if (this.offer.length > 0) return;
     this.waves();
     flow.update();
     updateDwarves(this);
@@ -218,7 +243,8 @@ export class World {
         const gy = ty + (FLOW_DY[dir] ?? 0) + 0.5 - y;
         const len = Math.sqrt(gx * gx + gy * gy);
         if (len > 1e-9) {
-          const speed = ENEMY_KINDS[enemies.kind[i] ?? 0]?.speed ?? 1;
+          let speed = ENEMY_KINDS[enemies.kind[i] ?? 0]?.speed ?? 1;
+          if (mods.tarSlow > 0 && flow.at(tx, ty) <= TAR_DISTANCE) speed *= 1 - mods.tarSlow;
           dvx = (gx / len) * speed;
           dvy = (gy / len) * speed;
         }
@@ -271,8 +297,8 @@ export class World {
       }
     }
 
-    // Enemies at the camp attack it once a second.
-    for (let i = 0; i < enemies.count; i++) {
+    // Enemies at the camp attack it once a second (backwards: spikes may kill).
+    for (let i = enemies.count - 1; i >= 0; i--) {
       if (flow.at(Math.floor(enemies.x[i] ?? 0), Math.floor(enemies.y[i] ?? 0)) > ATTACK_DISTANCE) {
         enemies.attack[i] = 0;
         continue;
@@ -281,11 +307,23 @@ export class World {
       if (attack >= STEPS_PER_SECOND) {
         enemies.attack[i] = 0;
         this.campHp -= ENEMY_KINDS[enemies.kind[i] ?? 0]?.damage ?? 0;
+        if (mods.spikes > 0) damageEnemy(this, i, mods.spikes);
       } else {
         enemies.attack[i] = attack;
       }
     }
     updateDefense(this);
+    if (mods.campRegen > 0 && this.campHp > 0) {
+      this.regenAccumulator += mods.campRegen / STEPS_PER_SECOND;
+      while (this.regenAccumulator >= 1) {
+        this.regenAccumulator--;
+        if (this.campHp < this.campMaxHp) this.campHp++;
+      }
+    }
+    if (this.campHp <= 0 && mods.secondWind > 0) {
+      mods.secondWind--;
+      this.campHp = Math.round(this.campMaxHp * 0.3);
+    }
     if (this.campHp <= 0) {
       this.campHp = 0;
       this.status = "failed";
@@ -293,6 +331,9 @@ export class World {
       this.status = "succeeded";
     }
     this.step++;
+    // Offers are made at the end of a step, so they exist before the next
+    // step's commands (a replayed choice finds its cards).
+    if (this.offers && this.offer.length === 0 && this.pendingLevelUps > 0 && this.status !== "failed") makeOffer(this);
   }
 
   private applyCommands(): void {
@@ -308,6 +349,8 @@ export class World {
       else if (command.kind === "recall" && this.status === "running") {
         this.status = "recalling";
         recallDwarves(this);
+      } else if (command.kind === "choose") {
+        if (!choose(this, command.option)) continue;
       }
       this.log.push({ step: this.step, command });
     }
@@ -323,7 +366,7 @@ export class World {
     if (this.threat >= this.nextWaveThreat) {
       this.wave++;
       this.emerging += waveSize(this.wave);
-      this.nextWaveThreat += WAVE_THREAT_STEP + WAVE_THREAT_GROWTH * this.wave;
+      this.nextWaveThreat += (WAVE_THREAT_STEP + WAVE_THREAT_GROWTH * this.wave) * this.mods.waveSpacing;
     }
     if (this.emerging === 0 || this.spawnPoints.length === 0 || this.step % EMERGE_INTERVAL !== 0) return;
     const point = this.spawnPoints[this.rng.int(this.spawnPoints.length)] ?? 0;
@@ -350,6 +393,8 @@ export class World {
     mix(new Uint8Array(this.dwarves.y.buffer, 0, d * 8));
     mix(this.dwarves.state.subarray(0, d));
     mix(new Uint8Array(this.stock.buffer));
+    mix(new Uint8Array(this.stacks.buffer));
+    mix(new Uint8Array(new Int32Array(this.offer).buffer));
     mix(this.map.kind);
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));
     const status = ["running", "recalling", "succeeded", "failed"].indexOf(this.status);

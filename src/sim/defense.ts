@@ -17,6 +17,7 @@ export const BALLISTA_DAMAGE = 6;
 const SHOT_RING = 32;
 const CANDIDATES = 256;
 export const MAX_BALLISTAS = 4;
+const SPLASH_RADIUS = 1;
 
 /** Where the ballistas stand, in tiles from the shaft's centre. */
 export const BALLISTA_SPOTS: readonly (readonly [number, number])[] = [
@@ -83,7 +84,27 @@ function fire(world: World, b: number, x: number, y: number): void {
   defense.shotX[s] = enemies.x[best] ?? 0;
   defense.shotY[s] = enemies.y[best] ?? 0;
   defense.shotStep[s] = world.step;
-  damageEnemy(world, best, BALLISTA_DAMAGE + mods.ballistaDamage);
+  const damage = BALLISTA_DAMAGE + mods.ballistaDamage;
+  if (mods.splash <= 0) {
+    damageEnemy(world, best, damage);
+    return;
+  }
+  // Splash: enemies next to the target take a share. Damage from the
+  // highest index down, so removals do not move enemies still to be hit.
+  const tx = enemies.x[best] ?? 0;
+  const ty = enemies.y[best] ?? 0;
+  const near = world.grid.query(tx, ty, SPLASH_RADIUS + 0.5, enemies.x, enemies.y, defense.candidates);
+  const hits: number[] = [best];
+  for (let k = 0; k < near; k++) {
+    const j = defense.candidates[k] ?? 0;
+    if (j === best || j >= enemies.count) continue;
+    const dx = (enemies.x[j] ?? 0) - tx;
+    const dy = (enemies.y[j] ?? 0) - ty;
+    if (dx * dx + dy * dy <= SPLASH_RADIUS * SPLASH_RADIUS) hits.push(j);
+  }
+  hits.sort((a, b) => b - a);
+  const splashDamage = Math.max(1, Math.floor(damage * mods.splash));
+  for (const j of hits) damageEnemy(world, j, j === best ? damage : splashDamage);
 }
 
 /** Hurts enemy i; a kill drops its trophies and removes it. Returns true on a kill. */
@@ -93,7 +114,9 @@ export function damageEnemy(world: World, i: number, damage: number): boolean {
   enemies.hp[i] = hp;
   enemies.hitStep[i] = world.step;
   if (hp > 0) return false;
-  world.stock[Resource.Trophy] = (world.stock[Resource.Trophy] ?? 0) + (ENEMY_KINDS[enemies.kind[i] ?? 0]?.trophies ?? 0);
+  const trophies = (ENEMY_KINDS[enemies.kind[i] ?? 0]?.trophies ?? 0) + world.mods.trophyBonus;
+  world.stock[Resource.Trophy] = (world.stock[Resource.Trophy] ?? 0) + trophies;
+  if (world.mods.killGold > 0) world.stock[Resource.Gold] = (world.stock[Resource.Gold] ?? 0) + world.mods.killGold;
   world.kills++;
   enemies.remove(i);
   return true;

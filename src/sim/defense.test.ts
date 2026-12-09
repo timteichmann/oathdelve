@@ -47,7 +47,7 @@ describe("the ballista", () => {
 describe("a defended mission", () => {
   it("holds the first waves but falls in the end, deterministically", () => {
     const run = (): World => {
-      const world = new World({ width: 64, height: 96, seed: 1 });
+      const world = new World({ width: 64, height: 96, seed: 1, offers: false });
       generateMine(world);
       world.spawnDwarves(6);
       for (let s = 0; s < 20 * 60 * STEPS_PER_SECOND && world.status === "running"; s++) world.update();

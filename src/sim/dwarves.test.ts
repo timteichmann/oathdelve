@@ -11,7 +11,7 @@ import { STEPS_PER_SECOND, World } from "./world.ts";
 
 /** A mission without waves: these tests are about mining. */
 function mission(seed: number, dwarves: number): World {
-  const world = new World({ width: 64, height: 96, seed });
+  const world = new World({ width: 64, height: 96, seed, offers: false });
   generateMine(world);
   world.spawnDwarves(dwarves);
   world.nextWaveThreat = Number.POSITIVE_INFINITY;

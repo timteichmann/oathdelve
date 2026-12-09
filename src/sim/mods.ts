@@ -20,6 +20,34 @@ export interface Mods {
   ballistaDamage: number;
   ballistaReload: number;
   ballistaRange: number;
+  /** Loot: multiplier on units, extra units for ore / gold / gems, double-find chance. */
+  yield: number;
+  oreUnits: number;
+  goldUnits: number;
+  gemUnits: number;
+  luckyChance: number;
+  /** Chance that breaking a tile also breaks a neighbour of the same kind. */
+  chainChance: number;
+  /** Camp: hit points regained per second; per coal unit banked; walls per stone. */
+  campRegen: number;
+  coalHeal: number;
+  stoneWalls: boolean;
+  /** Damage to an enemy each time it attacks the camp. */
+  spikes: number;
+  /** Slowdown (0..1) of enemies near the camp. */
+  tarSlow: number;
+  /** Bolts: share of damage splashed onto enemies next to the target. */
+  splash: number;
+  /** Per kill: extra trophies and gold. */
+  trophyBonus: number;
+  killGold: number;
+  /** Times the camp gets back up when it falls. */
+  secondWind: number;
+  /** Multiplier on the threat between two waves. */
+  waveSpacing: number;
+  /** Level-up offers that show one more card, and the luck for rare cards. */
+  extraChoices: number;
+  luck: number;
 }
 
 export function baseMods(): Mods {
@@ -35,5 +63,23 @@ export function baseMods(): Mods {
     ballistaDamage: 0,
     ballistaReload: 1,
     ballistaRange: 0,
+    yield: 1,
+    oreUnits: 0,
+    goldUnits: 0,
+    gemUnits: 0,
+    luckyChance: 0,
+    chainChance: 0,
+    campRegen: 0,
+    coalHeal: 0,
+    stoneWalls: false,
+    spikes: 0,
+    tarSlow: 0,
+    splash: 0,
+    trophyBonus: 0,
+    killGold: 0,
+    secondWind: 0,
+    waveSpacing: 1,
+    extraChoices: 0,
+    luck: 0,
   };
 }

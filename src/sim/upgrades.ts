@@ -1,0 +1,158 @@
+// SPDX-FileCopyrightText: 2026 Tim Teichmann
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The upgrades offered at level-ups. Each has a rarity, a limit on how
+// often it can be taken, optionally a requirement, and an effect on the
+// world (mostly on world.mods). Names and texts live in the language files
+// under upgrade.<id>.name / .text.
+//
+// Offers come from their own random stream (world.choiceRng), so looking
+// at cards never changes anything else in the simulation.
+
+import type { World } from "./world.ts";
+
+export const Rarity = { Common: 0, Uncommon: 1, Rare: 2, Legendary: 3 } as const;
+export type RarityLevel = (typeof Rarity)[keyof typeof Rarity];
+/** Base weight of each rarity in an offer. */
+export const RARITY_WEIGHT: readonly number[] = [60, 28, 10, 2];
+
+export interface Upgrade {
+  readonly id: string;
+  readonly rarity: RarityLevel;
+  /** How many times it can be taken in one mission. */
+  readonly max: number;
+  readonly requires?: (world: World) => boolean;
+  readonly apply: (world: World) => void;
+}
+
+const heal = (world: World, hp: number): void => {
+  world.campHp = Math.min(world.campMaxHp, world.campHp + hp);
+};
+
+export const UPGRADES: readonly Upgrade[] = [
+  // Mining.
+  { id: "sharpPicks", rarity: Rarity.Common, max: 5, apply: (w) => void (w.mods.minePower *= 1.25) },
+  { id: "oreBreakers", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.orePower *= 1.5) },
+  { id: "bigSacks", rarity: Rarity.Common, max: 4, apply: (w) => void (w.mods.bagCapacity += 2) },
+  { id: "sturdyBoots", rarity: Rarity.Common, max: 4, apply: (w) => void (w.mods.dwarfSpeed *= 1.15) },
+  { id: "oreSense", rarity: Rarity.Common, max: 2, apply: (w) => void (w.mods.searchCost += 400) },
+  { id: "prospector", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.oreUnits += 1) },
+  { id: "goldFever", rarity: Rarity.Rare, max: 2, apply: (w) => void (w.mods.goldUnits += 2) },
+  { id: "gemCutter", rarity: Rarity.Rare, max: 2, apply: (w) => void (w.mods.gemUnits += 2) },
+  { id: "luckyStrike", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.luckyChance += 0.12) },
+  { id: "chainMining", rarity: Rarity.Rare, max: 2, apply: (w) => void (w.mods.chainChance += 0.25) },
+  { id: "scholars", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.xp *= 1.2) },
+  {
+    id: "newRecruit",
+    rarity: Rarity.Uncommon,
+    max: 4,
+    requires: (w) => w.dwarves.count < w.dwarves.capacity,
+    apply: (w) => w.spawnDwarves(1),
+  },
+  {
+    id: "overtime",
+    rarity: Rarity.Common,
+    max: 3,
+    apply: (w) => {
+      w.mods.minePower *= 1.1;
+      w.mods.dwarfSpeed *= 1.1;
+      w.mods.threat *= 1.1;
+    },
+  },
+  // Noise and danger: trade safety for loot or the other way round.
+  { id: "quietPicks", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.threat *= 0.85) },
+  {
+    id: "loudAndProud",
+    rarity: Rarity.Uncommon,
+    max: 2,
+    apply: (w) => {
+      w.mods.threat *= 1.3;
+      w.mods.yield *= 1.3;
+    },
+  },
+  { id: "alarmBell", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.waveSpacing *= 1.12) },
+  // Camp.
+  {
+    id: "palisade",
+    rarity: Rarity.Common,
+    max: 4,
+    apply: (w) => {
+      w.campMaxHp += 25;
+      heal(w, 25);
+    },
+  },
+  { id: "mending", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.campRegen += 0.25) },
+  { id: "spikedWalls", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.spikes += 2) },
+  { id: "tarPits", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.tarSlow = Math.min(0.6, w.mods.tarSlow + 0.3)) },
+  { id: "coalStove", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.coalHeal += 1) },
+  { id: "stoneWalls", rarity: Rarity.Rare, max: 1, apply: (w) => void (w.mods.stoneWalls = true) },
+  { id: "secondWind", rarity: Rarity.Legendary, max: 1, apply: (w) => void (w.mods.secondWind += 1) },
+  { id: "heartyMeal", rarity: Rarity.Common, max: 99, apply: (w) => heal(w, 30) },
+  // Ballistas.
+  { id: "crankedWinches", rarity: Rarity.Common, max: 5, apply: (w) => void (w.mods.ballistaReload *= 0.85) },
+  { id: "barbedBolts", rarity: Rarity.Common, max: 5, apply: (w) => void (w.mods.ballistaDamage += 3) },
+  { id: "longerBows", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.ballistaRange += 1) },
+  { id: "anotherBallista", rarity: Rarity.Rare, max: 3, apply: (w) => void (w.mods.ballistas += 1) },
+  { id: "boomBolts", rarity: Rarity.Rare, max: 2, apply: (w) => void (w.mods.splash += 0.5) },
+  { id: "trophyHunters", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.trophyBonus += 1) },
+  { id: "goldenBolts", rarity: Rarity.Legendary, max: 1, apply: (w) => void (w.mods.killGold += 1) },
+  // Luck.
+  { id: "fourLeafClover", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.luck += 0.5) },
+  { id: "quickLearner", rarity: Rarity.Rare, max: 1, apply: (w) => void (w.mods.extraChoices += 3) },
+];
+
+/** Index of an upgrade by id (throws if unknown). */
+export function upgradeIndex(id: string): number {
+  const i = UPGRADES.findIndex((u) => u.id === id);
+  if (i < 0) throw new Error(`unknown upgrade ${id}`);
+  return i;
+}
+
+/** Fills world.offer with distinct upgrades, weighted by rarity and luck. */
+export function makeOffer(world: World): void {
+  let cards = 3;
+  if (world.mods.extraChoices > 0) {
+    world.mods.extraChoices--;
+    cards++;
+  }
+  const candidates: number[] = [];
+  const weights: number[] = [];
+  UPGRADES.forEach((upgrade, i) => {
+    if ((world.stacks[i] ?? 0) >= upgrade.max) return;
+    if (upgrade.requires && !upgrade.requires(world)) return;
+    const base = RARITY_WEIGHT[upgrade.rarity] ?? 1;
+    candidates.push(i);
+    weights.push(upgrade.rarity >= Rarity.Rare ? base * (1 + world.mods.luck) : base);
+  });
+  const offer: number[] = [];
+  const rng = world.choiceRng;
+  while (offer.length < cards && candidates.length > 0) {
+    let total = 0;
+    for (const w of weights) total += w;
+    let pick = rng.next() * total;
+    let k = 0;
+    while (k < weights.length - 1 && pick >= (weights[k] ?? 0)) {
+      pick -= weights[k] ?? 0;
+      k++;
+    }
+    offer.push(candidates[k] ?? 0);
+    candidates.splice(k, 1);
+    weights.splice(k, 1);
+  }
+  world.offer = offer;
+}
+
+/** Takes card `option` of the current offer. Returns false if there is no such card. */
+export function choose(world: World, option: number): boolean {
+  const index = world.offer[option];
+  if (index === undefined) return false;
+  const upgrade = UPGRADES[index];
+  if (!upgrade) return false;
+  upgrade.apply(world);
+  world.stacks[index] = (world.stacks[index] ?? 0) + 1;
+  world.picks.push(index);
+  world.pendingLevelUps--;
+  world.offer = [];
+  if (world.pendingLevelUps > 0) makeOffer(world);
+  return true;
+}

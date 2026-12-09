@@ -14,7 +14,7 @@
 // ore when it is worth the trip and otherwise widen the tunnels nearby.
 
 import { FLOW_DX, FLOW_DY } from "./flow.ts";
-import { RESOURCE_COUNT, unitsAt, yieldOf } from "./resources.ts";
+import { Resource, RESOURCE_COUNT, unitsAt, yieldOf } from "./resources.ts";
 import { Tile } from "./tilemap.ts";
 import type { World } from "./world.ts";
 
@@ -41,6 +41,8 @@ const DEPOSIT_DISTANCE = 30;
 /** Steps an idle dwarf waits before looking again when nothing was found. */
 const IDLE_RETRY = 60;
 const PATH_MAX = 256;
+/** Stone banked per extra camp hit point with stone walls. */
+const STONE_PER_WALL = 10;
 const DT = 1 / 60;
 
 const FACE_X = [1, -1, 0, 0] as const;
@@ -266,18 +268,68 @@ function mine(world: World, i: number): void {
   const kind = map.kind[target] ?? 0;
   if (!map.mine(tx, ty, minePower(world, kind))) return;
   release(world, i);
-  const found = yieldOf(kind);
-  if (found) {
-    const units = unitsAt(world.campDistance(tx, ty));
-    dwarves.bag[i * RESOURCE_COUNT + found.resource] = (dwarves.bag[i * RESOURCE_COUNT + found.resource] ?? 0) + units;
-    dwarves.bagCount[i] = (dwarves.bagCount[i] ?? 0) + units;
-    world.unitsMined += units;
-    world.gainXp(found.xp * world.mods.xp);
-    world.threat += found.threat * world.mods.threat;
+  collect(world, i, kind, tx, ty);
+  // Chain mining: the break may run on into a neighbour of the same kind.
+  if (world.mods.chainChance > 0) {
+    for (let f = 0; f < 4; f++) {
+      const nx = tx + (FACE_X[f] ?? 0);
+      const ny = ty + (FACE_Y[f] ?? 0);
+      if (!map.inside(nx, ny)) continue;
+      const n = map.index(nx, ny);
+      if (map.kind[n] !== kind || !map.isMineable(n) || (world.reserved[n] ?? -1) !== -1) continue;
+      if (!world.rng.chance(world.mods.chainChance)) continue;
+      map.mine(nx, ny, 0xffff);
+      collect(world, i, kind, nx, ny);
+      world.minedTiles++;
+      break;
+    }
   }
   world.minedTiles++;
   const capacity = BAG_CAPACITY + world.mods.bagCapacity;
   dwarves.state[i] = (dwarves.bagCount[i] ?? 0) >= capacity ? DwarfState.Return : DwarfState.Idle;
+}
+
+/** Puts the yield of a broken tile of `kind` at (x, y) into dwarf i's bag. */
+function collect(world: World, i: number, kind: number, x: number, y: number): void {
+  const found = yieldOf(kind);
+  if (!found) return;
+  const { dwarves, mods, rng } = world;
+  let units = unitsAt(world.campDistance(x, y));
+  if (kind >= Tile.Coal) units += mods.oreUnits;
+  if (kind === Tile.Gold) units += mods.goldUnits;
+  if (kind === Tile.Gem) units += mods.gemUnits;
+  if (mods.yield !== 1) {
+    const exact = units * mods.yield;
+    units = Math.floor(exact);
+    if (exact > units && rng.chance(exact - units)) units++;
+  }
+  if (mods.luckyChance > 0 && rng.chance(mods.luckyChance)) units *= 2;
+  dwarves.bag[i * RESOURCE_COUNT + found.resource] = (dwarves.bag[i * RESOURCE_COUNT + found.resource] ?? 0) + units;
+  dwarves.bagCount[i] = (dwarves.bagCount[i] ?? 0) + units;
+  world.unitsMined += units;
+  world.gainXp(found.xp * mods.xp);
+  world.threat += found.threat * mods.threat;
+}
+
+/** Banks dwarf i's bag at the camp, with the camp upgrades that feed on it. */
+function deposit(world: World, i: number): void {
+  const { dwarves, mods } = world;
+  const coal = dwarves.bag[i * RESOURCE_COUNT + Resource.Coal] ?? 0;
+  const stone = dwarves.bag[i * RESOURCE_COUNT + Resource.Stone] ?? 0;
+  for (let r = 0; r < RESOURCE_COUNT; r++) {
+    world.stock[r] = (world.stock[r] ?? 0) + (dwarves.bag[i * RESOURCE_COUNT + r] ?? 0);
+    dwarves.bag[i * RESOURCE_COUNT + r] = 0;
+  }
+  dwarves.bagCount[i] = 0;
+  if (mods.coalHeal > 0 && coal > 0) world.campHp = Math.min(world.campMaxHp, world.campHp + coal * mods.coalHeal);
+  if (mods.stoneWalls) {
+    world.stoneForWalls += stone;
+    while (world.stoneForWalls >= STONE_PER_WALL) {
+      world.stoneForWalls -= STONE_PER_WALL;
+      world.campMaxHp++;
+      world.campHp++;
+    }
+  }
 }
 
 function carryBack(world: World, i: number): void {
@@ -287,11 +339,7 @@ function carryBack(world: World, i: number): void {
   const tx = Math.floor(x);
   const ty = Math.floor(y);
   if (flow.at(tx, ty) <= DEPOSIT_DISTANCE) {
-    for (let r = 0; r < RESOURCE_COUNT; r++) {
-      world.stock[r] = (world.stock[r] ?? 0) + (dwarves.bag[i * RESOURCE_COUNT + r] ?? 0);
-      dwarves.bag[i * RESOURCE_COUNT + r] = 0;
-    }
-    dwarves.bagCount[i] = 0;
+    deposit(world, i);
     dwarves.state[i] = world.status === "recalling" ? DwarfState.Home : DwarfState.Idle;
     return;
   }

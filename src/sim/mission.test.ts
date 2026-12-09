@@ -8,7 +8,7 @@ import { RESOURCE_COUNT } from "./resources.ts";
 import { DANGER_TIERS, dangerTier, FAILURE_KEEP, payoutMultiplier, STEPS_PER_SECOND, World } from "./world.ts";
 
 function mission(seed: number): World {
-  const world = new World({ width: 64, height: 96, seed });
+  const world = new World({ width: 64, height: 96, seed, offers: false });
   generateMine(world);
   world.spawnDwarves(6);
   return world;

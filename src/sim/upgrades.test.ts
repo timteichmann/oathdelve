@@ -1,0 +1,156 @@
+// SPDX-FileCopyrightText: 2026 Tim Teichmann
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { describe, expect, it } from "vitest";
+import { generateMine } from "./generate.ts";
+import { Tile } from "./tilemap.ts";
+import { choose, makeOffer, Rarity, upgradeIndex, UPGRADES } from "./upgrades.ts";
+import { STEPS_PER_SECOND, World } from "./world.ts";
+
+function mission(seed: number, offers = true): World {
+  const world = new World({ width: 64, height: 96, seed, offers });
+  generateMine(world);
+  world.spawnDwarves(6);
+  return world;
+}
+
+/** Everything an upgrade may change, as a comparable snapshot. */
+function snapshot(world: World): string {
+  return JSON.stringify({ mods: world.mods, max: world.campMaxHp, hp: world.campHp, dwarves: world.dwarves.count });
+}
+
+describe("upgrades", () => {
+  it("have unique ids and sensible limits", () => {
+    expect(new Set(UPGRADES.map((u) => u.id)).size).toBe(UPGRADES.length);
+    expect(UPGRADES.length).toBeGreaterThanOrEqual(30);
+    for (const u of UPGRADES) expect(u.max).toBeGreaterThan(0);
+    for (const r of [Rarity.Common, Rarity.Uncommon, Rarity.Rare, Rarity.Legendary]) {
+      expect(UPGRADES.some((u) => u.rarity === r)).toBe(true);
+    }
+  });
+
+  it("each change something", () => {
+    for (const upgrade of UPGRADES) {
+      const world = mission(1);
+      world.campHp = 50;
+      const before = snapshot(world);
+      upgrade.apply(world);
+      expect(snapshot(world), upgrade.id).not.toBe(before);
+    }
+  });
+});
+
+describe("offers", () => {
+  it("show distinct cards, the same for the same seed", () => {
+    const a = mission(5);
+    const b = mission(5);
+    for (const w of [a, b]) {
+      w.pendingLevelUps = 1;
+      makeOffer(w);
+    }
+    expect(a.offer).toHaveLength(3);
+    expect(new Set(a.offer).size).toBe(3);
+    expect(a.offer).toEqual(b.offer);
+  });
+
+  it("never offer an upgrade beyond its limit, and stop offering when all are taken", () => {
+    const world = mission(6);
+    world.pendingLevelUps = 1000;
+    makeOffer(world);
+    for (let k = 0; k < 1000 && world.offer.length > 0; k++) choose(world, k % world.offer.length);
+    UPGRADES.forEach((u, i) => expect(world.stacks[i] ?? 0, u.id).toBeLessThanOrEqual(u.max));
+    const limits = UPGRADES.reduce((n, u) => n + u.max, 0);
+    expect(world.picks.length).toBeLessThanOrEqual(limits);
+    expect(world.picks.length).toBeGreaterThan(limits - 10); // only "new recruit" may stop early
+    // With nothing left to offer, the mission does not pause.
+    const step = world.step;
+    world.update();
+    expect(world.step).toBe(step + 1);
+  });
+
+  it("pause the mission until a card is chosen", () => {
+    const world = mission(7);
+    world.nextWaveThreat = Number.POSITIVE_INFINITY;
+    while (world.offer.length === 0) world.update();
+    const step = world.step;
+    for (let k = 0; k < 30; k++) world.update();
+    expect(world.step).toBe(step);
+    const pending = world.pendingLevelUps;
+    world.enqueue({ kind: "choose", option: 1 });
+    world.update();
+    expect(world.pendingLevelUps).toBe(pending - 1);
+    expect(world.picks).toHaveLength(1);
+  });
+
+  it("show a fourth card while quick learner lasts", () => {
+    const world = mission(8);
+    world.mods.extraChoices = 1;
+    world.pendingLevelUps = 2;
+    makeOffer(world);
+    expect(world.offer).toHaveLength(4);
+    choose(world, 0);
+    expect(world.offer).toHaveLength(3);
+  });
+
+  it("replay identically with the choices in the log", () => {
+    const play = (choices?: World["log"]): World => {
+      const world = mission(9);
+      if (choices) for (const entry of choices) world.schedule(entry.step, entry.command);
+      for (let k = 0; k < 4 * 60 * STEPS_PER_SECOND && world.status === "running"; k++) {
+        if (!choices && world.offer.length > 0) world.enqueue({ kind: "choose", option: world.step % world.offer.length });
+        world.update();
+      }
+      return world;
+    };
+    const live = play();
+    expect(live.picks.length).toBeGreaterThan(3);
+    const replay = play(live.log);
+    expect(replay.picks).toEqual(live.picks);
+    expect(replay.hash()).toBe(live.hash());
+  });
+});
+
+describe("upgrade effects", () => {
+  it("big sacks let dwarves carry more before walking back", () => {
+    const world = mission(10, false);
+    UPGRADES[upgradeIndex("bigSacks")]?.apply(world);
+    world.nextWaveThreat = Number.POSITIVE_INFINITY;
+    let most = 0;
+    for (let k = 0; k < 60 * STEPS_PER_SECOND; k++) {
+      world.update();
+      for (let i = 0; i < world.dwarves.count; i++) most = Math.max(most, world.dwarves.bagCount[i] ?? 0);
+    }
+    expect(most).toBeGreaterThanOrEqual(6);
+  });
+
+  it("another ballista shoots alongside the first", () => {
+    const world = new World({ width: 40, height: 40, seed: 1, offers: false });
+    for (let y = 1; y < 39; y++) for (let x = 1; x < 39; x++) world.map.set(x, y, Tile.Floor);
+    world.campX = 20;
+    world.campY = 20;
+    world.flow.setGoals([world.map.index(20, 20)]);
+    world.nextWaveThreat = Number.POSITIVE_INFINITY;
+    UPGRADES[upgradeIndex("anotherBallista")]?.apply(world);
+    world.enemies.spawn(16.5, 18.5, 1);
+    world.enemies.spawn(24.5, 18.5, 1);
+    world.update();
+    expect(world.defense.shotStep.filter((s) => s === 0)).toHaveLength(2);
+  });
+
+  it("spiked walls hurt attackers, and a second wind saves the camp once", () => {
+    const world = new World({ width: 40, height: 40, seed: 1, offers: false });
+    for (let y = 1; y < 39; y++) for (let x = 1; x < 39; x++) world.map.set(x, y, Tile.Floor);
+    world.campX = 20;
+    world.campY = 20;
+    world.flow.setGoals([world.map.index(20, 20)]);
+    world.nextWaveThreat = Number.POSITIVE_INFINITY;
+    world.mods.ballistas = 0;
+    UPGRADES[upgradeIndex("spikedWalls")]?.apply(world);
+    UPGRADES[upgradeIndex("secondWind")]?.apply(world);
+    for (let k = 0; k < 40; k++) world.enemies.spawn(20.5 + (k % 5) * 0.2, 21.5, 1, 1000);
+    world.campHp = 5;
+    for (let k = 0; k < 3 * STEPS_PER_SECOND; k++) world.update();
+    expect(world.mods.secondWind).toBe(0);
+    expect(world.enemies.hp[0]).toBeLessThan(1000);
+  });
+});
