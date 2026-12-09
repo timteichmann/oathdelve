@@ -22,7 +22,7 @@ import type { Scene } from "../../engine/scenes.ts";
 import { FLASH, FLIP, SpriteSheet } from "../../engine/sprites.ts";
 import { BALLISTA_DIRECTIONS, BALLISTA_SIZE, bakeBallista, bakeCamp, bakeFire, bakePlatform, FIRE_AT, FIRE_FRAMES } from "../../art/camp.ts";
 import { ATTACK_FRAME, BEETLE_LOOKS, beetleName, CREATURES, GLOW_CENTRE, GOBLIN_LOOKS, goblinName } from "../../art/creatures.ts";
-import { dwarfSheet, randomLook } from "../../art/dwarves.ts";
+import { dwarfSheet, HATS, randomLook } from "../../art/dwarves.ts";
 import { Rng } from "../../engine/rng.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
 import { BALLISTA_SPOTS, MAX_BALLISTAS } from "../../sim/defense.ts";
@@ -33,7 +33,7 @@ import { MAP_HEIGHT, MAP_WIDTH, type MissionSetup, startMission } from "../../si
 import type { GameMenu } from "../ui/menu.ts";
 import type { Panels } from "../ui/panels.ts";
 import { Hud, nextSpeed, SPEEDS } from "./hud.ts";
-import { Lighting } from "./lighting.ts";
+import { Lighting, LightTint } from "./lighting.ts";
 import { Particles } from "../../fx/particles.ts";
 import { MissionEffects } from "./effects.ts";
 import { MissionSounds, STRIKE, SWING } from "./sounds.ts";
@@ -99,12 +99,15 @@ export function missionScene(
   };
   // Every dwarf looks different; looks follow from the mission's seed.
   const dwarfSheets: SpriteSheet[] = [];
+  /** Whether each dwarf wears a helmet with a candle. */
+  const candles: boolean[] = [];
   const dwarfLook = (i: number): SpriteSheet => {
     let sheet = dwarfSheets[i];
     if (!sheet) {
       const look = randomLook(new Rng(Math.imul(setup.seed + 1, 2654435761) ^ Math.imul(i + 1, 40503)));
       sheet = new SpriteSheet(dwarfSheet(look));
       dwarfSheets[i] = sheet;
+      candles[i] = HATS[look.hat] === "candle";
     }
     return sheet;
   };
@@ -335,15 +338,18 @@ export function missionScene(
       for (const v of world.vaults) {
         if (world.map.kind[v] !== Tile.Vault) continue;
         const vx = v % world.map.width;
-        lighting.add(vx + 0.5, (v - vx) / world.map.width + 0.4, 2.5, 0.7);
+        lighting.add(vx + 0.5, (v - vx) / world.map.width + 0.4, 2.5, 0.7, LightTint.Cyan);
       }
+      // Each dwarf's lamp, flickering a little; candles on helmets show their flame.
       for (let i = 0; i < dwarves.count; i++) {
         const x = lerp(dwarves.prevX[i] ?? 0, dwarves.x[i] ?? 0, alpha);
         const y = lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha);
-        lighting.add(x, y - 0.3, 4, 0.8, false);
+        const flick = 0.06 * Math.sin(t * 7.3 + i * 2.1) + 0.04 * Math.sin(t * 17.9 + i);
+        lighting.add(x, y - 0.3, 4 + flick * 3, 0.8 + flick, false);
+        if (candles[i]) lighting.add(x, y - 22 / TILE_PX, 1.6, 0, LightTint.Warm);
       }
       // Glowing mushrooms and crystals light a little round themselves.
-      terrain.glowsInView(camera, (tx, ty) => lighting.add(tx + 0.5, ty + 0.6, 2, 0.4, false));
+      terrain.glowsInView(camera, (tx, ty, kind) => lighting.add(tx + 0.5, ty + 0.6, 2, 0.4, kind === 0 ? LightTint.Cyan : LightTint.Violet));
       lighting.draw(ctx, camera);
     });
 

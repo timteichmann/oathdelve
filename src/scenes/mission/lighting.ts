@@ -17,6 +17,13 @@ const AMBIENT_DARK = 0.86;
 const DARK_RGB = [8, 5, 18] as const;
 const MAX_LIGHTS = 256;
 
+export const LightTint = {
+  Warm: 0,
+  Cyan: 1,
+  Violet: 2,
+} as const;
+export type LightTint = (typeof LightTint)[keyof typeof LightTint];
+
 export class Lighting {
   private readonly map: TileMap;
   count = 0;
@@ -25,7 +32,7 @@ export class Lighting {
   private readonly ly = new Float32Array(MAX_LIGHTS);
   private readonly lr = new Float32Array(MAX_LIGHTS);
   private readonly li = new Float32Array(MAX_LIGHTS);
-  /** Whether a source gets a visible glow (a torch yes, ambient light no). */
+  /** A source's visible glow: 0 none (ambient light), else a LightTint + 1. */
   private readonly lg = new Uint8Array(MAX_LIGHTS);
 
   private readonly light: Float32Array;
@@ -36,13 +43,20 @@ export class Lighting {
   private readonly tiny: OffscreenCanvas;
   private readonly tinyCtx: OffscreenCanvasRenderingContext2D;
   private readonly data: ImageData;
-  private readonly glow = bake(24, 24, (ctx) => {
-    const g = ctx.createRadialGradient(12, 12, 0, 12, 12, 12);
-    g.addColorStop(0, "rgba(255, 190, 90, 0.55)");
-    g.addColorStop(1, "rgba(255, 140, 40, 0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 24, 24);
-  });
+  /** Soft glows by tint: warm fire, cold cyan, violet. */
+  private readonly glows = [
+    ["rgba(255, 190, 90, 0.55)", "rgba(255, 140, 40, 0)"],
+    ["rgba(90, 240, 230, 0.3)", "rgba(40, 200, 200, 0)"],
+    ["rgba(200, 140, 255, 0.3)", "rgba(150, 80, 240, 0)"],
+  ].map(([inner, outer]) =>
+    bake(24, 24, (ctx) => {
+      const g = ctx.createRadialGradient(12, 12, 0, 12, 12, 12);
+      g.addColorStop(0, inner ?? "");
+      g.addColorStop(1, outer ?? "");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 24, 24);
+    }),
+  );
 
   constructor(map: TileMap) {
     this.map = map;
@@ -68,15 +82,15 @@ export class Lighting {
     this.count = 0;
   }
 
-  /** Adds a light at (x, y) tiles with a radius in tiles. */
-  add(x: number, y: number, radius: number, intensity: number, glow = true): void {
+  /** Adds a light at (x, y) tiles with a radius in tiles, with a visible glow of a tint (or none). */
+  add(x: number, y: number, radius: number, intensity: number, glow: LightTint | false = LightTint.Warm): void {
     if (this.count >= MAX_LIGHTS) return;
     const i = this.count++;
     this.lx[i] = x;
     this.ly[i] = y;
     this.lr[i] = radius;
     this.li[i] = intensity;
-    this.lg[i] = glow ? 1 : 0;
+    this.lg[i] = glow === false ? 0 : glow + 1;
   }
 
   /** Darkens everything drawn so far, then adds glows at the sources. */
@@ -97,12 +111,15 @@ export class Lighting {
     bitmap.close();
 
     ctx.globalCompositeOperation = "lighter";
-    const size = 24 * camera.zoom;
     for (let k = 0; k < this.count; k++) {
-      if (!this.lg[k]) continue;
+      const tint = this.lg[k] ?? 0;
+      const image = this.glows[tint - 1];
+      if (!image) continue;
+      // The glow grows with the light's reach.
+      const size = Math.round(Math.max(12, Math.min(40, (this.lr[k] ?? 2) * 7))) * camera.zoom;
       const sx = camera.screenX((this.lx[k] ?? 0) * TILE_PX) - size / 2;
       const sy = camera.screenY((this.ly[k] ?? 0) * TILE_PX) - size / 2;
-      ctx.drawImage(this.glow, sx, sy, size, size);
+      ctx.drawImage(image, sx, sy, size, size);
     }
     ctx.globalCompositeOperation = "source-over";
   }
