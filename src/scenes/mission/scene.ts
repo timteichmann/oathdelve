@@ -7,33 +7,28 @@
 // sorted and interpolated), bolts, then the light, and last whatever must
 // stay visible in the dark.
 //
-// The HUD sits on stone tablets on top. A tap that misses it digs the
-// tapped rock open (a debug command for now).
+// The HUD sits on stone tablets on top. With ?dig in the URL, a tap that
+// misses it digs the tapped rock open (a debug aid).
 
 import { bake } from "../../engine/bake.ts";
 import { Camera } from "../../engine/camera.ts";
-import type { Display } from "../../engine/display.ts";
-import { attachGestures } from "../../engine/gestures.ts";
-import { Loop } from "../../engine/loop.ts";
+import type { PixelFont } from "../../engine/font.ts";
 import { measure, perf } from "../../engine/perf.ts";
+import type { Scene } from "../../engine/scenes.ts";
 import { FLASH, FLIP, SpriteSheet } from "../../engine/sprites.ts";
 import { CREATURES } from "../../art/creatures.ts";
-import { STORYBOOK } from "../../art/font.ts";
-import { PixelFont } from "../../engine/font.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
 import { DwarfState } from "../../sim/dwarves.ts";
-import { generateMine } from "../../sim/generate.ts";
 import { offerOaths } from "../../sim/oaths.ts";
 import { hitPoints, Tile } from "../../sim/tilemap.ts";
-import { World } from "../../sim/world.ts";
-import { Panels } from "../ui/panels.ts";
+import { MAP_HEIGHT, MAP_WIDTH, type MissionSetup, startMission } from "../../sim/setup.ts";
+import type { Panels } from "../ui/panels.ts";
 import { Hud } from "./hud.ts";
 import { Lighting } from "./lighting.ts";
 import { TerrainRenderer } from "./terrain.ts";
 
-const MAP_WIDTH = 64;
-const MAP_HEIGHT = 96;
-const DWARVES = 6;
+/** Tapping rock digs it open (?dig in the URL): a debug aid. */
+const DEBUG_DIG = typeof location !== "undefined" && new URLSearchParams(location.search).has("dig");
 /** Steps a bolt takes to fly, and a hit flash lasts. */
 const BOLT_STEPS = 8;
 const FLASH_STEPS = 6;
@@ -71,16 +66,24 @@ function bakeBolt(): ImageBitmap {
   });
 }
 
-export function runMission(display: Display, params: URLSearchParams): void {
-  const seed = Number(params.get("seed") ?? 1) || 1;
-  const world = new World({ width: MAP_WIDTH, height: MAP_HEIGHT, seed });
-  const layout = generateMine(world);
-  world.spawnDwarves(DWARVES);
+/** What a mission brings back to the town. */
+export interface MissionResult {
+  readonly succeeded: boolean;
+  readonly payout: Int32Array;
+  readonly scrolls: number;
+}
+
+export function missionScene(
+  setup: MissionSetup,
+  view: { readonly width: number; readonly height: number },
+  ui: { readonly font: PixelFont; readonly panels: Panels },
+  onEnd: (result: MissionResult) => void,
+): Scene {
+  const { world, layout } = startMission(setup);
   offerOaths(world);
 
-  const camera = new Camera(MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, display.width, display.height, 1, 4);
+  const camera = new Camera(MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, view.width, view.height, 1, 4);
   camera.centreOn((layout.campX + 0.5) * TILE_PX, (layout.campY + 0.5) * TILE_PX);
-  display.onResize(({ width, height }) => camera.resize(width, height));
 
   const terrain = new TerrainRenderer(world.map);
   const lighting = new Lighting(world.map);
@@ -90,30 +93,28 @@ export function runMission(display: Display, params: URLSearchParams): void {
   const dwarfSprite = sprites.id("dwarf");
   const dwarfMine = sprites.id("dwarfMine");
   const sack = sprites.id("sack");
-  const hud = new Hud(new PixelFont(STORYBOOK), new Panels());
+  const hud = new Hud(ui.font, ui.panels);
   const camp = bakeCamp();
   const bolt = bakeBolt();
 
-  attachGestures(display.canvas, (x, y) => display.toLogical(x, y), () => display, {
-    zoom: () => camera.zoom,
-    pan: (dx, dy) => camera.panBy(dx, dy),
-    pinch: (zoom, x, y) => camera.zoomAt(zoom, x, y),
-    zoomStep: (direction, x, y) => camera.zoomAt(camera.zoom + direction, x, y),
-    tap: (x, y) => {
-      const action = hud.tap(world, x, y, performance.now());
-      if (action === "recall") world.enqueue({ kind: "recall" });
-      if (typeof action === "object" && "choose" in action) world.enqueue({ kind: "choose", option: action.choose });
-      if (typeof action === "object" && "swear" in action) world.enqueue({ kind: "swear", option: action.swear });
-      if (action === "again") {
-        params.set("seed", String(seed + 1));
-        location.search = params.toString();
-      }
-      if (action !== undefined) return;
+  let ended = false;
+  const tap = (x: number, y: number): void => {
+    const action = hud.tap(world, x, y, performance.now());
+    if (action === "recall") world.enqueue({ kind: "recall" });
+    if (typeof action === "object" && "choose" in action) world.enqueue({ kind: "choose", option: action.choose });
+    if (typeof action === "object" && "swear" in action) world.enqueue({ kind: "swear", option: action.swear });
+    if (action === "again" && !ended) {
+      ended = true;
+      onEnd({ succeeded: world.status === "succeeded", payout: world.payout(), scrolls: world.scrollsEarned() });
+    }
+    if (action !== undefined) return;
+    // Debug aid: dig open the tapped rock.
+    if (DEBUG_DIG) {
       const tx = Math.floor(camera.worldX(x) / TILE_PX);
       const ty = Math.floor(camera.worldY(y) / TILE_PX);
       world.enqueue({ kind: "dig", x: tx, y: ty });
-    },
-  });
+    }
+  };
 
   // Depth sort: one bucket per screen row, entries are enemies (0..) and
   // dwarves (offset by the enemy capacity). Reused every frame.
@@ -123,8 +124,7 @@ export function runMission(display: Display, params: URLSearchParams): void {
   const bucketNext = new Int32Array(enemies.capacity + dwarves.capacity);
   const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
-  const render = (alpha: number): void => {
-    const { ctx, width, height } = display;
+  const render = (ctx: CanvasRenderingContext2D, width: number, height: number, alpha: number): void => {
     const zoom = camera.zoom;
     const step = world.step;
     ctx.fillStyle = "#0b0810";
@@ -239,10 +239,15 @@ export function runMission(display: Display, params: URLSearchParams): void {
     }
   };
 
-  const loop = new Loop(
-    () => measure("sim", () => world.update()),
-    (alpha) => measure("draw", () => render(alpha)),
-  );
-  loop.start();
-  (window as unknown as { __mission: unknown }).__mission = { world, camera, loop };
+  (window as unknown as { __mission: unknown }).__mission = { world, camera };
+  return {
+    update: () => world.update(),
+    render,
+    tap,
+    pan: (dx, dy) => camera.panBy(dx, dy),
+    pinch: (zoom, x, y) => camera.zoomAt(zoom, x, y),
+    zoomStep: (direction, x, y) => camera.zoomAt(camera.zoom + direction, x, y),
+    zoom: () => camera.zoom,
+    resize: (width, height) => camera.resize(width, height),
+  };
 }

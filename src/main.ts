@@ -1,8 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Tim Teichmann
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { STORYBOOK } from "./art/font.ts";
+import { parseProgress } from "./core/progress.ts";
+import { Storage } from "./core/storage.ts";
+import { bankMission, missionSetup } from "./core/town.ts";
 import { Display } from "./engine/display.ts";
-import { runMission } from "./scenes/mission/scene.ts";
+import { PixelFont } from "./engine/font.ts";
+import { SceneManager } from "./engine/scenes.ts";
+import { missionScene } from "./scenes/mission/scene.ts";
+import { townScene } from "./scenes/town/scene.ts";
+import { Panels } from "./scenes/ui/panels.ts";
 
 console.info(`oathdelve ${__APP_VERSION__} (${__APP_BUILD__})`);
 
@@ -13,7 +21,29 @@ if (params.has("stress")) {
   // Loaded on demand, so the stress test never weighs on the normal game.
   void import("./scenes/stress.ts").then(({ runStress }) => runStress(display, params));
 } else {
-  runMission(display, params);
+  void start();
+}
+
+async function start(): Promise<void> {
+  const storage = new Storage();
+  storage.flushOnHide();
+  const progress = parseProgress(await storage.load());
+  const save = (): void => storage.save(progress);
+  const ui = { font: new PixelFont(STORYBOOK), panels: new Panels() };
+  const scenes = new SceneManager(display);
+
+  const town = (): void =>
+    scenes.show(townScene(progress, display, ui, { save, descend: () => mission() }));
+  const mission = (): void =>
+    scenes.show(
+      missionScene(missionSetup(progress), display, ui, (result) => {
+        bankMission(progress, result.payout, result.scrolls, result.succeeded);
+        save();
+        storage.flush();
+        town();
+      }),
+    );
+  town();
 }
 
 // Offline play and installation: the service worker is only in builds.
