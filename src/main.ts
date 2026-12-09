@@ -8,6 +8,7 @@ import { perf } from "./engine/perf.ts";
 console.info(`oathdelve ${__APP_VERSION__} (${__APP_BUILD__})`);
 
 const display = new Display();
+const params = new URLSearchParams(location.search);
 const background = new BakedLayer();
 
 function draw(): void {
@@ -22,5 +23,10 @@ function draw(): void {
   perf?.set("display", `${layout.width}x${layout.height} @${layout.scale}x`);
 }
 
-display.onResize(draw);
-draw();
+if (params.has("stress")) {
+  // Loaded on demand, so the stress test never weighs on the normal game.
+  void import("./scenes/stress.ts").then(({ runStress }) => runStress(display, params));
+} else {
+  display.onResize(draw);
+  draw();
+}
