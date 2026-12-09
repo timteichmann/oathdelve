@@ -8,15 +8,10 @@
 // improves are recomputed; a tile that closes triggers a full rebuild.
 
 import { Heap } from "./heap.ts";
+import { canStep, DX, DY, stepCost } from "./steps.ts";
 import type { TileMap } from "./tilemap.ts";
 
 export const UNREACHABLE = 0x7fffffff;
-const STRAIGHT = 10;
-const DIAGONAL = 14;
-
-/** Neighbour offsets, straight ones first (fixed order: deterministic ties). */
-const DX = [1, -1, 0, 0, 1, -1, 1, -1] as const;
-const DY = [0, 0, 1, -1, 1, 1, -1, -1] as const;
 
 export class FlowField {
   readonly map: TileMap;
@@ -64,10 +59,10 @@ export class FlowField {
       for (let d = 0; d < 8; d++) {
         const nx = x + (DX[d] ?? 0);
         const ny = y + (DY[d] ?? 0);
-        if (!this.canStep(x, y, d)) continue;
+        if (!canStep(this.map, x, y, d)) continue;
         const nd = this.distance[ny * map.width + nx] ?? UNREACHABLE;
         if (nd === UNREACHABLE) continue;
-        const cost = nd + (d < 4 ? STRAIGHT : DIAGONAL);
+        const cost = nd + stepCost(d);
         if (cost < best) best = cost;
       }
       if (best < (this.distance[i] ?? UNREACHABLE)) {
@@ -100,7 +95,7 @@ export class FlowField {
     let best = this.at(x, y);
     let dir = -1;
     for (let d = 0; d < 8; d++) {
-      if (!this.canStep(x, y, d)) continue;
+      if (!canStep(this.map, x, y, d)) continue;
       const nd = this.at(x + (DX[d] ?? 0), y + (DY[d] ?? 0));
       if (nd < best) {
         best = nd;
@@ -108,16 +103,6 @@ export class FlowField {
       }
     }
     return dir;
-  }
-
-  /** Whether one step from (x, y) in direction d stays on open ground. */
-  private canStep(x: number, y: number, d: number): boolean {
-    const dx = DX[d] ?? 0;
-    const dy = DY[d] ?? 0;
-    const map = this.map;
-    if (!map.isOpen(x + dx, y + dy)) return false;
-    // Diagonals need both side tiles open, so nobody cuts a rock corner.
-    return d < 4 || (map.isOpen(x + dx, y) && map.isOpen(x, y + dy));
   }
 
   private propagate(): void {
@@ -130,9 +115,9 @@ export class FlowField {
       const x = i % w;
       const y = (i - x) / w;
       for (let d = 0; d < 8; d++) {
-        if (!this.canStep(x, y, d)) continue;
+        if (!canStep(this.map, x, y, d)) continue;
         const n = (y + (DY[d] ?? 0)) * w + x + (DX[d] ?? 0);
-        const nd = di + (d < 4 ? STRAIGHT : DIAGONAL);
+        const nd = di + stepCost(d);
         if (nd < (distance[n] ?? UNREACHABLE)) {
           distance[n] = nd;
           heap.push(nd, n);
@@ -142,5 +127,4 @@ export class FlowField {
   }
 }
 
-export const FLOW_DX = DX;
-export const FLOW_DY = DY;
+export { DX as FLOW_DX, DY as FLOW_DY } from "./steps.ts";
