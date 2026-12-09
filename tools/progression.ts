@@ -16,7 +16,7 @@ import { BEST_GUARDS, play } from "./balance.ts";
 
 /** Runes the player likes to take along, best first. */
 const FAVOURITE_RUNES = ["uruz", "algiz", "thurisaz", "berkano", "jera", "othala", "isa", "raido", "fehu", "kenaz"];
-const STRATEGY_CYCLE = ["rush", "fortress", "warband"];
+const STRATEGY_CYCLE = ["rush", "fortress", "warband", "greed"];
 
 /** Whether everything in the town is built to the top and every rune at its highest rank. */
 export function complete(progress: Progress): boolean {
