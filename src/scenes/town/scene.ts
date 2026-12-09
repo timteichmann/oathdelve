@@ -6,9 +6,9 @@
 // for the tapped building, and the button to descend into the next mine.
 
 import type { SoundId } from "../../art/sounds.ts";
-import { HOUSE_STYLES, paintGrass, paintHouse, paintLevel, paintPath, paintPlot, paintRuneStone, paintShaft, paintTree } from "../../art/town.ts";
+import { type LightKind, BOXES, paintTown, TOWN_H, TOWN_W, townChimneys, townLights, WATERFALL } from "../../art/town.ts";
 import type { AudioEngine } from "../../engine/audio.ts";
-import { BakedLayer } from "../../engine/bake.ts";
+import { bake, BakedLayer } from "../../engine/bake.ts";
 import { Camera } from "../../engine/camera.ts";
 import type { PixelFont } from "../../engine/font.ts";
 import type { Scene } from "../../engine/scenes.ts";
@@ -29,25 +29,23 @@ import { type StringKey, t } from "../../lang/index.ts";
 import { RUNES } from "../../sim/runes.ts";
 import { type GameMenu, MENU_RESERVE } from "../ui/menu.ts";
 import { type Panels, THEMES } from "../ui/panels.ts";
+import { Mode, Particles } from "../../fx/particles.ts";
+import { Villagers } from "./villagers.ts";
 
-// Narrow and tall, so the whole town fits a portrait screen.
-const WORLD_W = 192;
-const WORLD_H = 448;
+const WORLD_W = TOWN_W;
+const WORLD_H = TOWN_H;
 const LINE = 11;
 const STONE = THEMES.stone;
-
-/** Top-left of each building's 40 x 40 box, and of the shaft's 48 x 48 box. */
-const SPOTS: Readonly<Record<BuildingId, readonly [number, number]>> = {
-  hall: [76, 64],
-  tavern: [14, 140],
-  smithy: [138, 140],
-  smelter: [14, 230],
-  runestone: [138, 230],
+/** Dusk over the town, lifted where lights burn. */
+const DUSK = "rgba(36, 24, 72, 0.32)";
+/** Glow colours by kind of light. */
+const GLOW: Readonly<Record<LightKind, string>> = {
+  window: "rgba(255, 160, 80, 0.3)",
+  fire: "rgba(255, 150, 60, 0.45)",
+  forge: "rgba(255, 120, 40, 0.45)",
+  rune: "rgba(110, 240, 230, 0.35)",
+  lamp: "rgba(255, 150, 70, 0.28)",
 };
-const SHAFT: readonly [number, number] = [72, 316];
-const TREES: readonly (readonly [number, number])[] = [
-  [16, 60], [44, 90], [170, 56], [150, 100], [10, 330], [182, 340], [40, 402], [160, 412], [20, 440], [120, 438],
-];
 
 interface Rect {
   x: number;
@@ -76,6 +74,22 @@ export function townScene(
   const camera = new Camera(WORLD_W, WORLD_H, view.width, view.height, 1, 3);
   camera.centreOn(WORLD_W / 2, WORLD_H / 2 - 20);
   const ground = new BakedLayer();
+  const dusk = new BakedLayer();
+  const glows = Object.fromEntries(
+    Object.entries(GLOW).map(([kind, colour]) => [
+      kind,
+      bake(32, 32, (ctx) => {
+        const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+        g.addColorStop(0, colour);
+        g.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 32, 32);
+      }),
+    ]),
+  ) as Record<LightKind, ImageBitmap>;
+  const villagers = new Villagers(6 + 2 * progress.buildings.tavern);
+  const particles = new Particles(256);
+  let ticks = 0;
   let open: BuildingId | undefined;
   /** The rune picked in the rune stone's list, to read about before acting. */
   let selectedRune: string | undefined;
@@ -94,26 +108,6 @@ export function townScene(
   };
 
   const changed = (): void => actions.save();
-
-  const paintTown = (ctx: Parameters<typeof paintGrass>[0]): void => {
-    paintGrass(ctx, WORLD_W, WORLD_H, 7);
-    const centre: [number, number] = [96, 214];
-    for (const id of Object.keys(SPOTS) as BuildingId[]) {
-      const [x, y] = SPOTS[id];
-      paintPath(ctx, x + 20, y + 38, centre[0], centre[1]);
-    }
-    paintPath(ctx, centre[0], centre[1], SHAFT[0] + 24, SHAFT[1] + 30);
-    for (const [x, y] of TREES) paintTree(ctx, x, y);
-    for (const id of Object.keys(SPOTS) as BuildingId[]) {
-      const [x, y] = SPOTS[id];
-      const level = progress.buildings[id];
-      if (level === 0) paintPlot(ctx, x, y);
-      else if (id === "runestone") paintRuneStone(ctx, x, y);
-      else paintHouse(ctx, x, y, HOUSE_STYLES[id] ?? HOUSE_STYLES["hall"]!);
-      paintLevel(ctx, x + 20, y + 44, level);
-    }
-    paintShaft(ctx, SHAFT[0], SHAFT[1]);
-  };
 
   const drawStores = (ctx: CanvasRenderingContext2D, width: number): number => {
     const items = GOODS.filter((g) => progress.goods[g] > 0 || g === "stone").map((g) => `${t(`good.${g}` as StringKey)} ${progress.goods[g]}`);
@@ -276,13 +270,71 @@ export function townScene(
     });
   };
 
+  const update = (): void => {
+    ticks++;
+    villagers.update();
+    const levels = progress.buildings;
+    // Smoke from the chimneys; sparks at the forge; motes round the rune.
+    for (const [x, y, dark] of townChimneys(levels)) {
+      if (Math.random() < 0.12) particles.add(Mode.Puff, dark ? "#4a4450" : "#c8c0c8", x + 2 + Math.random() * 2, y, 0, 0.12 + Math.random() * 0.08, 0, 0.18 + Math.random() * 0.1, 140, 3);
+    }
+    if (levels.smithy > 0 && Math.random() < 0.06) {
+      const b = BOXES.smithy;
+      particles.burst(3, Mode.Glow, ["#ffd060", "#ff9a3a"], b.x + 42, b.y + b.h - 4, 6, 0.6, 0.9, 25);
+    }
+    if (levels.runestone > 0 && Math.random() < 0.05) {
+      const b = BOXES.runestone;
+      particles.add(Mode.Glow, "#7ff0e8", b.x + b.w / 2 + (Math.random() - 0.5) * 30, b.y + b.h - 10, 0, 0, 0, 0.15 + Math.random() * 0.1, 120);
+    }
+    particles.update();
+  };
+
   const render = (ctx: CanvasRenderingContext2D, width: number, height: number): void => {
     targets = [];
-    ctx.fillStyle = "#2f4a2a";
+    ctx.fillStyle = "#2a2440";
     ctx.fillRect(0, 0, width, height);
-    const key = Object.values(progress.buildings).join(",");
-    const image = ground.get(key, WORLD_W, WORLD_H, paintTown);
-    ctx.drawImage(image, camera.screenX(0), camera.screenY(0), WORLD_W * camera.zoom, WORLD_H * camera.zoom);
+    const levels = progress.buildings;
+    const key = Object.values(levels).join(",");
+    const zoom = camera.zoom;
+    const image = ground.get(key, WORLD_W, WORLD_H, (c) => paintTown(c, levels));
+    ctx.drawImage(image, camera.screenX(0), camera.screenY(0), WORLD_W * zoom, WORLD_H * zoom);
+
+    // The waterfall's sheen runs down.
+    ctx.fillStyle = "rgba(230, 245, 255, 0.55)";
+    for (let k = 0; k < 6; k++) {
+      const x = WATERFALL.x + 1 + ((k * 5) % (WATERFALL.w - 2));
+      const y = WATERFALL.top + ((ticks * 1.5 + k * 23) % (WATERFALL.bottom - WATERFALL.top - 6));
+      ctx.fillRect(camera.screenX(x), camera.screenY(y), zoom, 4 * zoom);
+    }
+
+    villagers.draw(ctx, (x) => camera.screenX(x), (y) => camera.screenY(y), zoom);
+    particles.draw(ctx, camera, false);
+
+    // Dusk, lifted round the lights, then the lights' glow, flickering.
+    const lights = townLights(levels);
+    const shade = dusk.get(key, WORLD_W, WORLD_H, (c) => {
+      c.fillStyle = DUSK;
+      c.fillRect(0, 0, WORLD_W, WORLD_H);
+      c.globalCompositeOperation = "destination-out";
+      for (const light of lights) {
+        const g = c.createRadialGradient(light.x, light.y, 0, light.x, light.y, light.radius);
+        g.addColorStop(0, "rgba(0, 0, 0, 0.9)");
+        g.addColorStop(1, "rgba(0, 0, 0, 0)");
+        c.fillStyle = g;
+        c.fillRect(light.x - light.radius, light.y - light.radius, light.radius * 2, light.radius * 2);
+      }
+    });
+    ctx.drawImage(shade, camera.screenX(0), camera.screenY(0), WORLD_W * zoom, WORLD_H * zoom);
+    ctx.globalCompositeOperation = "lighter";
+    const t = performance.now() / 1000;
+    lights.forEach((light, k) => {
+      const flicker = light.kind === "fire" || light.kind === "forge" ? 0.85 + 0.1 * Math.sin(t * 9 + k) + 0.05 * Math.sin(t * 23 + k * 3) : light.kind === "rune" ? 0.75 + 0.25 * Math.sin(t * 1.6) : 1;
+      const size = light.radius * 1.6 * flicker * zoom;
+      ctx.drawImage(glows[light.kind], camera.screenX(light.x) - size / 2, camera.screenY(light.y) - size / 2, size, size);
+    });
+    particles.draw(ctx, camera, true);
+    ctx.globalCompositeOperation = "source-over";
+
     drawStores(ctx, width);
     if (open) drawMenu(ctx, open, width, height);
     else drawBottom(ctx, width, height);
@@ -300,18 +352,20 @@ export function townScene(
     if (open) return;
     const wx = camera.worldX(x);
     const wy = camera.worldY(y);
-    for (const id of Object.keys(SPOTS) as BuildingId[]) {
-      const [bx, by] = SPOTS[id];
-      if (wx >= bx && wy >= by && wx < bx + 40 && wy < by + 48) {
-        open = id;
+    for (const [id, box] of Object.entries(BOXES)) {
+      if (!inside(box, wx, wy)) continue;
+      if (id === "shaft") descend();
+      else {
+        open = id as BuildingId;
         audio.play("ui.open");
       }
+      return;
     }
-    if (wx >= SHAFT[0] && wy >= SHAFT[1] && wx < SHAFT[0] + 48 && wy < SHAFT[1] + 48) descend();
   };
 
   (window as unknown as { __town: unknown }).__town = { progress, camera, open: (id: BuildingId) => (open = id) };
   return {
+    update,
     render,
     tap,
     pan: (dx, dy) => camera.panBy(dx, dy),
