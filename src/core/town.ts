@@ -120,8 +120,8 @@ export function missionSetup(progress: Progress): MissionSetup {
   };
 }
 
-/** Banks a finished mission: its payout and scrolls (both zero after a failure). */
-export function bankMission(progress: Progress, payout: ArrayLike<number>, scrolls: number, succeeded: boolean): void {
+/** Banks a finished mission: its payout and scrolls (both zero after a failure); a win counts as a success. */
+export function bankMission(progress: Progress, payout: ArrayLike<number>, scrolls: number, won: boolean): void {
   const goods: [Good, number][] = [
     ["stone", Resource.Stone],
     ["coal", Resource.Coal],
@@ -133,6 +133,6 @@ export function bankMission(progress: Progress, payout: ArrayLike<number>, scrol
   for (const [good, r] of goods) progress.goods[good] += payout[r] ?? 0;
   progress.scrolls += scrolls;
   progress.missions++;
-  if (succeeded) progress.successes++;
+  if (won) progress.successes++;
   progress.nextSeed = (progress.nextSeed % 0x7ffffffe) + 1;
 }

@@ -9,7 +9,7 @@
 import { Rng } from "../engine/rng.ts";
 import type { Command, LoggedCommand } from "./commands.ts";
 import { damageEnemy, Defense, updateDefense } from "./defense.ts";
-import { allHome, Dwarves, recallDwarves, updateDwarves } from "./dwarves.ts";
+import { allHome, deposit, Dwarves, DwarfState, recallDwarves, updateDwarves } from "./dwarves.ts";
 import { Enemies, ENEMY_KINDS } from "./enemies.ts";
 import { Events, SimEvent } from "./events.ts";
 import { baseMods, type Mods } from "./mods.ts";
@@ -74,6 +74,12 @@ export const DANGER_TIERS: readonly number[] = [100, 250, 450, 700, 1000, 1400, 
 export const TIER_BONUS = 0.25;
 /** Share of the banked stock kept when the camp falls: nothing. */
 export const FAILURE_KEEP = 0;
+/** Share of the banked stock kept after a retreat (recalled before the Heartstone came home). */
+export const RETREAT_KEEP = 0.5;
+/** Default distance of the Heartstone from the camp, in tiles. */
+export const HEART_DISTANCE = 30;
+/** The wave the deep sends when the Heartstone is taken, as a multiple of a normal one. */
+export const DEEP_WAKES_FACTOR = 2;
 
 /** How many danger tiers a threat level has reached. */
 export function dangerTier(threat: number): number {
@@ -141,6 +147,13 @@ export class World {
   readonly runes: string[] = [];
   /** Tile indices of the sealed vaults. */
   vaults: readonly number[] = [];
+  /** Where the Heartstone lies (tile index, -1 if none), and how far out it is placed. */
+  heart = -1;
+  heartDistance = HEART_DISTANCE;
+  /** The dwarf carrying the Heartstone home, or -1. */
+  heartCarrier = -1;
+  /** Oath scrolls the Heartstone itself is worth when it comes home. */
+  heartScrolls = 1;
   /** Furthest from the camp a tile was mined, in tiles. */
   maxDepth = 0;
   private regenAccumulator = 0;
@@ -155,10 +168,11 @@ export class World {
   step = 0;
   /**
    * "running" while the dwarves work, "recalling" while they walk back
-   * after a recall, then "succeeded" once all are home, or "failed" when
-   * the camp falls first.
+   * after a recall; then "won" when the Heartstone reaches the camp,
+   * "retreated" when everyone is home without it, or "failed" when the
+   * camp falls first.
    */
-  status: "running" | "recalling" | "succeeded" | "failed" = "running";
+  status: "running" | "recalling" | "won" | "retreated" | "failed" = "running";
   campHp = CAMP_HP;
   campMaxHp = CAMP_HP;
   /** Waves started so far, and the threat that starts the next. */
@@ -195,26 +209,54 @@ export class World {
     this.faces = new Int32Array(options.width * options.height * 4);
   }
 
+  /** Whether the mission has ended, one way or another. */
+  get over(): boolean {
+    return this.status === "won" || this.status === "retreated" || this.status === "failed";
+  }
+
   /** The danger tier reached so far. */
   get tier(): number {
     return dangerTier(this.threat);
   }
 
   /**
-   * What the mission brings home: the banked stock times the tier bonus on
-   * success, nothing on failure, and the plain stock while running.
+   * What the mission brings home: the banked stock times the tier bonus
+   * when won, a share of it after a retreat, nothing on failure, and the
+   * plain stock while running.
    */
   payout(): Int32Array {
     const factor =
-      this.status === "succeeded" ? payoutMultiplier(this.tier) : this.status === "failed" ? FAILURE_KEEP : 1;
+      this.status === "won"
+        ? payoutMultiplier(this.tier)
+        : this.status === "retreated"
+          ? RETREAT_KEEP
+          : this.status === "failed"
+            ? FAILURE_KEEP
+            : 1;
     // Scrolls are counted, not multiplied (see scrollsEarned).
     return this.stock.map((units, r) => (r === Resource.Scroll ? 0 : Math.floor(units * factor)));
   }
 
-  /** Oath scrolls this mission brings home: the kept Oath's plus those found in vaults. */
+  /** Oath scrolls a won mission brings home: the Heartstone's, the kept Oath's and the vaults'. */
   scrollsEarned(): number {
-    if (this.status !== "succeeded") return 0;
-    return (oathKept(this) ? (this.oath?.scrolls ?? 0) : 0) + (this.stock[Resource.Scroll] ?? 0);
+    if (this.status !== "won") return 0;
+    return this.heartScrolls + (oathKept(this) ? (this.oath?.scrolls ?? 0) : 0) + (this.stock[Resource.Scroll] ?? 0);
+  }
+
+  /** The Heartstone was broken free at (x, y): the deep sends everything it has. */
+  wakeTheDeep(x: number, y: number): void {
+    this.wave++;
+    this.emerging += waveSize(this.wave) * DEEP_WAKES_FACTOR;
+    this.events.push(SimEvent.DeepWakes, x, y);
+  }
+
+  /** The Heartstone is at the camp: everyone climbs out with what they carry. */
+  win(): void {
+    for (let i = 0; i < this.dwarves.count; i++) {
+      deposit(this, i);
+      this.dwarves.state[i] = DwarfState.Home;
+    }
+    this.status = "won";
   }
 
   /** Straight-line distance of tile (x, y) from the camp, in tiles. */
@@ -254,7 +296,7 @@ export class World {
   /** Advances the simulation by one fixed step. */
   update(): void {
     this.events.clear();
-    if (this.status === "succeeded" || this.status === "failed") return;
+    if (this.over) return;
     const { enemies, flow, grid, map, mods } = this;
     this.applyCommands();
     // An Oath to swear or a level-up to choose: the mission waits meanwhile.
@@ -372,11 +414,13 @@ export class World {
       this.campHp = Math.round(this.campMaxHp * 0.3);
       this.events.push(SimEvent.SecondWind, this.campX + 0.5, this.campY + 0.5);
     }
-    if (this.campHp <= 0) {
+    if (this.status === "won") {
+      // Won during this step (the Heartstone came home): the camp held.
+    } else if (this.campHp <= 0) {
       this.campHp = 0;
       this.status = "failed";
     } else if (this.status === "recalling" && allHome(this)) {
-      this.status = "succeeded";
+      this.status = "retreated";
     }
     this.step++;
     // Offers are made at the end of a step, so they exist before the next
@@ -470,7 +514,7 @@ export class World {
         if (kind[i] !== Tile.Floor || di === UNREACHABLE) continue;
         for (let d = 0; d < 4; d++) {
           const k = kind[i + (FACE_DX[d] ?? 0) + (FACE_DY[d] ?? 0) * width];
-          if (k === Tile.Floor || k === Tile.Bedrock || k === Tile.Vault) continue;
+          if (k === Tile.Floor || k === Tile.Bedrock || k === Tile.Vault || k === Tile.Heartstone) continue;
           if (di > farthest) farthest = di;
           if (di >= min) faces[count++] = i * 4 + d;
         }
@@ -502,7 +546,7 @@ export class World {
     mix(new Uint8Array(new Int32Array(this.offer).buffer));
     mix(this.map.kind);
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));
-    const status = ["running", "recalling", "succeeded", "failed"].indexOf(this.status);
+    const status = ["running", "recalling", "won", "retreated", "failed"].indexOf(this.status);
     mix(new Uint8Array(new Uint32Array([status, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles]).buffer));
     return h >>> 0;
   }

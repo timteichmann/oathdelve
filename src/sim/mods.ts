@@ -50,6 +50,9 @@ export interface Mods {
   /** Level-up offers that show one more card, and the luck for rare cards. */
   extraChoices: number;
   luck: number;
+  /** Multipliers on how strongly dwarves dig toward the Heartstone and the vaults. */
+  heartPull: number;
+  vaultPull: number;
 }
 
 export function baseMods(): Mods {
@@ -84,5 +87,7 @@ export function baseMods(): Mods {
     waveSpacing: 1,
     extraChoices: 0,
     luck: 0,
+    heartPull: 1,
+    vaultPull: 1,
   };
 }

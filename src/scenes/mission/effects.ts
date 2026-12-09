@@ -24,6 +24,7 @@ const ORE_CHIPS: Partial<Record<number, readonly string[]>> = {
   [Tile.Gold]: ["#ffd860", "#e8b030"],
   [Tile.Gem]: ["#7ff0e8", "#c8fff8"],
   [Tile.Vault]: ["#7ff0e8", "#8a84a0"],
+  [Tile.Heartstone]: ["#ff6a4a", "#fff0c8"],
 };
 const GOO: readonly (readonly string[])[] = [
   ["#6aa83a", "#4a7a2a", "#a33a2e"],

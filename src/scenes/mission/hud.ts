@@ -109,7 +109,7 @@ export class Hud {
     this.drawTop(ctx, world, width);
     this.drawSpeed(ctx, width, speed);
     this.drawBottom(ctx, world, width, height, now);
-    if (world.status === "succeeded" || world.status === "failed") this.drawEnd(ctx, world, width, height);
+    if (world.over) this.drawEnd(ctx, world, width, height);
     else this.againButton = undefined;
     if (world.oathOffer.length > 0) this.drawOaths(ctx, world, width, height);
     else if (world.offer.length > 0 && !this.againButton) this.drawOffer(ctx, world, width, height);
@@ -131,15 +131,21 @@ export class Hud {
   }
 
   private drawTop(ctx: CanvasRenderingContext2D, world: World, width: number): void {
-    const box = { x: 2, y: 2, w: width - 4 - MENU_RESERVE, h: world.oath ? 43 : 32 };
+    const carried = world.heartCarrier >= 0 && !world.over;
+    const box = { x: 2, y: 2, w: width - 4 - MENU_RESERVE, h: 32 + (world.oath ? LINE : 0) + (carried ? LINE : 0) };
     this.panels.draw(ctx, "stone", box.x, box.y, box.w, box.h);
     const inner = STONE.interior(box.w, box.h);
     const x0 = box.x + inner.x;
     const y0 = box.y + inner.y;
     const low = world.campHp <= world.campMaxHp / 3;
-    this.text(ctx, t("hud.camp", { hp: world.campHp, max: world.campMaxHp }), x0, y0, low ? "danger" : "text");
-    this.text(ctx, t("hud.wave", { wave: world.wave }), x0 + Math.floor(inner.w / 2) + 8, y0, "text", "center");
-    this.text(ctx, t("hud.level", { level: world.level }), x0 + inner.w, y0, "text", "right");
+    const campText = t("hud.camp", { hp: world.campHp, max: world.campMaxHp });
+    const levelText = t("hud.level", { level: world.level });
+    this.text(ctx, campText, x0, y0, low ? "danger" : "text");
+    // The wave sits in the middle of the gap between the two, whatever their widths.
+    const gapFrom = x0 + this.font.measure(campText);
+    const gapTo = x0 + inner.w - this.font.measure(levelText);
+    this.text(ctx, t("hud.wave", { wave: world.wave }), Math.floor((gapFrom + gapTo) / 2), y0, "text", "center");
+    this.text(ctx, levelText, x0 + inner.w, y0, "text", "right");
 
     // Danger meter: progress toward the next tier, with the tier and its bonus.
     const tier = world.tier;
@@ -171,6 +177,7 @@ export class Hud {
         : t("hud.oath", { goal, progress: Math.min(oathProgress(world, oath), oath.target), target: oath.target });
       this.text(ctx, line, x0, y1 + LINE, kept ? "accent" : "text");
     }
+    if (carried) this.text(ctx, t("hud.heartCarried"), x0, y1 + LINE * (oath ? 2 : 1), "danger");
   }
 
   /** The speed button, in the column the menu button keeps free, right under it. */
@@ -288,22 +295,26 @@ export class Hud {
   private drawEnd(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
     ctx.fillStyle = "rgba(8, 5, 12, 0.6)";
     ctx.fillRect(0, 0, width, height);
-    const won = world.status === "succeeded";
+    const won = world.status === "won";
+    const retreated = world.status === "retreated";
     const w = Math.min(width - 12, 176);
     const inner = STONE.interior(w, 100);
     const body: { text: string; tone: Tone }[] = [];
     const add = (text: string, tone: Tone = "text"): void => {
       for (const line of this.font.wrap(text, inner.w)) body.push({ text: line, tone });
     };
-    add(t(won ? "end.wonTitle" : "end.lostTitle"), won ? "accent" : "danger");
-    add(t(won ? "end.wonText" : "end.lostText"), "faded");
+    add(t(won ? "end.wonTitle" : retreated ? "end.retreatTitle" : "end.lostTitle"), won ? "accent" : retreated ? "text" : "danger");
+    add(t(won ? "end.wonText" : retreated ? "end.retreatText" : "end.lostText"), "faded");
     body.push({ text: "", tone: "text" });
     add(t("end.time", { time: clock(world.step) }));
     if (won && world.tier === 0) add(t("end.noTier"), "faded");
     else if (won) add(t("end.tier", { tier: roman(world.tier), bonus: payoutMultiplier(world.tier) }));
+    else if (retreated) add(t("end.retreatKept"), "faded");
     else add(t("end.kept"), "danger");
+    if (won) add(world.heartScrolls === 1 ? t("end.heartScroll") : t("end.heartScrolls", { scrolls: world.heartScrolls }), "accent");
     if (world.oath) {
       if (won && oathKept(world)) add(t("end.oathKept", { scrolls: world.oath.scrolls }), "accent");
+      else if (retreated && oathKept(world)) add(t("end.oathVoid"), "faded");
       else add(t("end.oathBroken"), "faded");
     }
     const vaultScrolls = won ? (world.stock[Resource.Scroll] ?? 0) : 0;

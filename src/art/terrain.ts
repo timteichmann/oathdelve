@@ -68,6 +68,10 @@ export const TerrainCell = {
   DecorGlow: cells(DECOR.length - GLOWING_DECOR),
   /** The vault's rune alone, to glow. */
   VaultGlow: cells(1),
+  /** The Heartstone: a great red crystal grown into the rock. */
+  Heartstone: cells(1),
+  /** Its bright core alone, to glow. */
+  HeartGlow: cells(1),
 } as const;
 const CELLS = next;
 
@@ -283,6 +287,31 @@ export function bakeTerrainAtlas(): ImageBitmap {
       rune(ox, "#7ff0e8", "#e8fffc");
     });
     cell(TerrainCell.VaultGlow, (ox) => rune(ox, "#3a9a90", "#a0fff0"));
+
+    // The Heartstone: a faceted crystal, lit side up-left, with a bright core.
+    const heartCore = (ox: number, colour: string, core: string): void => {
+      p.rect(ox + 7, 5, 2, 4, colour);
+      p.rect(ox + 6, 6, 4, 2, colour);
+      p.px(ox + 7, 6, core);
+    };
+    cell(TerrainCell.Heartstone, (ox) => {
+      const rows: readonly (readonly [number, number])[] = [
+        [7, 2], [6, 4], [5, 6], [4, 8], [3, 10], [3, 10], [3, 10], [4, 8], [5, 6], [6, 4], [7, 2],
+      ];
+      rows.forEach(([x, w], k) => {
+        p.rect(ox + x, 2 + k, w, 1, "#5a0e1e");
+        if (w > 2) p.rect(ox + x + 1, 2 + k, w - 2, 1, k < 5 ? "#c8283a" : "#8e1a2c");
+      });
+      // Facets: a light upper-left plane and a dark lower-right one.
+      p.line(ox + 5, 5, ox + 7, 3, "#f06a6a");
+      p.line(ox + 4, 7, ox + 7, 4, "#e04656");
+      p.line(ox + 9, 11, ox + 11, 9, "#6a1424");
+      p.px(ox + 6, 4, "#ffd0c0");
+      heartCore(ox, "#ff6a4a", "#fff0c8");
+      // Shadow where it sinks into the rock.
+      p.rect(ox + 4, 13, 8, 1, "#1e1626");
+    });
+    cell(TerrainCell.HeartGlow, (ox) => heartCore(ox, "#c03020", "#ffc080"));
 
     // Floor clutter.
     const bone = "#d8d0bc";

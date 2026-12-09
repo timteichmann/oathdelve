@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // What mining yields. Better ores lie further from the camp (see
-// generate.ts), and every tile yields more units the further from the camp
-// it is: the reward for the risk of long trips.
+// generate.ts), and every ore tile yields more units the further from the
+// camp it is: the reward for the risk of long trips.
 
 import { Tile, type TileKind } from "./tilemap.ts";
 
@@ -48,7 +48,7 @@ export function yieldOf(kind: number): TileYield | undefined {
 /** Tiles from the camp per extra unit a mined tile yields. */
 export const UNITS_STEP = 16;
 
-/** Units a tile yields at `distance` tiles from the camp. */
-export function unitsAt(distance: number): number {
-  return 1 + Math.floor(distance / UNITS_STEP);
+/** Units a tile of `kind` yields at `distance` tiles from the camp: plain stone is always one. */
+export function unitsAt(kind: number, distance: number): number {
+  return kind === Tile.Rock ? 1 : 1 + Math.floor(distance / UNITS_STEP);
 }

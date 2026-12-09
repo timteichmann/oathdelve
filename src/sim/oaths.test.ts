@@ -33,6 +33,8 @@ describe("vaults", () => {
     for (const seed of [1, 2, 3]) {
       const world = mission(seed);
       world.nextWaveThreat = Number.POSITIVE_INFINITY;
+      world.mods.heartPull = 0;
+      world.mods.vaultPull = 4;
       world.mods.yield = 2;
       world.mods.luckyChance = 1;
       for (let s = 0; s < 12 * 60 * STEPS_PER_SECOND; s++) world.update();
@@ -71,31 +73,35 @@ describe("oaths", () => {
     expect(world.step).toBeGreaterThan(0);
   });
 
-  it("pay their scrolls only when kept and everyone gets home", () => {
+  it("pay their scrolls only when kept and the Heartstone comes home", () => {
     const kept: Oath = { goal: "tiles", difficulty: 0, target: 30, scrolls: 1 };
     const broken: Oath = { goal: "gold", difficulty: 2, target: 999, scrolls: 3 };
-    const play = (oath: Oath, recall: boolean): World => {
+    const play = (oath: Oath, end: "win" | "retreat" | "fall"): World => {
       const world = mission(6);
       world.oath = oath;
       world.nextWaveThreat = Number.POSITIVE_INFINITY;
       for (let s = 0; s < 60 * STEPS_PER_SECOND; s++) world.update();
-      if (recall) {
+      if (end === "win") {
+        world.win();
+      } else if (end === "retreat") {
         world.enqueue({ kind: "recall" });
-        for (let s = 0; s < 60 * STEPS_PER_SECOND && world.status !== "succeeded" && world.status !== "failed"; s++) {
-          world.update();
-        }
+        for (let s = 0; s < 60 * STEPS_PER_SECOND && !world.over; s++) world.update();
       } else {
         world.campHp = 0;
         world.update();
       }
       return world;
     };
-    const won = play(kept, true);
+    const won = play(kept, "win");
     expect(oathProgress(won, kept)).toBeGreaterThanOrEqual(30);
     expect(oathKept(won)).toBe(true);
-    expect(won.scrollsEarned()).toBe(1 + (won.stock[Resource.Scroll] ?? 0));
-    expect(play(broken, true).scrollsEarned()).toBe(0);
-    const lost = play(kept, false);
+    expect(won.scrollsEarned()).toBe(won.heartScrolls + 1 + (won.stock[Resource.Scroll] ?? 0));
+    expect(play(broken, "win").scrollsEarned()).toBe(won.heartScrolls + (won.stock[Resource.Scroll] ?? 0));
+    const retreated = play(kept, "retreat");
+    expect(retreated.status).toBe("retreated");
+    expect(oathKept(retreated)).toBe(true);
+    expect(retreated.scrollsEarned()).toBe(0);
+    const lost = play(kept, "fall");
     expect(lost.status).toBe("failed");
     expect(lost.scrollsEarned()).toBe(0);
   });
@@ -104,8 +110,8 @@ describe("oaths", () => {
     const world = mission(7);
     world.stock[Resource.Scroll] = 3;
     world.threat = 5000;
-    world.status = "succeeded";
+    world.status = "won";
     expect(world.payout()[Resource.Scroll]).toBe(0);
-    expect(world.scrollsEarned()).toBe(3);
+    expect(world.scrollsEarned()).toBe(world.heartScrolls + 3);
   });
 });

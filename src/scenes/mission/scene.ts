@@ -49,7 +49,7 @@ const MAX_STEPS_PER_FRAME = 2 * Math.max(...SPEEDS);
 
 /** What a mission brings back to the town. */
 export interface MissionResult {
-  readonly succeeded: boolean;
+  readonly outcome: "won" | "retreated" | "failed";
   readonly payout: Int32Array;
   readonly scrolls: number;
 }
@@ -154,7 +154,8 @@ export function missionScene(
     if (action === "again" && !ended) {
       ended = true;
       audio.play("ui.tap");
-      onEnd({ succeeded: world.status === "succeeded", payout: world.payout(), scrolls: world.scrollsEarned() });
+      const outcome = world.status === "won" || world.status === "retreated" ? world.status : "failed";
+      onEnd({ outcome, payout: world.payout(), scrolls: world.scrollsEarned() });
     }
     if (action !== undefined) return;
     // Debug aid: dig open the tapped rock.
@@ -299,7 +300,7 @@ export function missionScene(
             sheet.draw(ctx, anim.mine, frame, flip, sx, sy, zoom);
           } else {
             const flip = (dwarves.vx[i] ?? 0) < 0 ? FLIP : 0;
-            const carrying = (dwarves.bagCount[i] ?? 0) > 0;
+            const carrying = (dwarves.bagCount[i] ?? 0) > 0 || i === world.heartCarrier;
             if (moving) sheet.draw(ctx, carrying ? anim.carry : anim.walk, ((step + i * 5) >> 3) & 3, flip, sx, sy, zoom);
             else sheet.draw(ctx, anim.idle, (step + i * 37) % 200 < 7 ? 1 : 0, flip, sx, sy, zoom);
           }
@@ -340,6 +341,12 @@ export function missionScene(
         const vx = v % world.map.width;
         lighting.add(vx + 0.5, (v - vx) / world.map.width + 0.4, 2.5, 0.7, LightTint.Cyan);
       }
+      // The Heartstone glows warmer and further: the goal of the dive.
+      const heart = world.heart;
+      if (heart >= 0 && world.map.kind[heart] === Tile.Heartstone) {
+        const hx = heart % world.map.width;
+        lighting.add(hx + 0.5, (heart - hx) / world.map.width + 0.4, 3.5 + flicker * 2, 0.8, LightTint.Warm);
+      }
       // Each dwarf's lamp, flickering a little; candles on helmets show their flame.
       for (let i = 0; i < dwarves.count; i++) {
         const x = lerp(dwarves.prevX[i] ?? 0, dwarves.x[i] ?? 0, alpha);
@@ -347,6 +354,7 @@ export function missionScene(
         const flick = 0.06 * Math.sin(t * 7.3 + i * 2.1) + 0.04 * Math.sin(t * 17.9 + i);
         lighting.add(x, y - 0.3, 4 + flick * 3, 0.8 + flick, false);
         if (candles[i]) lighting.add(x, y - 22 / TILE_PX, 1.6, 0, LightTint.Warm);
+        if (i === world.heartCarrier) lighting.add(x, y - 0.6, 3, 0.6, LightTint.Warm);
       }
       // Glowing mushrooms and crystals light a little round themselves.
       terrain.glowsInView(camera, (tx, ty, kind) => lighting.add(tx + 0.5, ty + 0.6, 2, 0.4, kind === 0 ? LightTint.Cyan : LightTint.Violet));
@@ -365,6 +373,13 @@ export function missionScene(
       const vx = v % world.map.width;
       ctx.globalAlpha = 0.6 + 0.4 * Math.sin(now * 2.3 + vx);
       terrain.drawCell(ctx, camera, TerrainCell.VaultGlow, vx, (v - vx) / world.map.width);
+    }
+    if (world.heart >= 0 && world.map.kind[world.heart] === Tile.Heartstone) {
+      const hx = world.heart % world.map.width;
+      // A slow heartbeat: two quick pulses, then rest.
+      const beat = (now * 1.1) % 1;
+      ctx.globalAlpha = 0.45 + 0.55 * Math.max(0, 1 - Math.abs(beat - 0.1) * 8, 1 - Math.abs(beat - 0.3) * 8);
+      terrain.drawCell(ctx, camera, TerrainCell.HeartGlow, hx, (world.heart - hx) / world.map.width);
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";

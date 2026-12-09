@@ -31,9 +31,14 @@ export const ORE_TIERS: readonly { readonly kind: TileKind; readonly minDistance
   { kind: Tile.Gem, minDistance: 28, weight: 1 },
 ];
 
-/** Sealed vaults per mine, and how far from the camp they lie at least. */
+/** Sealed vaults per mine, and how far from the camp they lie: at least, and at most that much further. */
 export const VAULTS = 2;
-export const VAULT_DISTANCE = 30;
+export const VAULT_DISTANCE = 24;
+export const VAULT_BAND = 8;
+/** Solid rock all round the Heartstone (tiles), so no tunnel leads straight to it. */
+const HEART_CLEARANCE = 6;
+/** Tiles kept free between the Heartstone and a vault, so they are two different trips. */
+const VAULT_HEART_GAP = 14;
 
 export function generateMine(world: World, tunnels = 5, veins = 80): MineLayout {
   const { map, rng } = world;
@@ -110,6 +115,32 @@ export function generateMine(world: World, tunnels = 5, veins = 80): MineLayout 
       }
     }
   }
+  const nearFloor = (x: number, y: number, r: number): boolean => {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) if (map.isOpen(x + dx, y + dy)) return true;
+    }
+    return false;
+  };
+  // The Heartstone, as close to its distance as fits in the mine, in solid rock.
+  let heart = -1;
+  let heartMiss = Number.POSITIVE_INFINITY;
+  for (let tries = 0; tries < 2000 && heartMiss > 1; tries++) {
+    const x = 3 + rng.int(w - 6);
+    const y = 3 + rng.int(h - 6);
+    const i = map.index(x, y);
+    if (nearFloor(x, y, HEART_CLEARANCE)) continue;
+    const dx = x - campX;
+    const dy = y - campY;
+    const miss = Math.abs(Math.sqrt(dx * dx + dy * dy) - world.heartDistance);
+    if (miss < heartMiss) {
+      heartMiss = miss;
+      heart = i;
+    }
+  }
+  map.set(heart % w, Math.floor(heart / w), Tile.Heartstone);
+  world.heart = heart;
+  const hx = heart % w;
+  const hy = Math.floor(heart / w);
   // Sealed vaults, far out in solid rock.
   const vaults: number[] = [];
   for (let tries = 0; tries < 2000 && vaults.length < VAULTS; tries++) {
@@ -117,8 +148,11 @@ export function generateMine(world: World, tunnels = 5, veins = 80): MineLayout 
     const y = 2 + rng.int(h - 4);
     const dx = x - campX;
     const dy = y - campY;
-    if (dx * dx + dy * dy < VAULT_DISTANCE * VAULT_DISTANCE) continue;
-    if (map.kind[map.index(x, y)] === Tile.Floor) continue;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < VAULT_DISTANCE * VAULT_DISTANCE || d2 > (VAULT_DISTANCE + VAULT_BAND) * (VAULT_DISTANCE + VAULT_BAND)) continue;
+    const kind = map.kind[map.index(x, y)];
+    if (kind === Tile.Floor || kind === Tile.Heartstone) continue;
+    if (Math.abs(hx - x) + Math.abs(hy - y) < VAULT_HEART_GAP) continue;
     if (vaults.some((v) => Math.abs((v % w) - x) + Math.abs(Math.floor(v / w) - y) < 20)) continue;
     map.set(x, y, Tile.Vault);
     vaults.push(map.index(x, y));

@@ -32,13 +32,29 @@ export const DWARF_SPEED = 2;
 /** Damage to rock per step (rock has 100 hit points). */
 export const MINE_POWER = 2;
 /** Units a dwarf carries before walking back. */
-export const BAG_CAPACITY = 4;
+export const BAG_CAPACITY = 6;
 /** Furthest walk a dwarf considers, in path cost (10 per tile). */
 const SEARCH_COST = 900;
 /** Score per tile of distance from the camp, so the mine grows outward. */
 const EXPLORE_BONUS = 0.1;
-/** Pull toward sealed vaults: extra reward that fades with distance to the nearest. */
-const VAULT_PULL = 6;
+/**
+ * Pull toward sealed vaults: extra reward for a face, growing steadily as
+ * it gets closer to the nearest vault within VAULT_REACH tiles (scaled by
+ * mods.vaultPull).
+ */
+const VAULT_PULL = 12;
+const VAULT_REACH = 16;
+/**
+ * Pull toward the Heartstone, the same way, from the camp on: a face's
+ * bonus grows with every tile it lies closer to the Heartstone than the
+ * camp does (scaled by mods.heartPull).
+ */
+export const HEART_PULL = 40;
+/** Worth of the Heartstone's own face: once in reach, it is the job. */
+const HEART_VALUE = 400;
+/** Experience and threat for breaking the Heartstone free. */
+const HEART_XP = 30;
+const HEART_THREAT = 20;
 /** Flow distance to the camp at which a returning dwarf banks its bag. */
 const DEPOSIT_DISTANCE = 30;
 /** Steps an idle dwarf waits before looking again when nothing was found. */
@@ -174,11 +190,13 @@ export function chooseWork(world: World, i: number): boolean {
       if (!map.inside(rx, ry)) continue;
       const rock = ry * w + rx;
       if (!map.isMineable(rock) || (reserved[rock] ?? -1) !== -1) continue;
-      const found = yieldOf(map.kind[rock] ?? 0);
-      if (!found) continue;
+      const kind = map.kind[rock] ?? 0;
+      const found = kind === Tile.Heartstone ? undefined : yieldOf(kind);
+      if (!found && kind !== Tile.Heartstone) continue;
       const distance = world.campDistance(rx, ry);
-      const units = map.kind[rock] === Tile.Vault ? 1 : unitsAt(distance);
-      const reward = found.value * units + EXPLORE_BONUS * distance + vaultPull(world, rx, ry);
+      const units = kind === Tile.Vault ? 1 : unitsAt(kind, distance);
+      const value = found ? found.value * units : HEART_VALUE;
+      const reward = value + EXPLORE_BONUS * distance + vaultPull(world, rx, ry) + heartPull(world, rx, ry);
       const mineSeconds = (map.hp[rock] ?? 0) / minePower(world, map.kind[rock] ?? 0) / 60;
       const score = reward / (walkSeconds + mineSeconds + 1);
       // Strictly better only: ties keep the earlier (cheaper) candidate.
@@ -202,14 +220,24 @@ export function chooseWork(world: World, i: number): boolean {
 
 /** Extra score for digging toward the nearest unopened vault. */
 function vaultPull(world: World, x: number, y: number): number {
-  let nearest = Number.POSITIVE_INFINITY;
+  let nearest = VAULT_REACH * VAULT_REACH;
   for (const v of world.vaults) {
     if (world.map.kind[v] !== Tile.Vault) continue;
     const dx = (v % world.map.width) - x;
     const dy = Math.floor(v / world.map.width) - y;
     nearest = Math.min(nearest, dx * dx + dy * dy);
   }
-  return nearest === Number.POSITIVE_INFINITY ? 0 : VAULT_PULL / (1 + Math.sqrt(nearest) / 4);
+  return VAULT_PULL * world.mods.vaultPull * (1 - Math.sqrt(nearest) / VAULT_REACH);
+}
+
+/** Extra score for digging toward the Heartstone while it still lies in the rock. */
+function heartPull(world: World, x: number, y: number): number {
+  const heart = world.heart;
+  if (heart < 0 || world.map.kind[heart] !== Tile.Heartstone) return 0;
+  const dx = (heart % world.map.width) - x;
+  const dy = Math.floor(heart / world.map.width) - y;
+  const closer = 1 - Math.sqrt(dx * dx + dy * dy) / world.heartDistance;
+  return closer > 0 ? HEART_PULL * world.mods.heartPull * closer : 0;
 }
 
 /** Damage per step a dwarf deals to a tile of this kind. */
@@ -285,6 +313,16 @@ function mine(world: World, i: number): void {
   if (!map.mine(tx, ty, minePower(world, kind))) return;
   release(world, i);
   world.events.push(SimEvent.Break, tx + 0.5, ty + 0.5, kind);
+  world.minedTiles++;
+  if (kind === Tile.Heartstone) {
+    // Off home with it, at once: the deep has noticed.
+    world.heartCarrier = i;
+    world.gainXp(HEART_XP * world.mods.xp);
+    world.threat += HEART_THREAT * world.mods.threat;
+    world.wakeTheDeep(tx + 0.5, ty + 0.5);
+    dwarves.state[i] = DwarfState.Return;
+    return;
+  }
   collect(world, i, kind, tx, ty);
   // Chain mining: the break may run on into a neighbour of the same kind.
   if (world.mods.chainChance > 0) {
@@ -302,7 +340,6 @@ function mine(world: World, i: number): void {
       break;
     }
   }
-  world.minedTiles++;
   const capacity = BAG_CAPACITY + world.mods.bagCapacity;
   dwarves.state[i] = (dwarves.bagCount[i] ?? 0) >= capacity ? DwarfState.Return : DwarfState.Idle;
 }
@@ -315,7 +352,7 @@ function collect(world: World, i: number, kind: number, x: number, y: number): v
   const distance = world.campDistance(x, y);
   if (distance > world.maxDepth) world.maxDepth = distance;
   // A vault holds exactly one scroll: no bonuses apply.
-  let units = kind === Tile.Vault ? 1 : unitsAt(distance);
+  let units = kind === Tile.Vault ? 1 : unitsAt(kind, distance);
   if (kind >= Tile.Coal && kind !== Tile.Vault) units += mods.oreUnits;
   if (kind === Tile.Gold) units += mods.goldUnits;
   if (kind === Tile.Gem) units += mods.gemUnits;
@@ -333,7 +370,7 @@ function collect(world: World, i: number, kind: number, x: number, y: number): v
 }
 
 /** Banks dwarf i's bag at the camp, with the camp upgrades that feed on it. */
-function deposit(world: World, i: number): void {
+export function deposit(world: World, i: number): void {
   const { dwarves, mods } = world;
   const coal = dwarves.bag[i * RESOURCE_COUNT + Resource.Coal] ?? 0;
   const stone = dwarves.bag[i * RESOURCE_COUNT + Resource.Stone] ?? 0;
@@ -363,6 +400,10 @@ function carryBack(world: World, i: number): void {
   const ty = Math.floor(y);
   if (flow.at(tx, ty) <= DEPOSIT_DISTANCE) {
     deposit(world, i);
+    if (i === world.heartCarrier) {
+      world.win();
+      return;
+    }
     dwarves.state[i] = world.status === "recalling" ? DwarfState.Home : DwarfState.Idle;
     return;
   }

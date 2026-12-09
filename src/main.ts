@@ -63,7 +63,7 @@ async function start(): Promise<void> {
   const mission = (): void =>
     scenes.show(
       missionScene(missionSetup(progress), display, ui, (result) => {
-        bankMission(progress, result.payout, result.scrolls, result.succeeded);
+        bankMission(progress, result.payout, result.scrolls, result.outcome === "won");
         save();
         storage.flush();
         town();

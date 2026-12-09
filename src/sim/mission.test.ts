@@ -3,9 +3,11 @@
 
 import { describe, expect, it } from "vitest";
 import { DwarfState } from "./dwarves.ts";
+import { SimEvent } from "./events.ts";
 import { generateMine } from "./generate.ts";
-import { RESOURCE_COUNT } from "./resources.ts";
-import { DANGER_TIERS, dangerTier, payoutMultiplier, STEPS_PER_SECOND, World } from "./world.ts";
+import { Resource, RESOURCE_COUNT } from "./resources.ts";
+import { Tile } from "./tilemap.ts";
+import { DANGER_TIERS, dangerTier, payoutMultiplier, RETREAT_KEEP, STEPS_PER_SECOND, waveSize, World } from "./world.ts";
 
 function mission(seed: number): World {
   const world = new World({ width: 64, height: 96, seed, offers: false });
@@ -15,7 +17,7 @@ function mission(seed: number): World {
 }
 
 function run(world: World, seconds: number): void {
-  for (let s = 0; s < seconds * STEPS_PER_SECOND && (world.status === "running" || world.status === "recalling"); s++) {
+  for (let s = 0; s < seconds * STEPS_PER_SECOND && !world.over; s++) {
     world.update();
   }
 }
@@ -33,7 +35,7 @@ describe("danger tiers", () => {
 });
 
 describe("recall", () => {
-  it("brings every dwarf home with its load and ends the mission successfully", () => {
+  it("brings every dwarf home with its load and ends the mission in a retreat", () => {
     const world = mission(1);
     world.nextWaveThreat = Number.POSITIVE_INFINITY;
     run(world, 20);
@@ -49,7 +51,7 @@ describe("recall", () => {
     }
     const mined = world.minedTiles;
     run(world, 60);
-    expect(world.status).toBe("succeeded");
+    expect(world.status).toBe("retreated");
     expect(world.minedTiles).toBe(mined);
     expect(Array.from(world.stock).reduce((a, b) => a + b, 0)).toBe(banked + carried);
     // Nothing changes after the end.
@@ -58,17 +60,20 @@ describe("recall", () => {
     expect(world.hash()).toBe(hash);
   });
 
-  it("pays the tier bonus on success and nothing on failure", () => {
-    const won = mission(2);
-    won.nextWaveThreat = Number.POSITIVE_INFINITY;
-    run(won, 90);
-    won.enqueue({ kind: "recall" });
-    run(won, 60);
-    expect(won.status).toBe("succeeded");
-    const tier = won.tier;
-    expect(tier).toBeGreaterThan(0);
-    const pay = won.payout();
-    for (let r = 0; r < RESOURCE_COUNT; r++) expect(pay[r]).toBe(Math.floor((won.stock[r] ?? 0) * payoutMultiplier(tier)));
+  it("keeps half the loot after a retreat, without the tier bonus, and nothing on failure", () => {
+    const back = mission(2);
+    back.nextWaveThreat = Number.POSITIVE_INFINITY;
+    back.mods.heartPull = 0;
+    run(back, 90);
+    back.enqueue({ kind: "recall" });
+    run(back, 60);
+    expect(back.status).toBe("retreated");
+    expect(back.tier).toBeGreaterThan(0);
+    const pay = back.payout();
+    for (let r = 0; r < RESOURCE_COUNT; r++) {
+      expect(pay[r]).toBe(r === Resource.Scroll ? 0 : Math.floor((back.stock[r] ?? 0) * RETREAT_KEEP));
+    }
+    expect(back.scrollsEarned()).toBe(0);
 
     const lost = mission(2);
     run(lost, 20 * 60);
@@ -87,7 +92,45 @@ describe("recall", () => {
       return world;
     };
     const a = play();
-    expect(["succeeded", "failed"]).toContain(a.status);
+    expect(["retreated", "failed"]).toContain(a.status);
     expect(play().hash()).toBe(a.hash());
+  });
+});
+
+describe("the Heartstone", () => {
+  it("lies in solid rock about its distance from the camp", () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const world = mission(seed);
+      expect(world.map.kind[world.heart]).toBe(Tile.Heartstone);
+      const x = world.heart % world.map.width;
+      expect(Math.abs(world.campDistance(x, (world.heart - x) / world.map.width) - world.heartDistance)).toBeLessThanOrEqual(1.5);
+    }
+  });
+
+  it("wakes the deep when broken and wins the mission at the camp, with the tier bonus", () => {
+    const world = mission(4);
+    world.nextWaveThreat = Number.POSITIVE_INFINITY;
+    let woke = -1;
+    for (let s = 0; s < 20 * 60 * STEPS_PER_SECOND && !world.over; s++) {
+      const wave = world.wave;
+      world.update();
+      for (let k = 0; k < world.events.count; k++) {
+        if (world.events.kind[k] !== SimEvent.DeepWakes) continue;
+        woke = world.step;
+        expect(world.heartCarrier).toBeGreaterThanOrEqual(0);
+        expect(world.wave).toBe(wave + 1);
+        expect(world.emerging).toBe(2 * waveSize(world.wave));
+      }
+    }
+    expect(woke).toBeGreaterThan(0);
+    expect(world.status).toBe("won");
+    expect(world.map.kind[world.heart]).toBe(Tile.Floor);
+    // Everyone climbs out with what they carried.
+    for (let i = 0; i < world.dwarves.count; i++) expect(world.dwarves.bagCount[i]).toBe(0);
+    const pay = world.payout();
+    for (let r = 0; r < RESOURCE_COUNT; r++) {
+      expect(pay[r]).toBe(r === Resource.Scroll ? 0 : Math.floor((world.stock[r] ?? 0) * payoutMultiplier(world.tier)));
+    }
+    expect(world.scrollsEarned()).toBe(world.heartScrolls + (world.stock[Resource.Scroll] ?? 0));
   });
 });

@@ -90,7 +90,7 @@ export class MissionSounds {
     if (kept && !this.kept) audio.play("mission.oathKept");
     if (world.status !== this.status) {
       if (world.status === "recalling") audio.play("mission.recall");
-      if (world.status === "succeeded") audio.play("mission.won");
+      if (world.status === "won" || world.status === "retreated") audio.play("mission.won");
       if (world.status === "failed") audio.play("mission.lost");
     }
     this.wave = world.wave;
@@ -117,7 +117,7 @@ export class MissionSounds {
           this.at(arg === 1 ? "enemy.beetle" : "enemy.goblin", x, y);
           break;
         case SimEvent.Break:
-          if (arg === Tile.Vault) {
+          if (arg === Tile.Vault || arg === Tile.Heartstone) {
             this.at("mine.vault", x, y, 1.5);
             break;
           }

@@ -23,6 +23,8 @@ export const SimEvent = {
   Emerge: 6,
   /** The camp would have fallen, but rose again. */
   SecondWind: 7,
+  /** The Heartstone was broken free and the deep woke; (x, y) is where it lay. */
+  DeepWakes: 8,
 } as const;
 export type SimEvent = (typeof SimEvent)[keyof typeof SimEvent];
 

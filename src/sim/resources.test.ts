@@ -19,9 +19,11 @@ describe("resources", () => {
   });
 
   it("yields more units further from the camp", () => {
-    expect(unitsAt(0)).toBe(1);
-    expect(unitsAt(15.9)).toBe(1);
-    expect(unitsAt(16)).toBe(2);
-    expect(unitsAt(40)).toBe(3);
+    expect(unitsAt(Tile.Gold, 0)).toBe(1);
+    expect(unitsAt(Tile.Gold, 15.9)).toBe(1);
+    expect(unitsAt(Tile.Coal, 16)).toBe(2);
+    expect(unitsAt(Tile.Gem, 40)).toBe(3);
+    // Plain stone is just stone, however far out.
+    expect(unitsAt(Tile.Rock, 40)).toBe(1);
   });
 });
