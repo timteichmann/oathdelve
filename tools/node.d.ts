@@ -5,6 +5,16 @@
 // adding @types/node, so the only packages stay vite, typescript and vitest.
 
 declare module "node:child_process" {
+  export interface ChildProcess {
+    kill(signal?: string): boolean;
+    readonly exitCode: number | null;
+    on(event: "exit", listener: (code: number | null) => void): this;
+  }
+  export function spawn(
+    command: string,
+    args: readonly string[],
+    options?: { stdio?: "ignore" | "inherit" | "pipe" | readonly ("ignore" | "pipe" | "inherit")[]; cwd?: string },
+  ): ChildProcess;
   export function execFileSync(
     file: string,
     args: readonly string[],
@@ -14,6 +24,9 @@ declare module "node:child_process" {
 
 declare module "node:fs" {
   export function readFileSync(path: string | URL, encoding: "utf8"): string;
+  export function writeFileSync(path: string | URL, data: string | Uint8Array): void;
+  export function mkdtempSync(prefix: string): string;
+  export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean; maxRetries?: number }): void;
 }
 
 declare var process: {
