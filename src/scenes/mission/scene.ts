@@ -46,7 +46,7 @@ const DEBUG_DIG = typeof location !== "undefined" && new URLSearchParams(locatio
 const BOLT_STEPS = 8;
 const FLASH_STEPS = 6;
 /** How far above a dwarf's feet its role marker floats (pixels): just over the tallest hat. */
-const MARKER_ABOVE = 29;
+const MARKER_ABOVE = 31;
 /** Most simulation steps per drawn frame: twice the fastest speed. */
 const MAX_STEPS_PER_FRAME = 2 * Math.max(...SPEEDS);
 
@@ -431,10 +431,11 @@ export function missionScene(
     }
     ctx.globalCompositeOperation = "source-over";
 
-    // Role markers over the heads of guards and prospectors, above the dark.
+    // Every dwarf's role over its head, above the dark (none once home after a retreat).
     for (let i = 0; i < dwarves.count; i++) {
-      const marker = dwarves.state[i] === DwarfState.Guard ? Marker.Guard : dwarves.prospecting[i] ? Marker.Prospector : -1;
-      if (marker < 0) continue;
+      const state = dwarves.state[i];
+      if (state === DwarfState.Home) continue;
+      const marker = state === DwarfState.Guard ? Marker.Guard : dwarves.prospecting[i] ? Marker.Prospector : Marker.Delver;
       const x = lerp(dwarves.prevX[i] ?? 0, dwarves.x[i] ?? 0, alpha);
       const y = lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha);
       const sx = camera.screenX(x * TILE_PX - MARKER_SIZE / 2);

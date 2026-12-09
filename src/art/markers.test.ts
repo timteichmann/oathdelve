@@ -11,6 +11,7 @@ describe("role markers", () => {
       for (const row of rows) expect(row).toHaveLength(MARKER_SIZE);
     }
     const silhouette = (rows: readonly string[]): string => rows.map((r) => r.replace(/[^.]/g, "#")).join("/");
-    expect(silhouette(MARKER_ROWS[0] ?? [])).not.toBe(silhouette(MARKER_ROWS[1] ?? []));
+    const shapes = MARKER_ROWS.map(silhouette);
+    expect(new Set(shapes).size).toBe(shapes.length);
   });
 });
