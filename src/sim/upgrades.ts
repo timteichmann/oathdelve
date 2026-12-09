@@ -131,29 +131,29 @@ export const UPGRADES: readonly Upgrade[] = [
   { id: "fourLeafClover", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.luck += 0.5) },
   { id: "quickLearner", rarity: Rarity.Rare, max: 1, apply: (w) => void (w.mods.extraChoices += 3) },
   // Trade-offs: one thing better, another worse. They make builds differ.
-  trade("packMules", Rarity.Common, 2, (m) => void ((m.bagCapacity += 4), (m.dwarfSpeed *= 0.85))),
+  trade("packMules", Rarity.Common, 2, (m) => void ((m.bagCapacity += 4), (m.dwarfSpeed *= 0.75))),
   trade("lightLoads", Rarity.Common, 2, (m) => void ((m.dwarfSpeed *= 1.3), (m.bagCapacity -= 2))),
   trade("blastingPowder", Rarity.Uncommon, 2, (m) => void ((m.minePower *= 1.6), (m.threat *= 1.3))),
   trade("quietFeet", Rarity.Common, 2, (m) => void ((m.threat *= 0.7), (m.minePower *= 0.8))),
   trade("hoarders", Rarity.Common, 2, (m) => void ((m.oreUnits += 2), (m.ballistaReload *= 1.25))),
   trade("tunnelVision", Rarity.Uncommon, 1, (m) => void ((m.heartPull *= 2.5), (m.yield *= 0.75))),
   trade("deepGreed", Rarity.Uncommon, 2, (m) => void ((m.goldUnits += 3), (m.gemUnits += 3), (m.waveSpacing *= 0.85))),
-  trade("glassBolts", Rarity.Uncommon, 2, (m) => void ((m.ballistaDamage += 8), (m.ballistaRange -= 2))),
-  trade("overdrawnWinches", Rarity.Common, 3, (m) => void ((m.ballistaReload *= 0.7), (m.ballistaDamage -= 2))),
+  trade("glassBolts", Rarity.Uncommon, 2, (m) => void ((m.ballistaDamage += 6), (m.ballistaRange -= 3), (m.ballistaReload *= 1.2))),
+  trade("overdrawnWinches", Rarity.Common, 3, (m) => void ((m.ballistaReload *= 0.7), (m.ballistaDamage -= 3))),
   trade("fortressMind", Rarity.Uncommon, 1, (m) => void ((m.ballistas += 1), (m.dwarfSpeed *= 0.85))),
   trade("berserkers", Rarity.Uncommon, 2, (m, w) => {
     m.guardDamage += 6;
-    w.campMaxHp = Math.max(10, Math.round(w.campMaxHp * 0.8));
+    w.campMaxHp = Math.max(10, Math.round(w.campMaxHp * 0.65));
     w.campHp = Math.min(w.campHp, w.campMaxHp);
   }),
   trade("shieldBearers", Rarity.Common, 2, (m) => void ((m.campArmor = Math.min(0.6, m.campArmor + 0.2)), (m.guardReload *= 1.3))),
   trade("ironRations", Rarity.Common, 2, (m, w) => {
     w.campMaxHp += 40;
     heal(w, 40);
-    m.minePower *= 0.85;
+    m.minePower *= 0.75;
   }),
   trade("bloodOath", Rarity.Uncommon, 1, (m) => void ((m.xp *= 1.5), (m.campArmor -= 0.25))),
-  trade("warPaint", Rarity.Uncommon, 2, (m) => void ((m.trophyBonus += 2), (m.threat *= 1.2))),
+  trade("warPaint", Rarity.Uncommon, 2, (m) => void ((m.trophyBonus += 2), (m.threat *= 1.35))),
   // Cards that only runes bring.
   {
     id: "runicBolts",
