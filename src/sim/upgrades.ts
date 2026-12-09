@@ -98,6 +98,22 @@ export const UPGRADES: readonly Upgrade[] = [
   { id: "boomBolts", rarity: Rarity.Rare, max: 2, apply: (w) => void (w.mods.splash += 0.5) },
   { id: "trophyHunters", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.trophyBonus += 1) },
   { id: "goldenBolts", rarity: Rarity.Legendary, max: 1, apply: (w) => void (w.mods.killGold += 1) },
+  // Guards.
+  { id: "shieldWall", rarity: Rarity.Common, max: 4, apply: (w) => void (w.mods.guardDamage += 3) },
+  { id: "warHorn", rarity: Rarity.Common, max: 4, apply: (w) => void (w.mods.guardReload *= 0.85) },
+  { id: "longSpears", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.guardRange += 1) },
+  {
+    id: "veterans",
+    rarity: Rarity.Rare,
+    max: 2,
+    apply: (w) => {
+      w.mods.guardDamage += 4;
+      w.mods.guardReload *= 0.8;
+    },
+  },
+  // The goal and the detours.
+  { id: "heartCompass", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.heartPull *= 1.5) },
+  { id: "dowsingRod", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.vaultPull *= 2.5) },
   // Luck.
   { id: "fourLeafClover", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.luck += 0.5) },
   { id: "quickLearner", rarity: Rarity.Rare, max: 1, apply: (w) => void (w.mods.extraChoices += 3) },
