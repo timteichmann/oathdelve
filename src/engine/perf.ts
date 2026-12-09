@@ -130,3 +130,8 @@ export const perf: PerfMonitor | undefined =
   typeof location !== "undefined" && new URLSearchParams(location.search).has("perf")
     ? new PerfMonitor()
     : undefined;
+
+/** Runs fn, timing it as `label` when the overlay is on. */
+export function measure<T>(label: string, fn: () => T): T {
+  return perf ? perf.measure(label, fn) : fn();
+}
