@@ -29,6 +29,17 @@ declare module "node:fs" {
   export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean; maxRetries?: number }): void;
 }
 
+declare module "node:zlib" {
+  export function deflateSync(data: Uint8Array, options?: { level?: number }): Uint8Array;
+  export function inflateSync(data: Uint8Array): Uint8Array;
+}
+
+declare module "node:crypto" {
+  export function createHash(algorithm: "sha256"): {
+    update(data: string | Uint8Array): { digest(encoding: "hex"): string };
+  };
+}
+
 declare var process: {
   readonly argv: readonly string[];
   readonly env: Record<string, string | undefined>;
