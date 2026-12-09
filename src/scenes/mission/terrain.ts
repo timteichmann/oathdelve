@@ -107,7 +107,8 @@ export class TerrainRenderer {
           } else {
             const bedrock = kind === Tile.Bedrock;
             put(bedrock ? TerrainCell.Bedrock + variant(x, y, 2) : TerrainCell.Rock + variant(x, y, 4), px, py);
-            if (kind !== undefined && kind >= Tile.Coal) put(TerrainCell.Ore + kind - Tile.Coal, px, py);
+            if (kind === Tile.Vault) put(TerrainCell.Vault, px, py);
+            else if (kind !== undefined && kind >= Tile.Coal) put(TerrainCell.Ore + kind - Tile.Coal, px, py);
             if (map.isOpen(x, y - 1)) put(TerrainCell.Rim, px, py);
             if (openLeft) put(TerrainCell.EdgeLeft, px, py);
             if (openRight) put(TerrainCell.EdgeRight, px, py);

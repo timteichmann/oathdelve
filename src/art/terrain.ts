@@ -29,8 +29,10 @@ export const TerrainCell = {
   Ore: 18, // 4 cells
   /** Cracks on rock being mined, light to heavy. */
   Crack: 22, // 3 cells
+  /** A sealed vault: a carved slab with a rune. */
+  Vault: 25,
 } as const;
-const CELLS = 25;
+const CELLS = 26;
 
 const T = TILE_PX;
 
@@ -162,6 +164,24 @@ export function bakeTerrainAtlas(): ImageBitmap {
         for (const [x, y, w, h] of lines.slice(0, 2 + stage * 2)) ctx.fillRect(ox + x, y, w, h);
       });
     }
+    cell(TerrainCell.Vault, (ox) => {
+      // A carved stone slab with a glowing rune in it.
+      ctx.fillStyle = "#3a3344";
+      ctx.fillRect(ox + 2, 1, 12, 9);
+      ctx.fillStyle = "#56506a";
+      ctx.fillRect(ox + 3, 2, 10, 7);
+      ctx.fillStyle = "#2a2433";
+      ctx.fillRect(ox + 2, 10, 12, 1);
+      ctx.fillStyle = "#7ff0e8";
+      // The rune: a stave with two branches.
+      ctx.fillRect(ox + 8, 3, 1, 5);
+      ctx.fillRect(ox + 6, 4, 1, 1);
+      ctx.fillRect(ox + 7, 5, 1, 1);
+      ctx.fillRect(ox + 9, 5, 1, 1);
+      ctx.fillRect(ox + 10, 4, 1, 1);
+      ctx.fillStyle = "#e8fffc";
+      ctx.fillRect(ox + 8, 5, 1, 1);
+    });
     cell(TerrainCell.FloorShadowRight, (ox) => {
       ctx.fillStyle = "rgba(10, 6, 12, 0.3)";
       ctx.fillRect(ox + T - 2, 0, 2, T);
