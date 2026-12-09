@@ -8,8 +8,17 @@
 
 type Raw = Record<string, unknown>;
 
-/** Steps by the version they upgrade from. Version 1 is the first; none yet. */
-const STEPS: Readonly<Record<number, (save: Raw) => Raw>> = {};
+/** Steps by the version they upgrade from. Version 1 is the first. */
+const STEPS: Readonly<Record<number, (save: Raw) => Raw>> = {
+  // 1 → 2: runes got ranks; every rune inscribed before is rank 1.
+  1: (save) => ({
+    ...save,
+    version: 2,
+    runes: Array.isArray(save["runes"])
+      ? Object.fromEntries(save["runes"].filter((id): id is string => typeof id === "string").map((id) => [id, 1]))
+      : save["runes"],
+  }),
+};
 
 /** Brings raw saved JSON up to the current version (unknown shapes pass through). */
 export function migrate(raw: unknown): unknown {

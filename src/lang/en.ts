@@ -111,6 +111,8 @@ export const EN = {
   "town.inscribeRune": "Inscribe for {cost} scrolls",
   "town.inscribeRune1": "Inscribe for 1 scroll",
   "town.takeRune": "Take it along",
+  "town.runeRank": "Rank {rank} of {max}: {strength} times as strong.",
+  "town.deepenRune": "Deepen to {rank}: {cost} scrolls",
   "town.leaveRune": "Leave it at home",
   "town.take": "take",
   "building.hall.name": "Town Hall",

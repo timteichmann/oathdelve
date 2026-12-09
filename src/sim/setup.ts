@@ -6,7 +6,7 @@
 
 import { depthRules } from "./depths.ts";
 import { generateMine, type MineLayout } from "./generate.ts";
-import { runeById } from "./runes.ts";
+import { runeById, runeStrength } from "./runes.ts";
 import { World } from "./world.ts";
 
 export interface MissionSetup {
@@ -18,8 +18,8 @@ export interface MissionSetup {
   readonly hall: number;
   readonly smithy: number;
   readonly smelter: number;
-  /** Rune ids in the loadout. */
-  readonly runes: readonly string[];
+  /** Runes in the loadout, with their ranks. */
+  readonly runes: readonly { readonly id: string; readonly rank: number }[];
 }
 
 export const MAP_WIDTH = 64;
@@ -55,10 +55,10 @@ export function startMission(setup: MissionSetup, offers = true): { world: World
   world.mods.ballistaDamage += SMELTER_BOLTS * setup.smelter;
   world.mods.ballistas += SMELTER_BALLISTAS.filter((level) => setup.smelter >= level).length;
   world.campHp = world.campMaxHp;
-  for (const id of setup.runes) {
+  for (const { id, rank } of setup.runes) {
     const rune = runeById(id);
-    if (!rune) continue;
-    rune.apply(world);
+    if (!rune || rank < 1) continue;
+    rune.apply(world, runeStrength(rank));
     world.runes.push(id);
   }
   return { world, layout };

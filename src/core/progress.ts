@@ -7,9 +7,10 @@
 // back to defaults field by field, so a damaged save never breaks the game.
 
 import { MAX_DEPTH } from "../sim/depths.ts";
+import { MAX_RANK } from "../sim/runes.ts";
 import { migrate } from "./legacy.ts";
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 /** Goods kept in the town: the mission resources plus refined steel. */
 export const GOODS = ["stone", "coal", "iron", "gold", "gems", "trophies", "steel"] as const;
@@ -25,8 +26,8 @@ export interface Progress {
   scrolls: number;
   /** Building levels; 0 means not built yet. */
   buildings: Record<BuildingId, number>;
-  /** Runes inscribed at the rune stone, and those taken on the next mission. */
-  runes: string[];
+  /** Runes inscribed at the rune stone, by id, with their ranks (1 and up); and those taken on the next mission. */
+  runes: Record<string, number>;
   loadout: string[];
   missions: number;
   successes: number;
@@ -43,7 +44,7 @@ export function newProgress(): Progress {
     goods: { stone: 0, coal: 0, iron: 0, gold: 0, gems: 0, trophies: 0, steel: 0 },
     scrolls: 0,
     buildings: { hall: 1, smithy: 0, smelter: 0, runestone: 0, tavern: 0 },
-    runes: [],
+    runes: {},
     loadout: [],
     missions: 0,
     successes: 0,
@@ -69,7 +70,11 @@ export function parseProgress(raw: unknown): Progress {
   const data = record(migrate(raw));
   const goods = record(data["goods"]);
   const buildings = record(data["buildings"]);
-  const runes = [...new Set(strings(data["runes"]))];
+  const runes: Record<string, number> = {};
+  for (const [id, rank] of Object.entries(record(data["runes"]))) {
+    const r = count(rank, 0, MAX_RANK);
+    if (r > 0) runes[id] = r;
+  }
   const depth = Math.max(1, count(data["depth"], 1, MAX_DEPTH));
   return {
     version: SAVE_VERSION,
@@ -79,7 +84,7 @@ export function parseProgress(raw: unknown): Progress {
       BUILDINGS.map((b) => [b, count(buildings[b], base.buildings[b], 20)]),
     ) as Record<BuildingId, number>,
     runes,
-    loadout: [...new Set(strings(data["loadout"]))].filter((r) => runes.includes(r)),
+    loadout: [...new Set(strings(data["loadout"]))].filter((r) => r in runes),
     missions: count(data["missions"], 0),
     successes: count(data["successes"], 0),
     depth,

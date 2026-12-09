@@ -9,18 +9,18 @@
 //   node tools/progression.ts [--runs 400] [--seed 1] [--every 25]
 
 import { newProgress, type Progress, BUILDINGS } from "../src/core/progress.ts";
-import { bankMission, buildingDef, chooseDive, inscribe, loadoutSlots, missionSetup, smelt, toggleLoadout, upgradeBuilding } from "../src/core/town.ts";
+import { bankMission, buildingDef, chooseDive, inscribe, loadoutSlots, missionSetup, smelt, nextRankCost, runeRank, toggleLoadout, upgradeBuilding } from "../src/core/town.ts";
 import { MAX_DEPTH } from "../src/sim/depths.ts";
-import { RUNES } from "../src/sim/runes.ts";
+import { MAX_RANK, RUNES } from "../src/sim/runes.ts";
 import { BEST_GUARDS, play } from "./balance.ts";
 
 /** Runes the player likes to take along, best first. */
 const FAVOURITE_RUNES = ["uruz", "algiz", "thurisaz", "berkano", "jera", "othala", "isa", "raido", "fehu", "kenaz"];
 const STRATEGY_CYCLE = ["rush", "fortress", "warband"];
 
-/** Whether everything in the town is built to the top and every rune inscribed. */
+/** Whether everything in the town is built to the top and every rune at its highest rank. */
 export function complete(progress: Progress): boolean {
-  return BUILDINGS.every((id) => progress.buildings[id] >= buildingDef(id).maxLevel) && RUNES.every((r) => progress.runes.includes(r.id));
+  return BUILDINGS.every((id) => progress.buildings[id] >= buildingDef(id).maxLevel) && RUNES.every((r) => runeRank(progress, r.id) >= MAX_RANK);
 }
 
 /** Smelts only the steel the next smithy level still lacks, keeping iron for building. */
@@ -49,7 +49,15 @@ export function spend(progress: Progress): void {
     const order = BUILDINGS.slice().sort((a, b) => progress.buildings[a] / buildingDef(a).maxLevel - progress.buildings[b] / buildingDef(b).maxLevel);
     if (!order.some((id) => upgradeBuilding(progress, id))) break;
   }
-  for (const id of FAVOURITE_RUNES) inscribe(progress, id);
+  // Inscribe or deepen the favourites, cheapest step first, while scrolls last.
+  for (;;) {
+    let best: string | undefined;
+    for (const id of FAVOURITE_RUNES) {
+      const cost = nextRankCost(progress, id);
+      if (cost !== undefined && cost <= progress.scrolls && (best === undefined || cost < (nextRankCost(progress, best) ?? Infinity))) best = id;
+    }
+    if (best === undefined || !inscribe(progress, best)) break;
+  }
   progress.loadout = [];
   for (const id of FAVOURITE_RUNES) if (progress.loadout.length < loadoutSlots(progress)) toggleLoadout(progress, id);
 }
@@ -82,7 +90,7 @@ if (process.argv[1]?.endsWith("progression.ts")) {
     if (run % every === 0 || complete(progress)) {
       const b = BUILDINGS.map((id) => `${id} ${progress.buildings[id]}`).join(", ");
       console.log(
-        `run ${String(run).padStart(3)} (${(seconds / 3600).toFixed(1)} h below): depth ${progress.depth}/${MAX_DEPTH}, wins ${progress.successes}, ${b}, runes ${progress.runes.length}/${RUNES.length}, scrolls ${progress.scrolls}`,
+        `run ${String(run).padStart(3)} (${(seconds / 3600).toFixed(1)} h below): depth ${progress.depth}/${MAX_DEPTH}, wins ${progress.successes}, ${b}, rune ranks ${RUNES.reduce((n, r) => n + runeRank(progress, r.id), 0)}/${RUNES.length * MAX_RANK}, scrolls ${progress.scrolls}`,
       );
       const g = progress.goods;
       console.log(`         stores: stone ${g.stone} coal ${g.coal} iron ${g.iron} gold ${g.gold} gems ${g.gems} trophies ${g.trophies} steel ${g.steel}`);

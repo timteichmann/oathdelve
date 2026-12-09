@@ -18,6 +18,8 @@ import {
   chooseDive,
   inscribe,
   loadoutSlots,
+  nextRankCost,
+  runeRank,
   SMELT_COAL,
   SMELT_IRON,
   smelt,
@@ -27,7 +29,8 @@ import {
   upgradeBuilding,
 } from "../../core/town.ts";
 import { type StringKey, t } from "../../lang/index.ts";
-import { RUNES } from "../../sim/runes.ts";
+import { MAX_RANK, RUNES, runeStrength } from "../../sim/runes.ts";
+import { roman } from "../mission/hud.ts";
 import { type GameMenu, MENU_RESERVE } from "../ui/menu.ts";
 import { type Panels, THEMES } from "../ui/panels.ts";
 import { Mode, Particles } from "../../fx/particles.ts";
@@ -191,8 +194,16 @@ export function townScene(
     }
     const runeRows = id === "runestone" && level > 0 ? RUNES.length : 0;
     const selected = runeRows > 0 ? RUNES.find((r) => r.id === selectedRune) : undefined;
-    const runeText = selected ? font.wrap(t(`rune.${selected.id}.text` as StringKey), inner.w) : [];
-    const buttonsH = 26 + (id === "smelter" && level > 0 ? 26 : 0) + (selected ? 26 : 0);
+    const selectedRank = selected ? runeRank(progress, selected.id) : 0;
+    const deepenCost = selected ? nextRankCost(progress, selected.id) : undefined;
+    const runeText = selected
+      ? [
+          ...font.wrap(t(`rune.${selected.id}.text` as StringKey), inner.w),
+          ...(selectedRank > 0 ? font.wrap(t("town.runeRank", { rank: roman(selectedRank), max: roman(MAX_RANK), strength: runeStrength(selectedRank) }), inner.w) : []),
+        ]
+      : [];
+    const deepenButton = selectedRank > 0 && deepenCost !== undefined;
+    const buttonsH = 26 + (id === "smelter" && level > 0 ? 26 : 0) + (selected ? 26 : 0) + (deepenButton ? 26 : 0);
     const runesH = runeRows > 0 ? (runeRows + 1) * LINE + 4 + (runeText.length > 0 ? runeText.length * LINE + 4 : 0) : 0;
     const h = body.length * LINE + runesH + buttonsH + 2 * inner.y + 22;
     const x = Math.floor((width - w) / 2);
@@ -208,10 +219,15 @@ export function townScene(
       text(ctx, t("town.runes", { slots: loadoutSlots(progress) }), x + inner.x, ty, "accent");
       ty += LINE;
       for (const rune of RUNES) {
-        const owned = progress.runes.includes(rune.id);
+        const rank = runeRank(progress, rune.id);
+        const owned = rank > 0;
         const taken = progress.loadout.includes(rune.id);
         const name = t(`rune.${rune.id}.name` as StringKey);
-        const state = owned ? t(taken ? "town.taken" : "town.take") : rune.cost === 1 ? t("town.inscribe1") : t("town.inscribe", { cost: rune.cost });
+        const state = owned
+          ? `${roman(rank)} ${t(taken ? "town.taken" : "town.take")}`
+          : rune.cost === 1
+            ? t("town.inscribe1")
+            : t("town.inscribe", { cost: rune.cost });
         const affordable = owned || progress.scrolls >= rune.cost;
         const isSelected = rune.id === selectedRune;
         if (isSelected) {
@@ -241,7 +257,7 @@ export function townScene(
     ty += 4;
     const bw = w - 2 * inner.x;
     if (selected) {
-      const owned = progress.runes.includes(selected.id);
+      const owned = selectedRank > 0;
       const taken = progress.loadout.includes(selected.id);
       const label = !owned
         ? selected.cost === 1
@@ -261,6 +277,17 @@ export function townScene(
           }
         : undefined);
       ty += 26;
+      if (deepenButton) {
+        const label = t("town.deepenRune", { rank: roman(selectedRank + 1), cost: deepenCost });
+        button(ctx, label, x + inner.x, ty, bw, "accent", progress.scrolls >= deepenCost
+          ? () => {
+              const done = inscribe(progress, selected.id);
+              result(done, "town.inscribe");
+              if (done) changed();
+            }
+          : undefined);
+        ty += 26;
+      }
     }
     if (id === "smelter" && level > 0) {
       button(ctx, t("town.smelt"), x + inner.x, ty, bw, "accent", () => {

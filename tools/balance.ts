@@ -4,7 +4,7 @@
 // Headless balance runs: plays many missions with simple automatic
 // players and prints how they went, to tune the numbers against.
 //
-//   node tools/balance.ts [--seeds 20] [--depth 1] [--town 0] [--runes a,b]
+//   node tools/balance.ts [--seeds 20] [--depth 1] [--town 0] [--runes uruz:2,algiz]
 //                         [--strategies rush,fortress] [--guards best,none,fixed,adaptive]
 //
 // --town n stands for a town n tenths of the way to its fullest (see townAt).
@@ -141,7 +141,11 @@ if (process.argv[1]?.endsWith("balance.ts")) {
   const base = {
     ...townAt(Number(opts.get("town") ?? 0)),
     depth: Number(opts.get("depth") ?? 1),
-    runes: (opts.get("runes") ?? "").split(",").filter(Boolean),
+    // Runes as id or id:rank.
+    runes: (opts.get("runes") ?? "")
+      .split(",")
+      .filter(Boolean)
+      .map((r) => ({ id: r.split(":")[0] ?? r, rank: Number(r.split(":")[1] ?? 1) })),
   };
   const strategies = (opts.get("strategies") ?? Object.keys(STRATEGIES).join(",")).split(",");
   const guards = (opts.get("guards") ?? "best").split(",");

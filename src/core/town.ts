@@ -7,7 +7,7 @@
 
 import { MAX_DEPTH } from "../sim/depths.ts";
 import { Resource } from "../sim/resources.ts";
-import { runeById } from "../sim/runes.ts";
+import { MAX_RANK, rankCost, runeById } from "../sim/runes.ts";
 import type { MissionSetup } from "../sim/setup.ts";
 import type { BuildingId, Good, Progress } from "./progress.ts";
 
@@ -91,12 +91,24 @@ export function smelt(progress: Progress): number {
   return steel;
 }
 
-/** Inscribes a rune with Oath scrolls. Returns true on success. */
-export function inscribe(progress: Progress, id: string): boolean {
+/** A rune's rank in the town (0 if not inscribed yet). */
+export function runeRank(progress: Progress, id: string): number {
+  return progress.runes[id] ?? 0;
+}
+
+/** Scrolls to inscribe a rune or deepen it by one rank, or undefined at its highest rank. */
+export function nextRankCost(progress: Progress, id: string): number | undefined {
   const rune = runeById(id);
-  if (!rune || progress.buildings.runestone === 0 || progress.runes.includes(id) || progress.scrolls < rune.cost) return false;
-  progress.scrolls -= rune.cost;
-  progress.runes.push(id);
+  const rank = runeRank(progress, id);
+  return rune && rank < MAX_RANK ? rankCost(rune, rank + 1) : undefined;
+}
+
+/** Inscribes a rune with Oath scrolls, or deepens it by one rank. Returns true on success. */
+export function inscribe(progress: Progress, id: string): boolean {
+  const cost = nextRankCost(progress, id);
+  if (cost === undefined || progress.buildings.runestone === 0 || progress.scrolls < cost) return false;
+  progress.scrolls -= cost;
+  progress.runes[id] = runeRank(progress, id) + 1;
   return true;
 }
 
@@ -112,7 +124,7 @@ export function toggleLoadout(progress: Progress, id: string): boolean {
     progress.loadout.splice(at, 1);
     return true;
   }
-  if (!progress.runes.includes(id) || progress.loadout.length >= loadoutSlots(progress)) return false;
+  if (runeRank(progress, id) === 0 || progress.loadout.length >= loadoutSlots(progress)) return false;
   progress.loadout.push(id);
   return true;
 }
@@ -128,7 +140,7 @@ export function missionSetup(progress: Progress): MissionSetup {
     hall: progress.buildings.hall,
     smithy: progress.buildings.smithy,
     smelter: progress.buildings.smelter,
-    runes: progress.loadout.slice(0, loadoutSlots(progress)),
+    runes: progress.loadout.slice(0, loadoutSlots(progress)).map((id) => ({ id, rank: runeRank(progress, id) })),
   };
 }
 

@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { migrateWith } from "./legacy.ts";
+import { MAX_RANK } from "../sim/runes.ts";
 import { newProgress, parseProgress } from "./progress.ts";
 
 describe("parseProgress", () => {
@@ -16,7 +17,7 @@ describe("parseProgress", () => {
     p.goods.gold = 42;
     p.scrolls = 3;
     p.buildings.smithy = 2;
-    p.runes = ["haste", "warding"];
+    p.runes = { haste: 2, warding: 1 };
     p.loadout = ["haste"];
     p.missions = 7;
     p.nextSeed = 99;
@@ -28,7 +29,7 @@ describe("parseProgress", () => {
       goods: { gold: -5, iron: "lots", stone: 12.7, mithril: 3 },
       scrolls: Number.NaN,
       buildings: { hall: 0, smithy: 99 },
-      runes: ["haste", 3, "haste"],
+      runes: { haste: 2, warding: "x", ward: 0, deep: 99 },
       loadout: ["haste", "unknown"],
       nextSeed: 0,
     });
@@ -39,13 +40,22 @@ describe("parseProgress", () => {
     expect(p.scrolls).toBe(0);
     expect(p.buildings.hall).toBe(0);
     expect(p.buildings.smithy).toBe(20);
-    expect(p.runes).toEqual(["haste"]);
+    expect(p.runes).toEqual({ haste: 2, deep: MAX_RANK });
     expect(p.loadout).toEqual(["haste"]);
     expect(p.nextSeed).toBe(1);
   });
 });
 
 describe("migrations", () => {
+  it("give runes inscribed before ranks rank 1 (version 1 to 2)", () => {
+    const old = { version: 1, scrolls: 2, runes: ["algiz", "uruz", 7], loadout: ["uruz"] };
+    const p = parseProgress(old);
+    expect(p.version).toBe(2);
+    expect(p.runes).toEqual({ algiz: 1, uruz: 1 });
+    expect(p.loadout).toEqual(["uruz"]);
+    expect(p.scrolls).toBe(2);
+  });
+
   it("run step by step from the save's version", () => {
     const steps = {
       1: (s: Record<string, unknown>) => ({ ...s, version: 2, gold: s["coins"] }),

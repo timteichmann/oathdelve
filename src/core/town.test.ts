@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
-import { RUNES } from "../sim/runes.ts";
+import { MAX_RANK, RUNES } from "../sim/runes.ts";
 import { MAX_DEPTH } from "../sim/depths.ts";
 import { newProgress, parseProgress } from "./progress.ts";
 import {
@@ -14,6 +14,8 @@ import {
   grow,
   inscribe,
   missionSetup,
+  nextRankCost,
+  runeRank,
   smelt,
   toggleLoadout,
   upgradeBlock,
@@ -59,23 +61,32 @@ describe("smelting", () => {
 });
 
 describe("runes", () => {
-  it("are inscribed with scrolls at a rune stone, once each", () => {
+  it("are inscribed with scrolls at a rune stone, then deepened rank by rank", () => {
     const p = newProgress();
     const rune = RUNES[0];
     if (!rune) throw new Error("no runes");
-    p.scrolls = 10;
+    p.scrolls = 100;
     expect(inscribe(p, rune.id)).toBe(false);
     p.buildings.runestone = 1;
-    expect(inscribe(p, rune.id)).toBe(true);
-    expect(p.scrolls).toBe(10 - rune.cost);
+    let spent = 0;
+    for (let rank = 1; rank <= MAX_RANK; rank++) {
+      expect(nextRankCost(p, rune.id)).toBe(rune.cost * rank);
+      expect(inscribe(p, rune.id)).toBe(true);
+      spent += rune.cost * rank;
+      expect(runeRank(p, rune.id)).toBe(rank);
+    }
+    expect(p.scrolls).toBe(100 - spent);
+    expect(nextRankCost(p, rune.id)).toBeUndefined();
     expect(inscribe(p, rune.id)).toBe(false);
     expect(inscribe(p, "nonsense")).toBe(false);
+    p.scrolls = 0;
+    expect(inscribe(p, "uruz")).toBe(false);
   });
 
   it("fill as many loadout slots as the rune stone has levels", () => {
     const p = newProgress();
     p.buildings.runestone = 1;
-    p.runes = ["raido", "algiz"];
+    p.runes = { raido: 1, algiz: 3 };
     expect(toggleLoadout(p, "raido")).toBe(true);
     expect(toggleLoadout(p, "algiz")).toBe(false);
     expect(toggleLoadout(p, "raido")).toBe(true);
@@ -90,9 +101,9 @@ describe("missions", () => {
     p.buildings.tavern = 2;
     p.buildings.smithy = 1;
     p.buildings.runestone = 1;
-    p.runes = ["algiz"];
+    p.runes = { algiz: 3 };
     p.loadout = ["algiz"];
-    expect(missionSetup(p)).toEqual({ seed: 1, depth: 1, dwarves: BASE_DWARVES + 2, hall: 1, smithy: 1, smelter: 0, runes: ["algiz"] });
+    expect(missionSetup(p)).toEqual({ seed: 1, depth: 1, dwarves: BASE_DWARVES + 2, hall: 1, smithy: 1, smelter: 0, runes: [{ id: "algiz", rank: 3 }] });
     bankMission(p, [10, 2, 3, 4, 5, 6, 7], 2, true);
     expect(p.goods).toMatchObject({ stone: 10, coal: 2, iron: 3, gold: 4, gems: 5, trophies: 6 });
     expect(p.scrolls).toBe(2);
