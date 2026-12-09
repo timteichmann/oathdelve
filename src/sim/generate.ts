@@ -27,6 +27,10 @@ export const ORE_TIERS: readonly { readonly kind: TileKind; readonly minDistance
   { kind: Tile.Gem, minDistance: 28, weight: 1 },
 ];
 
+/** Sealed vaults per mine, and how far from the camp they lie at least. */
+export const VAULTS = 2;
+export const VAULT_DISTANCE = 30;
+
 export function generateMine(world: World, tunnels = 5, veins = 80): MineLayout {
   const { map, rng } = world;
   const w = map.width;
@@ -99,6 +103,20 @@ export function generateMine(world: World, tunnels = 5, veins = 80): MineLayout 
       }
     }
   }
+  // Sealed vaults, far out in solid rock.
+  const vaults: number[] = [];
+  for (let tries = 0; tries < 2000 && vaults.length < VAULTS; tries++) {
+    const x = 2 + rng.int(w - 4);
+    const y = 2 + rng.int(h - 4);
+    const dx = x - campX;
+    const dy = y - campY;
+    if (dx * dx + dy * dy < VAULT_DISTANCE * VAULT_DISTANCE) continue;
+    if (map.kind[map.index(x, y)] === Tile.Floor) continue;
+    if (vaults.some((v) => Math.abs((v % w) - x) + Math.abs(Math.floor(v / w) - y) < 20)) continue;
+    map.set(x, y, Tile.Vault);
+    vaults.push(map.index(x, y));
+  }
+  world.vaults = vaults;
   world.campX = campX;
   world.campY = campY;
   world.spawnPoints = spawnPoints;

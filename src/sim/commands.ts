@@ -11,7 +11,9 @@ export type Command =
   /** Call the dwarves back up the shaft: the mission ends once all are back. */
   | { readonly kind: "recall" }
   /** Take card `option` of the current level-up offer. */
-  | { readonly kind: "choose"; readonly option: number };
+  | { readonly kind: "choose"; readonly option: number }
+  /** Swear Oath `option` of the offered three. */
+  | { readonly kind: "swear"; readonly option: number };
 
 export interface LoggedCommand {
   readonly step: number;

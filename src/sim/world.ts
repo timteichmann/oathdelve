@@ -12,6 +12,8 @@ import { damageEnemy, Defense, updateDefense } from "./defense.ts";
 import { allHome, Dwarves, recallDwarves, updateDwarves } from "./dwarves.ts";
 import { Enemies, ENEMY_KINDS } from "./enemies.ts";
 import { baseMods, type Mods } from "./mods.ts";
+import { type Oath, oathKept } from "./oaths.ts";
+import { Resource } from "./resources.ts";
 import { choose, makeOffer, UPGRADES } from "./upgrades.ts";
 import { FLOW_DX, FLOW_DY, FlowField } from "./flow.ts";
 import { SpatialGrid } from "./grid.ts";
@@ -120,6 +122,14 @@ export class World {
   readonly picks: number[] = [];
   /** Separate stream for offers, so cards never change the rest of the simulation. */
   readonly choiceRng: Rng;
+  readonly oathRng: Rng;
+  /** Oaths to choose from before the mission starts; it waits until one is sworn. */
+  oathOffer: Oath[] = [];
+  oath: Oath | undefined;
+  /** Tile indices of the sealed vaults. */
+  vaults: readonly number[] = [];
+  /** Furthest from the camp a tile was mined, in tiles. */
+  maxDepth = 0;
   private regenAccumulator = 0;
   private readonly offers: boolean;
   /** Stone banked toward the next wall point (stone walls upgrade). */
@@ -165,6 +175,7 @@ export class World {
     this.rng = new Rng(options.seed);
     this.choiceRng = new Rng((options.seed ^ 0x5bd1e995) >>> 0);
     this.offers = options.offers ?? true;
+    this.oathRng = new Rng((options.seed ^ 0x27d4eb2f) >>> 0);
     this.nextVx = new Float64Array(capacity);
     this.nextVy = new Float64Array(capacity);
   }
@@ -181,7 +192,14 @@ export class World {
   payout(): Int32Array {
     const factor =
       this.status === "succeeded" ? payoutMultiplier(this.tier) : this.status === "failed" ? FAILURE_KEEP : 1;
-    return this.stock.map((units) => Math.floor(units * factor));
+    // Scrolls are counted, not multiplied (see scrollsEarned).
+    return this.stock.map((units, r) => (r === Resource.Scroll ? 0 : Math.floor(units * factor)));
+  }
+
+  /** Oath scrolls this mission brings home: the kept Oath's plus those found in vaults. */
+  scrollsEarned(): number {
+    if (this.status !== "succeeded") return 0;
+    return (oathKept(this) ? (this.oath?.scrolls ?? 0) : 0) + (this.stock[Resource.Scroll] ?? 0);
   }
 
   /** Straight-line distance of tile (x, y) from the camp, in tiles. */
@@ -223,8 +241,8 @@ export class World {
     if (this.status === "succeeded" || this.status === "failed") return;
     const { enemies, flow, grid, map, mods } = this;
     this.applyCommands();
-    // A level-up waits for its choice: the mission pauses meanwhile.
-    if (this.offer.length > 0) return;
+    // An Oath to swear or a level-up to choose: the mission waits meanwhile.
+    if (this.oathOffer.length > 0 || this.offer.length > 0) return;
     if (this.status === "running") {
       const minutes = this.step / (60 * STEPS_PER_SECOND);
       this.threat += (DEEP_STIRS * (1 + minutes)) / STEPS_PER_SECOND;
@@ -361,6 +379,11 @@ export class World {
         recallDwarves(this);
       } else if (command.kind === "choose") {
         if (!choose(this, command.option)) continue;
+      } else if (command.kind === "swear") {
+        const oath = this.oathOffer[command.option];
+        if (!oath) continue;
+        this.oath = oath;
+        this.oathOffer = [];
       }
       this.log.push({ step: this.step, command });
     }
@@ -404,6 +427,7 @@ export class World {
     mix(this.dwarves.state.subarray(0, d));
     mix(new Uint8Array(this.stock.buffer));
     mix(new Uint8Array(this.stacks.buffer));
+    mix(new TextEncoder().encode(JSON.stringify([this.oath ?? null, this.oathOffer])));
     mix(new Uint8Array(new Int32Array(this.offer).buffer));
     mix(this.map.kind);
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));

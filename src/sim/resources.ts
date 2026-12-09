@@ -15,9 +15,11 @@ export const Resource = {
   Gem: 4,
   /** Dropped by enemies. */
   Trophy: 5,
+  /** Found in sealed vaults; fuels rune magic in the town. */
+  Scroll: 6,
 } as const;
 export type ResourceKind = (typeof Resource)[keyof typeof Resource];
-export const RESOURCE_COUNT = 6;
+export const RESOURCE_COUNT = 7;
 
 export interface TileYield {
   readonly resource: ResourceKind;
@@ -35,6 +37,7 @@ const YIELDS: Partial<Record<TileKind, TileYield>> = {
   [Tile.Iron]: { resource: Resource.Iron, value: 5, xp: 4, threat: 2 },
   [Tile.Gold]: { resource: Resource.Gold, value: 12, xp: 8, threat: 3 },
   [Tile.Gem]: { resource: Resource.Gem, value: 20, xp: 12, threat: 4 },
+  [Tile.Vault]: { resource: Resource.Scroll, value: 80, xp: 30, threat: 15 },
 };
 
 /** The yield of mining a tile of this kind, or undefined if it yields nothing. */

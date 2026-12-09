@@ -36,6 +36,8 @@ export const BAG_CAPACITY = 4;
 const SEARCH_COST = 900;
 /** Score per tile of distance from the camp, so the mine grows outward. */
 const EXPLORE_BONUS = 0.1;
+/** Pull toward sealed vaults: extra reward that fades with distance to the nearest. */
+const VAULT_PULL = 6;
 /** Flow distance to the camp at which a returning dwarf banks its bag. */
 const DEPOSIT_DISTANCE = 30;
 /** Steps an idle dwarf waits before looking again when nothing was found. */
@@ -174,7 +176,8 @@ export function chooseWork(world: World, i: number): boolean {
       const found = yieldOf(map.kind[rock] ?? 0);
       if (!found) continue;
       const distance = world.campDistance(rx, ry);
-      const reward = found.value * unitsAt(distance) + EXPLORE_BONUS * distance;
+      const units = map.kind[rock] === Tile.Vault ? 1 : unitsAt(distance);
+      const reward = found.value * units + EXPLORE_BONUS * distance + vaultPull(world, rx, ry);
       const mineSeconds = (map.hp[rock] ?? 0) / minePower(world, map.kind[rock] ?? 0) / 60;
       const score = reward / (walkSeconds + mineSeconds + 1);
       // Strictly better only: ties keep the earlier (cheaper) candidate.
@@ -194,6 +197,18 @@ export function chooseWork(world: World, i: number): boolean {
   dwarves.pathPos[i] = 0;
   dwarves.state[i] = length === 0 ? DwarfState.Mine : DwarfState.Walk;
   return true;
+}
+
+/** Extra score for digging toward the nearest unopened vault. */
+function vaultPull(world: World, x: number, y: number): number {
+  let nearest = Number.POSITIVE_INFINITY;
+  for (const v of world.vaults) {
+    if (world.map.kind[v] !== Tile.Vault) continue;
+    const dx = (v % world.map.width) - x;
+    const dy = Math.floor(v / world.map.width) - y;
+    nearest = Math.min(nearest, dx * dx + dy * dy);
+  }
+  return nearest === Number.POSITIVE_INFINITY ? 0 : VAULT_PULL / (1 + Math.sqrt(nearest) / 4);
 }
 
 /** Damage per step a dwarf deals to a tile of this kind. */
@@ -294,16 +309,19 @@ function collect(world: World, i: number, kind: number, x: number, y: number): v
   const found = yieldOf(kind);
   if (!found) return;
   const { dwarves, mods, rng } = world;
-  let units = unitsAt(world.campDistance(x, y));
-  if (kind >= Tile.Coal) units += mods.oreUnits;
+  const distance = world.campDistance(x, y);
+  if (distance > world.maxDepth) world.maxDepth = distance;
+  // A vault holds exactly one scroll: no bonuses apply.
+  let units = kind === Tile.Vault ? 1 : unitsAt(distance);
+  if (kind >= Tile.Coal && kind !== Tile.Vault) units += mods.oreUnits;
   if (kind === Tile.Gold) units += mods.goldUnits;
   if (kind === Tile.Gem) units += mods.gemUnits;
-  if (mods.yield !== 1) {
+  if (mods.yield !== 1 && kind !== Tile.Vault) {
     const exact = units * mods.yield;
     units = Math.floor(exact);
     if (exact > units && rng.chance(exact - units)) units++;
   }
-  if (mods.luckyChance > 0 && rng.chance(mods.luckyChance)) units *= 2;
+  if (mods.luckyChance > 0 && kind !== Tile.Vault && rng.chance(mods.luckyChance)) units *= 2;
   dwarves.bag[i * RESOURCE_COUNT + found.resource] = (dwarves.bag[i * RESOURCE_COUNT + found.resource] ?? 0) + units;
   dwarves.bagCount[i] = (dwarves.bagCount[i] ?? 0) + units;
   world.unitsMined += units;

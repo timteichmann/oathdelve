@@ -15,6 +15,8 @@ export const Tile = {
   Iron: 4,
   Gold: 5,
   Gem: 6,
+  /** A sealed vault holding an Oath scroll. */
+  Vault: 7,
 } as const;
 export type TileKind = (typeof Tile)[keyof typeof Tile];
 
@@ -27,6 +29,7 @@ const HIT_POINTS: Record<TileKind, number> = {
   [Tile.Iron]: 180,
   [Tile.Gold]: 240,
   [Tile.Gem]: 320,
+  [Tile.Vault]: 400,
 };
 
 /** Hit points of a fresh tile of this kind (0 = not mineable). */
