@@ -5,12 +5,16 @@
 // change is appended to a change log, so the flow field, the lighting and
 // the renderer can each catch up on what changed since they last looked.
 
-/** Tile kinds. Content (ores etc.) will add more. */
+/** Tile kinds. */
 export const Tile = {
   Floor: 0,
   Rock: 1,
   /** Cannot be mined: the edge of the world. */
   Bedrock: 2,
+  Coal: 3,
+  Iron: 4,
+  Gold: 5,
+  Gem: 6,
 } as const;
 export type TileKind = (typeof Tile)[keyof typeof Tile];
 
@@ -19,6 +23,10 @@ const HIT_POINTS: Record<TileKind, number> = {
   [Tile.Floor]: 0,
   [Tile.Rock]: 100,
   [Tile.Bedrock]: 0,
+  [Tile.Coal]: 120,
+  [Tile.Iron]: 180,
+  [Tile.Gold]: 240,
+  [Tile.Gem]: 320,
 };
 
 export class TileMap {
@@ -49,6 +57,11 @@ export class TileMap {
   /** Whether units can walk on tile (x, y). Outside the map is solid. */
   isOpen(x: number, y: number): boolean {
     return this.inside(x, y) && this.kind[y * this.width + x] === Tile.Floor;
+  }
+
+  /** Whether tile index i can be mined (rock or ore, not bedrock). */
+  isMineable(i: number): boolean {
+    return (this.hp[i] ?? 0) > 0;
   }
 
   /** Sets a tile (for map generation and tests) and logs the change. */

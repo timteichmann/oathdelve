@@ -5,7 +5,7 @@
 // border, an open cavern for the camp in the middle, and winding tunnels
 // leading away from it. The tunnel ends are where enemies come from.
 
-import { Tile } from "./tilemap.ts";
+import { Tile, type TileKind } from "./tilemap.ts";
 import type { World } from "./world.ts";
 
 /** Neighbour steps, straight first. */
@@ -19,7 +19,15 @@ export interface MineLayout {
   readonly spawnPoints: readonly number[];
 }
 
-export function generateMine(world: World, tunnels = 5): MineLayout {
+/** Ores by how far from the camp (tiles) they may appear, and how common. */
+export const ORE_TIERS: readonly { readonly kind: TileKind; readonly minDistance: number; readonly weight: number }[] = [
+  { kind: Tile.Coal, minDistance: 5, weight: 4 },
+  { kind: Tile.Iron, minDistance: 10, weight: 3 },
+  { kind: Tile.Gold, minDistance: 20, weight: 2 },
+  { kind: Tile.Gem, minDistance: 28, weight: 1 },
+];
+
+export function generateMine(world: World, tunnels = 5, veins = 80): MineLayout {
   const { map, rng } = world;
   const w = map.width;
   const h = map.height;
@@ -59,6 +67,37 @@ export function generateMine(world: World, tunnels = 5): MineLayout {
       open(x, y + 1);
     }
     spawnPoints.push(map.index(x, y));
+  }
+  // Ore veins: short random walks through rock, richer further out.
+  for (let v = 0; v < veins; v++) {
+    let x = 1 + rng.int(w - 2);
+    let y = 1 + rng.int(h - 2);
+    const dist = (px: number, py: number): number => Math.sqrt((px - campX) * (px - campX) + (py - campY) * (py - campY));
+    let total = 0;
+    for (const tier of ORE_TIERS) if (dist(x, y) >= tier.minDistance) total += tier.weight;
+    if (total === 0) continue;
+    let pick = rng.int(total);
+    let ore: (typeof ORE_TIERS)[number] | undefined;
+    for (const tier of ORE_TIERS) {
+      if (dist(x, y) < tier.minDistance) continue;
+      if (pick < tier.weight) {
+        ore = tier;
+        break;
+      }
+      pick -= tier.weight;
+    }
+    if (!ore) continue;
+    const size = 3 + rng.int(5);
+    for (let k = 0; k < size; k++) {
+      if (map.kind[map.index(x, y)] === Tile.Rock && dist(x, y) >= ore.minDistance) map.set(x, y, ore.kind);
+      const d = rng.int(4);
+      const nx = x + (STEP_X[d] ?? 0);
+      const ny = y + (STEP_Y[d] ?? 0);
+      if (nx > 0 && ny > 0 && nx < w - 1 && ny < h - 1) {
+        x = nx;
+        y = ny;
+      }
+    }
   }
   world.flow.setGoals([map.index(campX, campY)]);
   return { campX, campY, spawnPoints };

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { UNREACHABLE } from "./flow.ts";
-import { generateMine } from "./generate.ts";
+import { generateMine, ORE_TIERS } from "./generate.ts";
 import { Tile } from "./tilemap.ts";
 import { STEPS_PER_SECOND, World } from "./world.ts";
 
@@ -29,6 +29,27 @@ describe("generateMine", () => {
       expect(map.isOpen(layout.campX, layout.campY)).toBe(true);
       for (const point of layout.spawnPoints) expect(world.flow.distance[point]).not.toBe(UNREACHABLE);
     }
+  });
+});
+
+describe("ore", () => {
+  it("only lies as close to the camp as its tier allows, and every tier appears", () => {
+    const seen = new Set<number>();
+    for (let seed = 1; seed <= 10; seed++) {
+      const { world, layout } = mine(seed);
+      const { map } = world;
+      for (let y = 0; y < map.height; y++) {
+        for (let x = 0; x < map.width; x++) {
+          const kind = map.kind[map.index(x, y)];
+          const tier = ORE_TIERS.find((t) => t.kind === kind);
+          if (!tier) continue;
+          seen.add(tier.kind);
+          const d = Math.sqrt((x - layout.campX) ** 2 + (y - layout.campY) ** 2);
+          expect(d).toBeGreaterThanOrEqual(tier.minDistance);
+        }
+      }
+    }
+    expect([...seen].sort()).toEqual(ORE_TIERS.map((t) => t.kind).sort());
   });
 });
 
