@@ -12,6 +12,10 @@ import type { World } from "./world.ts";
 const STEP_X = [1, -1, 0, 0, 1, -1, 1, -1] as const;
 const STEP_Y = [0, 0, 1, -1, 1, 1, -1, -1] as const;
 
+/** The eight directions around the compass, so a turn by one is 45 degrees. */
+const RING_X = [1, 1, 0, -1, -1, -1, 0, 1] as const;
+const RING_Y = [0, 1, 1, 1, 0, -1, -1, -1] as const;
+
 export interface MineLayout {
   readonly campX: number;
   readonly campY: number;
@@ -53,15 +57,18 @@ export function generateMine(world: World, tunnels = 5, veins = 80): MineLayout 
   }
   const spawnPoints: number[] = [];
   for (let t = 0; t < tunnels; t++) {
-    // Spread the tunnels' general headings around the camp.
-    let heading = (t * 8 + rng.int(4)) % 8;
+    // Spread the tunnels' general headings around the camp; a tunnel winds
+    // but never turns more than 45 degrees off its own, so it leads away.
+    const general = Math.floor((t * 8) / tunnels) + rng.int(2);
+    let turn = 0;
     let x = campX;
     let y = campY;
     const length = 18 + rng.int(14);
     for (let s = 0; s < length; s++) {
-      if (rng.chance(0.3)) heading = (heading + (rng.chance(0.5) ? 1 : 7)) % 8;
-      const nx = x + (STEP_X[heading] ?? 0);
-      const ny = y + (STEP_Y[heading] ?? 0);
+      if (rng.chance(0.3)) turn = Math.max(-1, Math.min(1, turn + (rng.chance(0.5) ? 1 : -1)));
+      const heading = (general + turn + 8) % 8;
+      const nx = x + (RING_X[heading] ?? 0);
+      const ny = y + (RING_Y[heading] ?? 0);
       if (nx < 3 || ny < 3 || nx > w - 4 || ny > h - 4) break;
       x = nx;
       y = ny;
