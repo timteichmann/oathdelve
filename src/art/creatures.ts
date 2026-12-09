@@ -17,6 +17,12 @@ export const CREATURE_PALETTE = {
   h: "#e2e0d8", // beard
   m: "#7a7f8a", // helmet
   w: "#3d5fa6", // tunic
+  o: "#8a6a3a", // wood
+  i: "#c9ccd4", // iron
+  e: "#ffd34a", // glowing eyes
+  a: "#7ff0c8", // glowing antenna tips
+  n: "#b89a6a", // sack
+  N: "#8a6f45",
 } as const;
 
 const GOBLIN = [
@@ -34,9 +40,30 @@ const DWARF = [
   ["...kkkk...", "..kmmmmk..", ".kmmymmmk.", ".kssssssk.", ".kshhhhsk.", "kwkhhhhkwk", "kwwkhhkwwk", ".kwwwwwwk.", ".kwyyyywk.", ".kmk..kmk.", ".kk....kk."],
 ];
 
+/** Swinging the pickaxe: raised, then struck. */
+const DWARF_MINE = [
+  ["........iii.", "....kkkk.o..", "...kmmmmko..", "..kmmymmmko.", "..kssssssko.", "..kshhhhsk..", ".kwkhhhhkwk.", ".kwwkhhkwwk.", "..kwwwwwwk..", "..kwyyyywk..", "...kmk.kmk..", "...kk..kk..."],
+  ["............", "....kkkk....", "...kmmmmk...", "..kmmymmmk..", "..kssssssk..", "..kshhhhsk..", ".kwkhhhhkwko", ".kwwkhhkwwko", "..kwwwwwwk.i", "..kwyyyywkii", "...kmk.kmk..", "...kk..kk..."],
+];
+
+/** A full sack, drawn above a dwarf's head. */
+const SACK = [["..........", "..........", "..........", "..........", "...kkkk...", "..knnnNk..", "..knnnNk..", "...kkkk..."]];
+
+/** Light parts that stay visible in the dark: eyes and antenna tips. */
+const GOBLIN_EYES = GOBLIN.map((frame) => frame.map((row) => row.replace(/[^y]/g, ".").replace(/y/g, "e")));
+const BEETLE_GLOW = BEETLE.map((frame) => [frame[0]?.replace(/k/g, "a") ?? "", ...frame.slice(1).map((row) => ".".repeat(row.length))]);
+
 export const CREATURES: SheetSpec = {
   palette: CREATURE_PALETTE,
-  sprites: { goblin: GOBLIN, beetle: BEETLE, dwarf: DWARF },
+  sprites: {
+    goblin: GOBLIN,
+    beetle: BEETLE,
+    dwarf: DWARF,
+    dwarfMine: DWARF_MINE,
+    sack: SACK,
+    goblinEyes: GOBLIN_EYES,
+    beetleGlow: BEETLE_GLOW,
+  },
   cellWidth: 14,
   cellHeight: 14,
   footX: 7,

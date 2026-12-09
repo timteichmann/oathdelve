@@ -25,8 +25,12 @@ export const TerrainCell = {
   FloorShadowTop: 15,
   FloorShadowLeft: 16,
   FloorShadowRight: 17,
+  /** Ore overlays on rock, in the order of the tile kinds Coal..Gem. */
+  Ore: 18, // 4 cells
+  /** Cracks on rock being mined, light to heavy. */
+  Crack: 22, // 3 cells
 } as const;
-const CELLS = 18;
+const CELLS = 25;
 
 const T = TILE_PX;
 
@@ -103,6 +107,61 @@ export function bakeTerrainAtlas(): ImageBitmap {
       ctx.fillStyle = "rgba(10, 6, 12, 0.3)";
       ctx.fillRect(ox, 0, 2, T);
     });
+    // Ores: each with its own shape, so colour is not the only cue.
+    const px = (ox: number, x: number, y: number, colour: string): void => {
+      ctx.fillStyle = colour;
+      ctx.fillRect(ox + x, y, 1, 1);
+    };
+    cell(TerrainCell.Ore, (ox) => {
+      // Coal: chunky lumps.
+      for (const [x, y] of [[2, 2], [9, 1], [5, 6], [11, 6]] as const) {
+        ctx.fillStyle = "#1b1618";
+        ctx.fillRect(ox + x, y, 3, 2);
+        ctx.fillRect(ox + x + 1, y + 2, 1, 1);
+        px(ox, x, y, "#3e383f");
+      }
+    });
+    cell(TerrainCell.Ore + 1, (ox) => {
+      // Iron: rusty diagonal streaks.
+      for (const [x, y] of [[2, 1], [8, 2], [4, 5], [11, 5]] as const) {
+        for (let k = 0; k < 3; k++) px(ox, x + k, y + k, k === 0 ? "#d9925e" : "#a5552f");
+      }
+    });
+    cell(TerrainCell.Ore + 2, (ox) => {
+      // Gold: small nuggets with a shine.
+      for (const [x, y] of [[3, 2], [10, 1], [6, 5], [12, 6], [2, 7]] as const) {
+        ctx.fillStyle = "#a87a1c";
+        ctx.fillRect(ox + x, y + 1, 2, 1);
+        ctx.fillStyle = "#e8c25a";
+        ctx.fillRect(ox + x, y, 2, 1);
+        px(ox, x, y, "#fff1a8");
+      }
+    });
+    cell(TerrainCell.Ore + 3, (ox) => {
+      // Gems: little crystals (a plus shape with a bright centre).
+      for (const [x, y] of [[4, 2], [11, 3], [7, 6]] as const) {
+        ctx.fillStyle = "#2a8a9a";
+        ctx.fillRect(ox + x - 1, y, 3, 1);
+        ctx.fillRect(ox + x, y - 1, 1, 3);
+        px(ox, x, y - 1, "#7ff0e8");
+        px(ox, x - 1, y, "#7ff0e8");
+        px(ox, x, y, "#ffffff");
+      }
+    });
+    for (let stage = 0; stage < 3; stage++) {
+      cell(TerrainCell.Crack + stage, (ox) => {
+        ctx.fillStyle = "#231c29";
+        const lines: (readonly [number, number, number, number])[] = [
+          [7, 1, 1, 4],
+          [8, 5, 1, 3],
+          [3, 3, 3, 1],
+          [11, 2, 1, 4],
+          [10, 6, 3, 1],
+          [4, 6, 1, 3],
+        ];
+        for (const [x, y, w, h] of lines.slice(0, 2 + stage * 2)) ctx.fillRect(ox + x, y, w, h);
+      });
+    }
     cell(TerrainCell.FloorShadowRight, (ox) => {
       ctx.fillStyle = "rgba(10, 6, 12, 0.3)";
       ctx.fillRect(ox + T - 2, 0, 2, T);
