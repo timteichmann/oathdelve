@@ -205,6 +205,8 @@ export interface PlayHooks {
   /** Called once before the first step (e.g. to hand out a card). */
   readonly prepare?: (world: World) => void;
   readonly observe?: (world: World) => void;
+  /** Whether the bot may heed the foreboding (off to measure the warning itself). */
+  readonly heed?: boolean;
   /** Called once a second while running, after the bot's own choices; may enqueue commands. */
   readonly act?: (world: World) => void;
 }
@@ -224,7 +226,7 @@ export function play(
     return r / 4294967296;
   };
   const cap = 20 * 60 * STEPS_PER_SECOND;
-  const foreboding = HEEDS.has(strategy) ? new Foreboding() : undefined;
+  const foreboding = HEEDS.has(strategy) && hooks.heed !== false ? new Foreboding() : undefined;
   hooks.prepare?.(world);
   let guardSteps = 0;
   while (!world.over && world.step < cap) {

@@ -143,12 +143,12 @@ if (process.argv[1]?.endsWith("foreboding.ts")) {
         for (let s = 1; s <= seeds; s++) {
           const setup = { ...townAt(town), depth, runes: [], seed: 1000 + s };
           const { watch, observe } = watcher(grimAt);
-          const out: Outcome = play(setup, strategy, policy, 0.25, PROSPECT_SHARE[strategy] ?? 0, { observe });
+          const out: Outcome = play(setup, strategy, policy, 0.25, PROSPECT_SHARE[strategy] ?? 0, { observe, heed: false });
           tally(watch, out.status === "failed", t);
           if (out.status !== "failed") continue;
           cellFails++;
           if (opts.has("react")) {
-            const again = play(setup, strategy, policy, 0.25, PROSPECT_SHARE[strategy] ?? 0, { act: heeding(grimAt) });
+            const again = play(setup, strategy, policy, 0.25, PROSPECT_SHARE[strategy] ?? 0, { act: heeding(grimAt), heed: false });
             if (again.status !== "failed") {
               t.saved++;
               cellSaved++;
