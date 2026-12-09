@@ -39,7 +39,14 @@ const WAVE_THREAT_GROWTH = 30;
  * not, growing by the same amount every minute. Sooner or later every
  * mission gets too dangerous to stay.
  */
-export const DEEP_STIRS = 0.5;
+export const DEEP_STIRS = 0.8;
+/**
+ * "The deep's fury": after this many minutes below, every enemy that
+ * emerges has FURY more of its hit points per further minute, so no
+ * defence holds forever and every dive has to end.
+ */
+export const FURY_AFTER = 4;
+export const FURY = 0.3;
 /** Steps between two enemies of a wave emerging. */
 const EMERGE_INTERVAL = 15;
 /**
@@ -95,7 +102,7 @@ export function payoutMultiplier(tier: number): number {
 
 /** Enemies in wave n (1-based). */
 export function waveSize(wave: number): number {
-  return 4 + 3 * wave;
+  return 6 + 3 * wave;
 }
 
 /**
@@ -497,7 +504,9 @@ export class World {
     const ex = tx + (dx === 0 ? along : 0.5 + 0.3 * dx);
     const ey = ty + (dy === 0 ? along : 0.5 + 0.3 * dy);
     const kind = beetle ? 1 : 0;
-    this.enemies.spawn(ex, ey, kind, Math.round((ENEMY_KINDS[kind]?.hp ?? 1) * this.enemyHp));
+    const minutes = this.step / (60 * STEPS_PER_SECOND);
+    const fury = 1 + FURY * Math.max(0, minutes - FURY_AFTER);
+    this.enemies.spawn(ex, ey, kind, Math.round((ENEMY_KINDS[kind]?.hp ?? 1) * this.enemyHp * fury));
     this.events.push(SimEvent.Emerge, ex, ey, beetle ? 1 : 0);
     this.emerging--;
   }

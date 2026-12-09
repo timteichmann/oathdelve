@@ -5,7 +5,7 @@
 // players and prints how they went, to tune the numbers against.
 //
 //   node tools/balance.ts [--seeds 20] [--depth 1] [--town 0] [--runes a,b]
-//                         [--strategies rush,fortress] [--guards none,adaptive]
+//                         [--strategies rush,fortress] [--guards best,none,fixed,adaptive]
 //
 // --town n stands for a town n tenths of the way to its fullest (see townAt).
 
@@ -35,6 +35,14 @@ export function townAt(n: number): { dwarves: number; hall: number; smithy: numb
 }
 
 export type GuardPolicy = "none" | "fixed" | "adaptive";
+/** The guard policy that suits each strategy best (measured): what "best" stands for. */
+export const BEST_GUARDS: Readonly<Record<string, GuardPolicy>> = {
+  rush: "fixed",
+  fortress: "none",
+  warband: "fixed",
+  greed: "fixed",
+  random: "fixed",
+};
 
 export interface Outcome {
   readonly status: string;
@@ -136,10 +144,11 @@ if (process.argv[1]?.endsWith("balance.ts")) {
     runes: (opts.get("runes") ?? "").split(",").filter(Boolean),
   };
   const strategies = (opts.get("strategies") ?? Object.keys(STRATEGIES).join(",")).split(",");
-  const guards = (opts.get("guards") ?? "none,fixed,adaptive").split(",") as GuardPolicy[];
+  const guards = (opts.get("guards") ?? "best").split(",");
   console.log(JSON.stringify(base));
   for (const strategy of strategies) {
-    for (const policy of guards) {
+    for (const name of guards) {
+      const policy = name === "best" ? (BEST_GUARDS[strategy] ?? "fixed") : (name as GuardPolicy);
       const outs: Outcome[] = [];
       for (let s = 1; s <= seeds; s++) outs.push(play({ ...base, seed: 1000 + s }, strategy, policy));
       console.log(`${strategy.padEnd(8)} ${policy.padEnd(8)}`, summarise(outs));

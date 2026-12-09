@@ -25,10 +25,10 @@ export interface DepthRules {
 export function depthRules(depth: number): DepthRules {
   const d = Math.max(1, Math.min(MAX_DEPTH, Math.floor(depth))) - 1;
   return {
-    heartDistance: 30 + 1.5 * d,
-    enemyHp: 1 + 0.2 * d,
-    waveScale: 1 + 0.12 * d,
-    stirs: 1 + 0.2 * d,
+    heartDistance: 30 + 0.8 * d,
+    enemyHp: 1 + 0.17 * d,
+    waveScale: 1 + 0.1 * d,
+    stirs: 1 + 0.15 * d,
     yield: 1 + 0.15 * d,
     veins: 80 + 8 * d,
     heartScrolls: 1 + Math.floor(d / 3),
