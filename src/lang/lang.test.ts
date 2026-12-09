@@ -25,6 +25,8 @@ describe("upgrade texts", () => {
     for (const u of UPGRADES) {
       expect(EN[`upgrade.${u.id}.name` as keyof typeof EN], u.id).toBeDefined();
       expect(EN[`upgrade.${u.id}.text` as keyof typeof EN], u.id).toBeDefined();
+      // A drawback is named on its own line, and only cards with one have it.
+      expect(EN[`upgrade.${u.id}.cost` as keyof typeof EN] !== undefined, u.id).toBe(u.drawback === true);
     }
   });
 });

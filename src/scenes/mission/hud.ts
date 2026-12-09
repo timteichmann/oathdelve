@@ -28,6 +28,8 @@ interface Card {
   readonly nameTone: Tone;
   readonly tag: string;
   readonly lines: readonly string[];
+  /** The card's drawback, if it has one: always shown in full, under the text. */
+  readonly cost?: readonly string[];
 }
 
 interface Rect {
@@ -304,11 +306,13 @@ export class Hud {
       const upgrade = UPGRADES[index];
       const id = upgrade?.id ?? "";
       const rarity = upgrade?.rarity ?? Rarity.Common;
+      const cost = upgrade?.drawback ? this.font.wrap(t("levelUp.cost", { cost: t(`upgrade.${id}.cost` as StringKey) }), textWidth) : undefined;
       return {
         name: t(`upgrade.${id}.name` as StringKey),
         nameTone: rarity >= Rarity.Rare ? "accent" : "text",
         tag: t(`rarity.${rarity}` as StringKey),
         lines: this.font.wrap(t(`upgrade.${id}.text` as StringKey), textWidth).slice(0, 3),
+        ...(cost ? { cost } : {}),
       };
     });
     const level = world.level - world.pendingLevelUps + 1;
@@ -349,11 +353,16 @@ export class Hud {
     const w = this.cardWidth(width);
     const x = Math.floor((width - w) / 2);
     const inner = THEMES[material].interior(w, 100);
-    const heights = cards.map((card) => (card.lines.length + 1) * LINE + 2 * inner.y);
     const gap = 4;
     const titleH = 2 * LINE + 6;
-    const total = titleH + heights.reduce((n, h) => n + h + gap, 0);
-    let y = Math.max(42, Math.floor((height - total) / 2));
+    // On short screens the cards' text shrinks (never the drawback) until they all fit.
+    let shown = 3;
+    const heightsFor = (n: number): number[] => cards.map((card) => (Math.min(n, card.lines.length) + (card.cost?.length ?? 0) + 1) * LINE + 2 * inner.y);
+    let heights = heightsFor(shown);
+    const totalOf = (hs: readonly number[]): number => titleH + hs.reduce((n, h) => n + h + gap, 0);
+    while (shown > 1 && totalOf(heights) > height - 4 - 42) heights = heightsFor(--shown);
+    const total = totalOf(heights);
+    let y = Math.max(Math.min(42, height - 2 - total), Math.floor((height - total) / 2));
     this.text(ctx, title, width >> 1, y, "accent", "center");
     this.text(ctx, subtitle, width >> 1, y + LINE, "faded", "center");
     y += titleH;
@@ -365,7 +374,9 @@ export class Hud {
       const iy = y + inner.y;
       this.text(ctx, card.name, ix, iy, card.nameTone, "left", material);
       if (card.tag) this.text(ctx, card.tag, ix + inner.w, iy, "faded", "right", material);
-      card.lines.forEach((line, n) => this.text(ctx, line, ix, iy + (n + 1) * LINE, "faded", "left", material));
+      const lines = card.lines.slice(0, shown);
+      lines.forEach((line, n) => this.text(ctx, line, ix, iy + (n + 1) * LINE, "faded", "left", material));
+      card.cost?.forEach((line, n) => this.text(ctx, line, ix, iy + (lines.length + n + 1) * LINE, "danger", "left", material));
       this.cards.push({ x, y, w, h });
       y += h + gap;
     });
