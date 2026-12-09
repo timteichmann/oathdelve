@@ -22,19 +22,19 @@ import { STEPS_PER_SECOND, type World } from "../src/sim/world.ts";
 /** Cards each strategy wants, best first; anything else is taken only if nothing wanted is offered. */
 export const STRATEGIES: Readonly<Record<string, readonly string[]>> = {
   rush: ["heartCompass", "tunnelVision", "lightLoads", "newRecruit", "sharpPicks", "blastingPowder", "sturdyBoots", "overtime", "roadSong", "bigSacks", "scholars", "quietPicks", "alarmBell", "palisade"],
-  fortress: ["anotherBallista", "fortressMind", "boomBolts", "glassBolts", "barbedBolts", "overdrawnWinches", "crankedWinches", "secondWind", "stoneskin", "shieldBearers", "runicBolts", "ironRations", "longerBows", "spikedWalls", "mending", "palisade", "tarPits", "quietFeet", "alarmBell", "quietPicks"],
+  fortress: ["anotherBallista", "fortressMind", "boomBolts", "meltedAxes", "barbedBolts", "crankedWinches", "secondWind", "stoneskin", "shieldBearers", "runicBolts", "longerBows", "spikedWalls", "mending", "palisade", "tarPits", "quietFeet", "alarmBell", "quietPicks"],
   warband: ["berserkers", "warHorn", "shieldWall", "veterans", "longSpears", "newRecruit", "warPaint", "trophyHunters", "goldenBolts", "bloodOath", "spikedWalls", "palisade", "mending", "alarmBell"],
-  greed: ["goldFever", "gemCutter", "packMules", "quietFeet", "deepDelvers", "treasureMap", "anotherBallista", "prospector", "barbedBolts", "palisade", "ironRations", "luckyStrike", "chainMining", "dowsingRod", "mending", "crankedWinches", "oreBreakers", "alarmBell"],
-  blitz: ["bloodOath", "blastingPowder", "lightLoads", "heartCompass", "glassBolts", "overdrawnWinches", "anotherBallista", "quickLearner", "scholars", "barbedBolts", "sharpPicks", "sturdyBoots", "palisade", "mending"],
+  greed: ["goldFever", "gemCutter", "quietFeet", "deepDelvers", "treasureMap", "anotherBallista", "prospector", "barbedBolts", "palisade", "ironRations", "luckyStrike", "chainMining", "dowsingRod", "mending", "crankedWinches", "oreBreakers", "alarmBell"],
+  blitz: ["bloodOath", "blastingPowder", "lightLoads", "heartCompass", "meltedAxes", "overdrawnWinches", "anotherBallista", "quickLearner", "scholars", "barbedBolts", "sharpPicks", "sturdyBoots", "palisade", "mending"],
   random: [],
 };
 
 /** Cards whose drawback hurts a strategy: it takes them only when nothing else is offered. */
 export const AVOID: Readonly<Record<string, readonly string[]>> = {
   rush: ["packMules", "quietFeet", "ironRations", "fortressMind", "hoarders", "deepGreed"],
-  fortress: ["hoarders", "berserkers", "lightLoads", "overtime", "blastingPowder", "warPaint", "deepGreed", "loudAndProud", "bloodOath"],
-  warband: ["shieldBearers", "glassBolts", "overdrawnWinches", "fortressMind", "quietFeet"],
-  greed: ["tunnelVision", "lightLoads", "berserkers", "blastingPowder", "warPaint", "bloodOath", "deepGreed", "hoarders", "loudAndProud"],
+  fortress: ["hoarders", "berserkers", "ironRations", "lightLoads", "overtime", "blastingPowder", "warPaint", "deepGreed", "loudAndProud", "bloodOath"],
+  warband: ["shieldBearers", "meltedAxes", "overdrawnWinches", "fortressMind", "quietFeet"],
+  greed: ["tunnelVision", "lightLoads", "berserkers", "blastingPowder", "warPaint", "bloodOath", "deepGreed", "hoarders", "loudAndProud", "packMules"],
   blitz: ["quietFeet", "ironRations", "packMules", "fortressMind", "hoarders", "shieldBearers", "deepGreed"],
   random: [],
 };
