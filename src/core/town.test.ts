@@ -9,7 +9,9 @@ import {
   BASE_DWARVES,
   bankMission,
   chooseDive,
+  BUILDING_DEFS,
   buildingDef,
+  grow,
   inscribe,
   missionSetup,
   smelt,
@@ -22,11 +24,11 @@ describe("buildings", () => {
   it("cost goods, and none may outgrow the town hall", () => {
     const p = newProgress();
     expect(upgradeBlock(p, "tavern")).toBe("cost");
-    p.goods = { ...p.goods, stone: 1000, coal: 1000, gold: 1000, iron: 1000 };
+    p.goods = { ...p.goods, stone: 10000, coal: 10000, gold: 10000, iron: 10000 };
     expect(upgradeBuilding(p, "tavern")).toBe(true);
     expect(p.buildings.tavern).toBe(1);
     const cost = buildingDef("tavern").cost(1);
-    expect(p.goods.stone).toBe(1000 - (cost.stone ?? 0));
+    expect(p.goods.stone).toBe(10000 - (cost.stone ?? 0));
     expect(upgradeBlock(p, "tavern")).toBe("hall");
     expect(upgradeBuilding(p, "hall")).toBe(true);
     expect(upgradeBuilding(p, "tavern")).toBe(true);
@@ -119,5 +121,21 @@ describe("missions", () => {
     expect([p.depth, p.dive]).toEqual([MAX_DEPTH, MAX_DEPTH]);
     expect(parseProgress(JSON.parse(JSON.stringify(p)))).toEqual(p);
     expect(parseProgress({ ...p, depth: 3, dive: 7 })).toMatchObject({ depth: 3, dive: 3 });
+  });
+});
+
+describe("costs", () => {
+  it("grow steeply and come in round numbers", () => {
+    for (const def of BUILDING_DEFS) {
+      for (let level = 2; level <= def.maxLevel; level++) {
+        const before = def.cost(level - 1);
+        const now = def.cost(level);
+        for (const [good, n] of Object.entries(now)) {
+          expect(n % 10, `${def.id} ${level} ${good}`).toBe(0);
+          expect(n, `${def.id} ${level} ${good}`).toBeGreaterThanOrEqual(before[good as keyof typeof before] ?? 0);
+        }
+      }
+    }
+    expect(grow(100, 4)).toBe(3200);
   });
 });

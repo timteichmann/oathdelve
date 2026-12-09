@@ -20,12 +20,20 @@ export interface BuildingDef {
   readonly cost: (level: number) => Cost;
 }
 
+/**
+ * Cost that grows with the level to the power of 2.5, rounded to tens:
+ * the first levels come quickly, the last ones take many dives.
+ */
+export function grow(base: number, level: number): number {
+  return Math.max(10, Math.round((base * level * level * Math.sqrt(level)) / 10) * 10);
+}
+
 export const BUILDING_DEFS: readonly BuildingDef[] = [
-  { id: "hall", maxLevel: 10, cost: (l) => ({ stone: 40 * l * l, gold: 5 * (l - 1) * l }) },
-  { id: "tavern", maxLevel: 5, cost: (l) => ({ stone: 30 * l, coal: 15 * l, gold: 4 * l }) },
-  { id: "smelter", maxLevel: 5, cost: (l) => ({ stone: 40 * l, iron: 10 * l, coal: 10 * l }) },
-  { id: "smithy", maxLevel: 10, cost: (l) => ({ stone: 30 * l, iron: 20 * l, steel: 5 * (l - 1) * l }) },
-  { id: "runestone", maxLevel: 4, cost: (l) => ({ stone: 50 * l, gems: 3 * l, trophies: 20 * l }) },
+  { id: "hall", maxLevel: 10, cost: (l) => (l === 1 ? {} : { stone: grow(120, l), gold: grow(4, l) }) },
+  { id: "tavern", maxLevel: 5, cost: (l) => ({ stone: grow(200, l), coal: grow(60, l), gold: grow(25, l) }) },
+  { id: "smelter", maxLevel: 5, cost: (l) => ({ stone: grow(150, l), iron: grow(30, l), coal: grow(40, l) }) },
+  { id: "smithy", maxLevel: 10, cost: (l) => ({ stone: grow(75, l), iron: grow(20, l), ...(l > 1 ? { steel: grow(5, l) } : {}) }) },
+  { id: "runestone", maxLevel: 4, cost: (l) => ({ stone: grow(250, l), gems: grow(12, l), trophies: grow(75, l) }) },
 ];
 
 export function buildingDef(id: BuildingId): BuildingDef {
