@@ -7,8 +7,10 @@
 // sorted and interpolated), bolts, then the light, and last whatever must
 // stay visible in the dark.
 //
-// The HUD sits on stone tablets on top. With ?dig in the URL, a tap that
-// misses it digs the tapped rock open (a debug aid).
+// The HUD sits on stone tablets on top; its speed button runs several
+// simulation steps per fixed step (the simulation itself is unchanged).
+// With ?dig in the URL, a tap that misses it digs the tapped rock open (a
+// debug aid).
 
 import type { SoundId } from "../../art/sounds.ts";
 import type { AudioEngine } from "../../engine/audio.ts";
@@ -26,7 +28,7 @@ import { hitPoints, Tile } from "../../sim/tilemap.ts";
 import { MAP_HEIGHT, MAP_WIDTH, type MissionSetup, startMission } from "../../sim/setup.ts";
 import type { GameMenu } from "../ui/menu.ts";
 import type { Panels } from "../ui/panels.ts";
-import { Hud } from "./hud.ts";
+import { Hud, nextSpeed, SPEEDS } from "./hud.ts";
 import { Lighting } from "./lighting.ts";
 import { MissionSounds } from "./sounds.ts";
 import { TerrainRenderer } from "./terrain.ts";
@@ -36,6 +38,8 @@ const DEBUG_DIG = typeof location !== "undefined" && new URLSearchParams(locatio
 /** Steps a bolt takes to fly, and a hit flash lasts. */
 const BOLT_STEPS = 8;
 const FLASH_STEPS = 6;
+/** Most simulation steps per drawn frame: twice the fastest speed. */
+const MAX_STEPS_PER_FRAME = 2 * Math.max(...SPEEDS);
 
 /** The shaft with the ballista over it. */
 function bakeCamp(): ImageBitmap {
@@ -105,11 +109,19 @@ export function missionScene(
   const sounds = new MissionSounds(world, camera, audio);
 
   let ended = false;
+  /** Simulation steps per fixed step of the loop (the speed button). */
+  let speed = 1;
+  /** Steps run since the last frame, capped so a slow frame can't snowball. */
+  let stepsThisFrame = 0;
   const tap = (x: number, y: number): void => {
     if (ui.menu.tap(x, y)) return;
     const action = hud.tap(world, x, y, performance.now());
     if (action === "recall") world.enqueue({ kind: "recall" });
     if (action === "arm") audio.play("mission.recallArm");
+    if (action === "speed") {
+      speed = nextSpeed(speed);
+      audio.play("ui.tap");
+    }
     if (typeof action === "object" && "choose" in action) {
       world.enqueue({ kind: "choose", option: action.choose });
       audio.play("mission.choose");
@@ -141,6 +153,7 @@ export function missionScene(
   const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
   const render = (ctx: CanvasRenderingContext2D, width: number, height: number, alpha: number): void => {
+    stepsThisFrame = 0;
     const zoom = camera.zoom;
     const step = world.step;
     ctx.fillStyle = "#0b0810";
@@ -241,7 +254,7 @@ export function missionScene(
     }
     ctx.globalCompositeOperation = "source-over";
 
-    hud.draw(ctx, world, width, height, performance.now());
+    hud.draw(ctx, world, width, height, performance.now(), speed);
     ui.menu.draw(ctx, width, height);
 
     if (perf) {
@@ -256,13 +269,15 @@ export function missionScene(
     }
   };
 
-  (window as unknown as { __mission: unknown }).__mission = { world, camera };
+  (window as unknown as { __mission: unknown }).__mission = { world, camera, speed: () => speed };
   return {
     // The mission waits while the menu is open.
     update: () => {
       if (ui.menu.isOpen) return;
-      world.update();
-      sounds.afterStep();
+      for (let k = 0; k < speed && stepsThisFrame < MAX_STEPS_PER_FRAME; k++, stepsThisFrame++) {
+        world.update();
+        sounds.afterStep();
+      }
     },
     render,
     tap,

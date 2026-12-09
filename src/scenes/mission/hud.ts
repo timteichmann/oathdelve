@@ -3,7 +3,8 @@
 
 // The mission's HUD and its screens on stone tablets: camp, wave, level,
 // danger meter and Oath at the top; the banked stock and the recall button
-// at the bottom; level-up cards; and the result when it is over. The Oaths
+// at the bottom; the speed button under the menu button; level-up cards;
+// and the result when it is over. The Oaths
 // to swear are shown on parchment, since Oath scrolls are scrolls. All
 // positions are logical pixels.
 
@@ -13,10 +14,10 @@ import { type Oath, oathKept, oathProgress } from "../../sim/oaths.ts";
 import { Resource, RESOURCE_COUNT } from "../../sim/resources.ts";
 import { Rarity, UPGRADES } from "../../sim/upgrades.ts";
 import { DANGER_TIERS, payoutMultiplier, type World } from "../../sim/world.ts";
-import { MENU_RESERVE } from "../ui/menu.ts";
+import { MENU_BUTTON, MENU_RESERVE } from "../ui/menu.ts";
 import { type Material, type Panels, THEMES } from "../ui/panels.ts";
 
-export type HudAction = "recall" | "arm" | "again" | { readonly choose: number } | { readonly swear: number };
+export type HudAction = "recall" | "arm" | "again" | "speed" | { readonly choose: number } | { readonly swear: number };
 
 type Tone = "text" | "faded" | "accent" | "danger";
 
@@ -35,6 +36,14 @@ interface Rect {
 }
 
 const ARM_MS = 3000;
+
+/** Game speeds the speed button cycles through. */
+export const SPEEDS = [1, 2, 4, 8] as const;
+
+/** The speed after `speed` when the button is tapped (back to 1 after the fastest). */
+export function nextSpeed(speed: number): number {
+  return SPEEDS[(SPEEDS.indexOf(speed as (typeof SPEEDS)[number]) + 1) % SPEEDS.length] ?? 1;
+}
 const LINE = 11;
 const STONE = THEMES.stone;
 
@@ -63,6 +72,7 @@ export class Hud {
   private readonly font: PixelFont;
   private readonly panels: Panels;
   private recallButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  private speedButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private againButton: Rect | undefined;
   private cards: Rect[] = [];
   /** Time until which a tap on Recall confirms it. */
@@ -84,6 +94,7 @@ export class Hud {
       const k = this.cards.findIndex((card) => inside(card, x, y));
       return k >= 0 && k < world.offer.length ? { choose: k } : "handled";
     }
+    if (inside(this.speedButton, x, y)) return "speed";
     if (!inside(this.recallButton, x, y)) return undefined;
     if (world.status !== "running") return "handled";
     if (now < this.armedUntil) {
@@ -94,8 +105,9 @@ export class Hud {
     return "arm";
   }
 
-  draw(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number): void {
+  draw(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number, speed: number): void {
     this.drawTop(ctx, world, width);
+    this.drawSpeed(ctx, width, speed);
     this.drawBottom(ctx, world, width, height, now);
     if (world.status === "succeeded" || world.status === "failed") this.drawEnd(ctx, world, width, height);
     else this.againButton = undefined;
@@ -159,6 +171,16 @@ export class Hud {
         : t("hud.oath", { goal, progress: Math.min(oathProgress(world, oath), oath.target), target: oath.target });
       this.text(ctx, line, x0, y1 + LINE, kept ? "accent" : "text");
     }
+  }
+
+  /** The speed button, in the column the menu button keeps free, right under it. */
+  private drawSpeed(ctx: CanvasRenderingContext2D, width: number, speed: number): void {
+    const size = MENU_BUTTON;
+    this.speedButton = { x: width - 2 - size, y: size + 4, w: size, h: size };
+    const { x, y } = this.speedButton;
+    this.panels.draw(ctx, "stone", x, y, size, size);
+    const label = t("hud.speed", { speed });
+    this.text(ctx, label, x + (size >> 1), y + ((size - 8) >> 1), speed > 1 ? "accent" : "faded", "center");
   }
 
   private drawBottom(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number): void {

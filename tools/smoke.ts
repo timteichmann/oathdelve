@@ -4,8 +4,8 @@
 // A quick end-to-end check of a built game in headless Chromium: it loads
 // without console errors, the menu opens from its button, the About page
 // offers the "Source code" button (the AGPL wants the source to be easy to
-// find), descending starts a mission, and sounds play in the town and
-// the mines. Start a server first
+// find), descending starts a mission, the speed button speeds it up, and
+// sounds play in the town and the mines. Start a server first
 // (npm run build && npx vite preview), then:
 //
 //   node tools/smoke.ts [url]
@@ -47,6 +47,22 @@ try {
   check(await browser.evaluate<boolean>("!!window.__mission && window.__mission.world.dwarves.count > 0"), "descending starts a mission");
   // Swear the first Oath, then let the dwarves dig a while.
   await browser.evaluate("window.__mission.world.enqueue({ kind: 'swear', option: 0 })");
+
+  // The speed button under the menu button: 1x -> 2x -> 4x -> 8x,
+  // checked early, before level-up cards (which pause and cover it) come.
+  const rate = async (): Promise<number> => {
+    const from = await browser.evaluate<number>("window.__mission.world.step");
+    await browser.wait(1000);
+    return (await browser.evaluate<number>("window.__mission.world.step")) - from;
+  };
+  const normal = await rate();
+  for (let k = 0; k < 3; k++) await browser.tap(width - 12, 34);
+  check(await browser.evaluate<number>("window.__mission.speed()") === 8, "the speed button cycles to 8x");
+  const fast = await rate();
+  check(fast > 4 * normal, `8x runs the mission faster (${normal} -> ${fast} steps/s)`);
+  await browser.tap(width - 12, 34);
+  check(await browser.evaluate<number>("window.__mission.speed()") === 1, "the speed button cycles back to 1x");
+
   await browser.wait(4000);
   check(await browser.evaluate<number>("window.__audio.played") > before + 3, "the mission makes itself heard");
 
