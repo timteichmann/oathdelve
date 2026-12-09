@@ -114,13 +114,13 @@ export function bakeTerrainAtlas(): ImageBitmap {
         p.rect(ox, 0, T, T, FLOOR);
         for (let k = 0; k < 6; k++) p.dither(ox + rng.int(T - 4), rng.int(T - 3), 3 + rng.int(3), 2, floor[1], k);
         speckle(ox, [floor[1], floor[1], shade(FLOOR, 0.1)], 14);
-        speckle(ox, [floor[3]], 3);
+        speckle(ox, [shade(FLOOR, 0.15)], 3);
         if (v % 2 === 0) {
           const x = ox + 3 + rng.int(8);
           const y = 3 + rng.int(8);
-          p.rect(x, y, 3, 2, floor[3]);
+          p.rect(x, y, 3, 2, shade(FLOOR, 0.1));
           p.rect(x, y + 2, 3, 1, floor[0]);
-          p.px(x, y, shade(FLOOR, 0.35));
+          p.px(x, y, shade(FLOOR, 0.2));
         }
       });
     }
