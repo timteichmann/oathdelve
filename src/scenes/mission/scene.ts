@@ -20,7 +20,7 @@ import type { PixelFont } from "../../engine/font.ts";
 import { measure, perf } from "../../engine/perf.ts";
 import type { Scene } from "../../engine/scenes.ts";
 import { FLASH, FLIP, SpriteSheet } from "../../engine/sprites.ts";
-import { CREATURES } from "../../art/creatures.ts";
+import { ATTACK_FRAME, BEETLE_LOOKS, beetleName, CREATURES, GLOW_CENTRE, GOBLIN_LOOKS, goblinName } from "../../art/creatures.ts";
 import { dwarfSheet, randomLook } from "../../art/dwarves.ts";
 import { Rng } from "../../engine/rng.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
@@ -98,8 +98,33 @@ export function missionScene(
   const terrain = new TerrainRenderer(world.map);
   const lighting = new Lighting(world.map);
   const sprites = new SpriteSheet(CREATURES);
-  const enemySprite = [sprites.id("goblin"), sprites.id("beetle")];
-  const enemyGlow = [sprites.id("goblinEyes"), sprites.id("beetleGlow")];
+  // Sprite ids of each kind's looks, picked by an enemy's serial number.
+  const enemyLooks = [
+    Array.from({ length: GOBLIN_LOOKS }, (_, k) => sprites.id(goblinName(k))),
+    Array.from({ length: BEETLE_LOOKS }, (_, k) => sprites.id(beetleName(k))),
+  ];
+  const enemyGlow = [sprites.id("goblinGlow"), sprites.id("beetleGlow")];
+  // A soft halo around glowing eyes, warm for goblins, cold for beetles.
+  const halo = (colour: string): ImageBitmap =>
+    bake(11, 7, (ctx) => {
+      const g = ctx.createRadialGradient(5.5, 3.5, 0, 5.5, 3.5, 5.5);
+      g.addColorStop(0, colour);
+      g.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.setTransform(1, 0, 0, 7 / 11, 0, 0);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 11, 11);
+    });
+  const halos = [halo("rgba(255, 170, 60, 0.45)"), halo("rgba(90, 240, 200, 0.4)")];
+  /** Frame and facing of enemy i: walking, or attacking the camp. */
+  const enemyFrame = (i: number): number => {
+    const attack = enemies.attack[i] ?? 0;
+    if (attack > 0) return ATTACK_FRAME + (attack < 10 ? 1 : 0);
+    return ((world.step + (enemies.serial[i] ?? 0) * 7) >> 3) & 3;
+  };
+  const enemyFlip = (i: number, x: number): number => {
+    if ((enemies.attack[i] ?? 0) > 0) return world.campX + 0.5 < x ? FLIP : 0;
+    return (enemies.vx[i] ?? 0) < 0 ? FLIP : 0;
+  };
   // Every dwarf looks different; looks follow from the mission's seed.
   const dwarfSheets: SpriteSheet[] = [];
   const dwarfLook = (i: number): SpriteSheet => {
@@ -208,10 +233,10 @@ export function missionScene(
         const sy = row - 32;
         if (e < DWARF_OFFSET) {
           const x = lerp(enemies.prevX[e] ?? 0, enemies.x[e] ?? 0, alpha);
-          const frame = ((step + e * 7) >> 3) & 1;
           const flash = step - (enemies.hitStep[e] ?? -100) < FLASH_STEPS ? FLASH : 0;
-          const flip = (enemies.vx[e] ?? 0) < 0 ? FLIP : 0;
-          sprites.draw(ctx, enemySprite[enemies.kind[e] ?? 0] ?? 0, frame, flip | flash, camera.screenX(x * TILE_PX), sy, zoom);
+          const looks = enemyLooks[enemies.kind[e] ?? 0] ?? [];
+          const look = looks[((Math.imul(enemies.serial[e] ?? 0, 2654435761) >>> 8) % looks.length)] ?? 0;
+          sprites.draw(ctx, look, enemyFrame(e), enemyFlip(e, x) | flash, camera.screenX(x * TILE_PX), sy, zoom);
         } else {
           const i = e - DWARF_OFFSET;
           const x = lerp(dwarves.prevX[i] ?? 0, dwarves.x[i] ?? 0, alpha);
@@ -266,14 +291,21 @@ export function missionScene(
       lighting.draw(ctx, camera);
     });
 
-    // Eyes and antenna tips glow, so enemies can be seen in the dark.
+    // Eyes and shell spots glow, so enemies can be seen in the dark.
+    // Goblins blink now and then.
     ctx.globalCompositeOperation = "lighter";
     for (let i = 0; i < enemies.count; i++) {
+      const kind = enemies.kind[i] ?? 0;
+      if (kind === 0 && (step + (enemies.serial[i] ?? 0) * 53) % 240 < 6) continue;
       const x = lerp(enemies.prevX[i] ?? 0, enemies.x[i] ?? 0, alpha);
       const y = lerp(enemies.prevY[i] ?? 0, enemies.y[i] ?? 0, alpha);
-      const frame = ((step + i * 7) >> 3) & 1;
-      const flip = (enemies.vx[i] ?? 0) < 0 ? FLIP : 0;
-      sprites.draw(ctx, enemyGlow[enemies.kind[i] ?? 0] ?? 0, frame, flip, camera.screenX(x * TILE_PX), camera.screenY(y * TILE_PX), zoom);
+      const flip = enemyFlip(i, x);
+      const sx = camera.screenX(x * TILE_PX);
+      const sy = camera.screenY(y * TILE_PX);
+      const [gx, gy] = GLOW_CENTRE[kind] ?? [0, 0];
+      const image = halos[kind] ?? halos[0];
+      if (image) ctx.drawImage(image, sx + (flip ? -gx : gx) * zoom - 5.5 * zoom, sy + gy * zoom - 3.5 * zoom, 11 * zoom, 7 * zoom);
+      sprites.draw(ctx, enemyGlow[kind] ?? 0, enemyFrame(i), flip, sx, sy, zoom);
     }
     ctx.globalCompositeOperation = "source-over";
 
