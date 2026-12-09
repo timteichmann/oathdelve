@@ -55,8 +55,8 @@ export interface WorldOptions {
  */
 export const DANGER_TIERS: readonly number[] = [100, 250, 450, 700, 1000, 1400, 1900, 2500, 3200, 4000];
 export const TIER_BONUS = 0.25;
-/** Share of the banked stock kept when the camp falls. */
-export const FAILURE_KEEP = 0.25;
+/** Share of the banked stock kept when the camp falls: nothing. */
+export const FAILURE_KEEP = 0;
 
 /** How many danger tiers a threat level has reached. */
 export function dangerTier(threat: number): number {
@@ -170,7 +170,7 @@ export class World {
 
   /**
    * What the mission brings home: the banked stock times the tier bonus on
-   * success, a share of it on failure, and the plain stock while running.
+   * success, nothing on failure, and the plain stock while running.
    */
   payout(): Int32Array {
     const factor =

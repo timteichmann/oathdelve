@@ -11,7 +11,7 @@ import type { PixelFont } from "../../engine/font.ts";
 import { t } from "../../lang/index.ts";
 import { RESOURCE_COUNT } from "../../sim/resources.ts";
 import { Rarity, UPGRADES } from "../../sim/upgrades.ts";
-import { DANGER_TIERS, FAILURE_KEEP, payoutMultiplier, type World } from "../../sim/world.ts";
+import { DANGER_TIERS, payoutMultiplier, type World } from "../../sim/world.ts";
 import type { StringKey } from "../../lang/index.ts";
 import type { Scrolls } from "../ui/scroll.ts";
 
@@ -198,7 +198,7 @@ export class Hud {
     body.push({ text: "", color: INK });
     add(t("end.time", { time: clock(world.step) }));
     if (won) add(t("end.tier", { tier: roman(world.tier), bonus: payoutMultiplier(world.tier) }));
-    else add(t("end.kept", { percent: Math.round(FAILURE_KEEP * 100) }), INK_RED);
+    else add(t("end.kept"), INK_RED);
     body.push({ text: "", color: INK });
     add(t("end.loot"), INK_FADED);
     const pay = world.payout();

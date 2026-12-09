@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { DwarfState } from "./dwarves.ts";
 import { generateMine } from "./generate.ts";
 import { RESOURCE_COUNT } from "./resources.ts";
-import { DANGER_TIERS, dangerTier, FAILURE_KEEP, payoutMultiplier, STEPS_PER_SECOND, World } from "./world.ts";
+import { DANGER_TIERS, dangerTier, payoutMultiplier, STEPS_PER_SECOND, World } from "./world.ts";
 
 function mission(seed: number): World {
   const world = new World({ width: 64, height: 96, seed, offers: false });
@@ -58,7 +58,7 @@ describe("recall", () => {
     expect(world.hash()).toBe(hash);
   });
 
-  it("pays the tier bonus on success and only a share on failure", () => {
+  it("pays the tier bonus on success and nothing on failure", () => {
     const won = mission(2);
     won.nextWaveThreat = Number.POSITIVE_INFINITY;
     run(won, 90);
@@ -74,7 +74,8 @@ describe("recall", () => {
     run(lost, 20 * 60);
     expect(lost.status).toBe("failed");
     const kept = lost.payout();
-    for (let r = 0; r < RESOURCE_COUNT; r++) expect(kept[r]).toBe(Math.floor((lost.stock[r] ?? 0) * FAILURE_KEEP));
+    expect(Array.from(lost.stock).some((units) => units > 0)).toBe(true);
+    for (let r = 0; r < RESOURCE_COUNT; r++) expect(kept[r]).toBe(0);
   });
 
   it("is ignored once the mission is over and replays deterministically", () => {
