@@ -8,8 +8,6 @@
 
 const DB_NAME = "oathdelve";
 const STORE = "save";
-const KEY = "progress";
-const LOCAL_KEY = "oathdelve.progress";
 const DELAY_MS = 400;
 
 function openDb(): Promise<IDBDatabase> {
@@ -21,17 +19,25 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
+/** One saved record (e.g. "progress" or "settings"). */
 export class Storage {
+  private readonly key: string;
+  private readonly localKey: string;
   private db: IDBDatabase | undefined;
   private pending: string | undefined;
   private timer = 0;
+
+  constructor(key: string) {
+    this.key = key;
+    this.localKey = `oathdelve.${key}`;
+  }
 
   /** Loads the saved JSON, or undefined if there is none or it cannot be read. */
   async load(): Promise<unknown> {
     try {
       this.db = await openDb();
       const text = await new Promise<unknown>((resolve, reject) => {
-        const request = this.db?.transaction(STORE, "readonly").objectStore(STORE).get(KEY);
+        const request = this.db?.transaction(STORE, "readonly").objectStore(STORE).get(this.key);
         if (!request) return resolve(undefined);
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error ?? new Error("read failed"));
@@ -41,7 +47,7 @@ export class Storage {
       this.db = undefined;
     }
     try {
-      const text = localStorage.getItem(LOCAL_KEY);
+      const text = localStorage.getItem(this.localKey);
       return text === null ? undefined : (JSON.parse(text) as unknown);
     } catch {
       return undefined;
@@ -63,12 +69,12 @@ export class Storage {
     this.pending = undefined;
     // localStorage too: synchronous, so it survives a closing page.
     try {
-      localStorage.setItem(LOCAL_KEY, text);
+      localStorage.setItem(this.localKey, text);
     } catch {
       // Full or unavailable: IndexedDB may still work.
     }
     try {
-      this.db?.transaction(STORE, "readwrite").objectStore(STORE).put(text, KEY);
+      this.db?.transaction(STORE, "readwrite").objectStore(STORE).put(text, this.key);
     } catch {
       // The localStorage copy above stands in.
     }
