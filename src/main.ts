@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { STORYBOOK } from "./art/font.ts";
+import { SOUND_SPECS, type SoundId } from "./art/sounds.ts";
 import { parseProgress } from "./core/progress.ts";
 import { parseSettings } from "./core/settings.ts";
 import { Storage } from "./core/storage.ts";
 import { bankMission, missionSetup } from "./core/town.ts";
+import { AudioEngine, mainThreadRenderer, type Renderer, workerRenderer } from "./engine/audio.ts";
 import { Display } from "./engine/display.ts";
 import { PixelFont } from "./engine/font.ts";
 import { SceneManager } from "./engine/scenes.ts";
@@ -36,9 +38,22 @@ async function start(): Promise<void> {
   const save = (): void => storage.save(progress);
   const font = new PixelFont(STORYBOOK);
   const panels = new Panels();
-  const menu = new GameMenu(font, panels, settings, () => settingsStorage.save(settings));
+  const audio = new AudioEngine(SOUND_SPECS, soundRenderer());
+  audio.attach();
+  audio.setEnabled(settings.sounds, settings.music);
+  const menu = new GameMenu(
+    font,
+    panels,
+    settings,
+    () => {
+      settingsStorage.save(settings);
+      audio.setEnabled(settings.sounds, settings.music);
+    },
+    (sound) => audio.play(sound),
+  );
   (window as unknown as { __menu: GameMenu }).__menu = menu;
-  const ui = { font, panels, menu };
+  (window as unknown as { __audio: unknown }).__audio = audio;
+  const ui = { font, panels, menu, audio };
   const scenes = new SceneManager(display);
 
   const town = (): void =>
@@ -53,6 +68,17 @@ async function start(): Promise<void> {
       }),
     );
   town();
+}
+
+/** Sounds render in a worker; on the main thread if there can be none. */
+function soundRenderer(): Renderer<SoundId> {
+  const here = mainThreadRenderer(SOUND_SPECS);
+  try {
+    return workerRenderer(new Worker(new URL("./sound-worker.ts", import.meta.url), { type: "module" }), here);
+  } catch (error) {
+    console.warn("no sound worker:", error);
+    return here;
+  }
 }
 
 // Offline play and installation: the service worker is only in builds.

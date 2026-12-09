@@ -5,6 +5,7 @@
 // of every scene: music and sound switches, and the About page with the
 // license and a button to the source code.
 
+import type { SoundId } from "../../art/sounds.ts";
 import { COPYRIGHT, GAME_NAME, openSource, SOURCE_URL } from "../../core/about.ts";
 import type { Settings } from "../../core/settings.ts";
 import type { PixelFont } from "../../engine/font.ts";
@@ -36,12 +37,15 @@ export class GameMenu {
   private readonly panels: Panels;
   private readonly settings: Settings;
   private readonly saveSettings: () => void;
+  private readonly play: (sound: SoundId) => void;
 
-  constructor(font: PixelFont, panels: Panels, settings: Settings, saveSettings: () => void) {
+  /** `saveSettings` runs after every change of the settings; `play` plays the menu's sounds. */
+  constructor(font: PixelFont, panels: Panels, settings: Settings, saveSettings: () => void, play: (sound: SoundId) => void = () => {}) {
     this.font = font;
     this.panels = panels;
     this.settings = settings;
     this.saveSettings = saveSettings;
+    this.play = play;
   }
 
   open(page: "main" | "about" = "main"): void {
@@ -105,7 +109,17 @@ export class GameMenu {
       ctx.fillStyle = STONE.text;
       ctx.fillRect(x + 5, y + 5 + k * 4, 10, 2);
     }
-    this.targets.push({ x, y, w: MENU_BUTTON, h: MENU_BUTTON, label: t("menu.title"), action: () => this.open() });
+    this.targets.push({
+      x,
+      y,
+      w: MENU_BUTTON,
+      h: MENU_BUTTON,
+      label: t("menu.title"),
+      action: () => {
+        this.play("ui.open");
+        this.open();
+      },
+    });
   }
 
   private panel(ctx: CanvasRenderingContext2D, width: number, height: number, lines: number, buttons: number): { x: number; y: number; w: number; inner: ReturnType<PanelInterior> } {
@@ -119,7 +133,7 @@ export class GameMenu {
   }
 
   private drawMain(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-    const note = this.font.wrap(t("menu.noAudio"), Math.min(width - 10, 180) - 10);
+    const note = this.font.wrap(t("menu.noMusic"), Math.min(width - 10, 180) - 10);
     const { x, y, w, inner } = this.panel(ctx, width, height, 2 + note.length, 4);
     let ty = y + inner.y;
     this.text(ctx, t("menu.title"), x + (w >> 1), ty, "accent", "center");
@@ -130,11 +144,13 @@ export class GameMenu {
     this.button(ctx, t("menu.music", { state: state(this.settings.music) }), bx, ty, bw, this.settings.music ? "text" : "faded", () => {
       this.settings.music = !this.settings.music;
       this.saveSettings();
+      this.play(this.settings.music ? "ui.on" : "ui.off");
     });
     ty += 26;
     this.button(ctx, t("menu.sounds", { state: state(this.settings.sounds) }), bx, ty, bw, this.settings.sounds ? "text" : "faded", () => {
       this.settings.sounds = !this.settings.sounds;
       this.saveSettings();
+      this.play(this.settings.sounds ? "ui.on" : "ui.off");
     });
     ty += 26;
     for (const line of note) {
@@ -142,9 +158,15 @@ export class GameMenu {
       ty += LINE;
     }
     ty += LINE - 4;
-    this.button(ctx, t("menu.about"), bx, ty, bw, "text", () => (this.page = "about"));
+    this.button(ctx, t("menu.about"), bx, ty, bw, "text", () => {
+      this.play("ui.tap");
+      this.page = "about";
+    });
     ty += 26;
-    this.button(ctx, t("menu.close"), bx, ty, bw, "accent", () => this.close());
+    this.button(ctx, t("menu.close"), bx, ty, bw, "accent", () => {
+      this.play("ui.close");
+      this.close();
+    });
   }
 
   private drawAbout(ctx: CanvasRenderingContext2D, width: number, height: number): void {
@@ -178,9 +200,15 @@ export class GameMenu {
     }
     ty += 4;
     const bw = w - 2 * inner.x;
-    this.button(ctx, t("about.source"), x + inner.x, ty, bw, "accent", openSource);
+    this.button(ctx, t("about.source"), x + inner.x, ty, bw, "accent", () => {
+      this.play("ui.tap");
+      openSource();
+    });
     ty += 26;
-    this.button(ctx, t("menu.back"), x + inner.x, ty, bw, "text", () => (this.page = "main"));
+    this.button(ctx, t("menu.back"), x + inner.x, ty, bw, "text", () => {
+      this.play("ui.tap");
+      this.page = "main";
+    });
   }
 }
 

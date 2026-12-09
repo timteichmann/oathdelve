@@ -49,6 +49,12 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(process.env["APP_VERSION"] || pkg.version),
     __APP_BUILD__: JSON.stringify(buildInfo()),
   },
+  worker: {
+    // The sound worker is shipped code too.
+    rolldownOptions: {
+      output: { postBanner: banner },
+    },
+  },
   build: {
     target: "es2023",
     modulePreload: { polyfill: false },
