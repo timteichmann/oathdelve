@@ -436,6 +436,51 @@ const SOUNDS = {
       }),
   },
 
+  // ---- The player's actions in the dive ----
+
+  /** A blasting charge: a hiss of fuse, a deep boom and rubble raining down. */
+  "act.blast": {
+    volume: 0.8,
+    priority: 3,
+    duck: 0.6,
+    render: (s) =>
+      make(2.4, s, (out) => {
+        noise(s, out, 0, 0.35, { type: "bandpass", freq: 3500, q: 2, attack: 0.02, decay: 0.3, color: "white", gain: 0.25 });
+        const boom = s.tone(s.buffer(1.2), { dur: 1.2, freq: 70, to: 28, decay: 0.35 });
+        s.mix(out, s.drive(boom, 4), 1, 0.35);
+        noise(s, out, 0.35, 1.6, { type: "lowpass", freq: 1800, to: 200, attack: 0.003, decay: 0.5, color: "brown", gain: 3 });
+        for (let k = 0; k < 9; k++) thud(s, out, 0.55 + s.rng.next() * 1.2, 120 + s.rng.next() * 140, 0.5, 0.04);
+        s.reverb(out, 0.4, 2, 1.4);
+      }),
+  },
+  /** The rally horn: a great dwarven horn, two long calls, a fifth apart. */
+  "act.rally": {
+    volume: 0.75,
+    priority: 3,
+    duck: 0.6,
+    render: (s) =>
+      make(3.9, s, (out) => {
+        horn(s, out, 0, 1.1, note(-17), 0.8);
+        horn(s, out, 0, 1.1, note(-29), 0.45);
+        horn(s, out, 1.2, 1.4, note(-10), 0.8, note(-11));
+        horn(s, out, 1.2, 1.4, note(-22), 0.45, note(-23));
+        s.reverb(out, 0.45, 2, 1.5);
+      }),
+  },
+  /** Something bought for the camp: coins counted out and a hammer on timber. */
+  "act.buy": {
+    volume: 0.55,
+    priority: 2,
+    cooldown: 300,
+    render: (s) =>
+      make(1.2, s, (out) => {
+        for (let k = 0; k < 5; k++) strike(s, out, k * 0.07, 2800 + s.rng.next() * 900, metal(0.05), 0.3, 0.2);
+        strike(s, out, 0.45, 160, WOOD, 1, 0.3);
+        strike(s, out, 0.7, 170, WOOD, 0.9, 0.3);
+        s.reverb(out, 0.25, 1, 1.2);
+      }),
+  },
+
   // ---- The mission's big moments ----
 
   /** A wave comes: war drums and a goblin horn. */
