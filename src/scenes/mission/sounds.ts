@@ -136,6 +136,15 @@ export class MissionSounds {
         case SimEvent.SecondWind:
           this.audio.play("camp.secondWind");
           break;
+        case SimEvent.Blast:
+          this.at("act.blast", x, y, 2);
+          break;
+        case SimEvent.Rally:
+          this.audio.play("act.rally");
+          break;
+        case SimEvent.Bought:
+          this.audio.play("act.buy");
+          break;
       }
     }
   }

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The mission's HUD and its screens on stone tablets: camp, wave, level,
-// danger meter, Oath and omen at the top (and the alarm when it turns grim); the banked stock and the recall button
+// danger meter, Oath and omen at the top (and the alarm when it turns grim);
+// the actions (horn, blasting, the camp's shop) above the stock; the banked stock and the recall button
 // at the bottom; the speed button under the menu button; level-up cards;
 // and the result when it is over. The Oaths
 // to swear are shown on parchment, since Oath scrolls are scrolls. All
@@ -11,6 +12,7 @@
 import type { PixelFont } from "../../engine/font.ts";
 import { type StringKey, t } from "../../lang/index.ts";
 import type { Motion } from "../../core/settings.ts";
+import { blastCost, canBuy, price, rallying, rallyWait, SHOP_ITEMS, type ShopItem } from "../../sim/actions.ts";
 import { Omen } from "../../sim/forecast.ts";
 import { type Oath, oathKept, oathProgress } from "../../sim/oaths.ts";
 import { Resource, RESOURCE_COUNT } from "../../sim/resources.ts";
@@ -19,7 +21,24 @@ import { DANGER_TIERS, payoutMultiplier, type World } from "../../sim/world.ts";
 import { MENU_BUTTON, MENU_RESERVE } from "../ui/menu.ts";
 import { type Material, type Panels, THEMES } from "../ui/panels.ts";
 
-export type HudAction = "recall" | "arm" | "again" | "speed" | "fewerGuards" | "moreGuards" | "fewerProspectors" | "moreProspectors" | { readonly choose: number } | { readonly swear: number };
+export type HudAction =
+  | "recall"
+  | "arm"
+  | "again"
+  | "speed"
+  | "fewerGuards"
+  | "moreGuards"
+  | "fewerProspectors"
+  | "moreProspectors"
+  | "rally"
+  | "aim"
+  | "shop"
+  | "closeShop"
+  | "armBuy"
+  | "denied"
+  | { readonly choose: number }
+  | { readonly swear: number }
+  | { readonly buy: ShopItem };
 
 type Tone = "text" | "faded" | "accent" | "danger";
 
@@ -53,6 +72,9 @@ export function nextSpeed(speed: number): number {
 const LINE = 11;
 const STONE = THEMES.stone;
 
+/** Whether the next blasting charge is paid for (coal banked) while the dive is on. */
+const canAfford = (world: World): boolean => world.status === "running" && (world.stock[Resource.Coal] ?? 0) >= blastCost(world);
+
 const inside = (r: Rect, x: number, y: number): boolean => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 
 export function roman(n: number): string {
@@ -85,6 +107,18 @@ export class Hud {
   private cards: Rect[] = [];
   /** Time until which a tap on Recall confirms it. */
   private armedUntil = 0;
+  /** The action tablets above the stock: the horn, blasting and the camp's shop. */
+  private hornButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  private blastButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  private shopButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  /** Waiting for a tap on the rock to blast (set by the scene through aim()). */
+  aiming = false;
+  /** The shop is open (the dive waits), its rows, its close button, and the item armed to buy until when (ms). */
+  shopOpen = false;
+  private shopRows: Rect[] = [];
+  private shopClose: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  private shopArmed: ShopItem | undefined;
+  private shopArmedUntil = 0;
 
   /** The camp's foreboding (set by the scene), when the alarm last sounded (ms), and how much may move. */
   omen: Omen = Omen.Calm;
@@ -107,7 +141,11 @@ export class Hud {
       const k = this.cards.findIndex((card) => inside(card, x, y));
       return k >= 0 && k < world.offer.length ? { choose: k } : "handled";
     }
+    if (this.shopOpen) return this.tapShop(world, x, y, now);
     if (inside(this.speedButton, x, y)) return "speed";
+    if (inside(this.hornButton, x, y)) return world.status === "running" && rallyWait(world) === 0 ? "rally" : "denied";
+    if (inside(this.blastButton, x, y)) return this.aiming || canAfford(world) ? "aim" : "denied";
+    if (inside(this.shopButton, x, y)) return world.status === "running" ? "shop" : "denied";
     // On the role tablets, the left half takes one off, the right half adds one.
     if (inside(this.guardsButton, x, y)) {
       if (world.status !== "running") return "handled";
@@ -127,11 +165,29 @@ export class Hud {
     return "arm";
   }
 
+  /** A tap while the shop is open: a row arms its item, a second tap on it buys, Close closes. */
+  private tapShop(world: World, x: number, y: number, now: number): HudAction | "handled" {
+    if (inside(this.shopClose, x, y)) return "closeShop";
+    const k = this.shopRows.findIndex((r) => inside(r, x, y));
+    const item = SHOP_ITEMS[k];
+    if (item === undefined) return "handled";
+    if (!canBuy(world, item)) return "denied";
+    if (this.shopArmed === item && now < this.shopArmedUntil) {
+      this.shopArmed = undefined;
+      return { buy: item };
+    }
+    this.shopArmed = item;
+    this.shopArmedUntil = now + ARM_MS;
+    return "armBuy";
+  }
+
   draw(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number, speed: number): void {
     this.drawTop(ctx, world, width, now);
     this.drawSpeed(ctx, width, speed);
     this.drawBottom(ctx, world, width, height, now);
-    if (!world.over && now - this.alarmAt < ALARM_MS) this.drawAlarm(ctx, width, height);
+    if (!world.over && now - this.alarmAt < ALARM_MS) this.drawAlarm(ctx, width, height, t("hud.alarm"), t("hud.alarmHint"));
+    else if (this.aiming && !world.over) this.drawAlarm(ctx, width, height, t("hud.blastAim"), t("hud.blastHint", { coal: blastCost(world) }));
+    if (this.shopOpen && !world.over) this.drawShop(ctx, world, width, height, now);
     if (world.over) this.drawEnd(ctx, world, width, height);
     else this.againButton = undefined;
     if (world.oathOffer.length > 0) this.drawOaths(ctx, world, width, height);
@@ -229,10 +285,10 @@ export class Hud {
     }
   }
 
-  /** The alarm: a tablet with what the omen means and what can be done about it. */
-  private drawAlarm(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  /** A notice tablet (the alarm, or how to aim a charge): a title and what it means. */
+  private drawAlarm(ctx: CanvasRenderingContext2D, width: number, height: number, title: string, text: string): void {
     const w = Math.min(width - 16, 170);
-    const lines = [...this.font.wrap(t("hud.alarm"), w - 12), ...this.font.wrap(t("hud.alarmHint"), w - 12)];
+    const lines = [...this.font.wrap(title, w - 12), ...this.font.wrap(text, w - 12)];
     const inner = STONE.interior(w, 40);
     const h = lines.length * LINE + 2 * inner.y;
     const x = Math.floor((width - w) / 2);
@@ -272,6 +328,22 @@ export class Hud {
     }
     lines.slice(0, 2).forEach((line, k) => this.text(ctx, line, stock.x + inner.x, stock.y + inner.y + k * LINE));
 
+    // The actions, on three tablets above the stock: the horn, a charge, the camp's shop.
+    const running = world.status === "running";
+    const aw = Math.floor((stock.w - 4) / 3);
+    const ay = y - h - 2;
+    this.hornButton = { x: stock.x, y: ay, w: aw, h };
+    this.blastButton = { x: stock.x + aw + 2, y: ay, w: aw, h };
+    this.shopButton = { x: stock.x + 2 * (aw + 2), y: ay, w: stock.w - 2 * (aw + 2), h };
+    const wait = rallyWait(world);
+    const hornState = rallying(world) ? t("hud.hornOn") : wait > 0 ? t("hud.hornWait", { s: Math.ceil(wait / 60) }) : t("hud.hornReady");
+    this.drawAction(ctx, this.hornButton, t("hud.horn"), hornState, running && wait === 0);
+    const coal = blastCost(world);
+    const costText = t("hud.blastCost", { coal });
+    const blastState = this.aiming ? t("hud.blastArmed") : this.font.measure(costText) <= aw - 6 ? costText : String(coal);
+    this.drawAction(ctx, this.blastButton, t("hud.blast"), blastState, running && (this.aiming || canAfford(world)), this.aiming);
+    this.drawAction(ctx, this.shopButton, t("hud.shop"), t("hud.shopOpen"), running);
+
     // The dwarves' roles, on tablets above Retreat: guards, then prospectors
     // (from those not on guard); tap a tablet's halves for fewer or more.
     this.guardsButton = { x: width - 2 - buttonW, y: y - h - 2, w: buttonW, h };
@@ -286,6 +358,53 @@ export class Hud {
     const label = world.status === "running" ? t(armed ? "hud.recallSure" : "hud.recall") : t("hud.recalling");
     const tone: Tone = world.status !== "running" ? "faded" : armed ? "danger" : "accent";
     this.text(ctx, label, this.recallButton.x + Math.floor(buttonW / 2), y + Math.floor((h - 8) / 2), tone, "center");
+  }
+
+  /** An action tablet: its name over its state; lit when it can be used, red while it waits for its target. */
+  private drawAction(ctx: CanvasRenderingContext2D, r: Rect, label: string, state: string, usable: boolean, armed = false): void {
+    this.panels.draw(ctx, "stone", r.x, r.y, r.w, r.h);
+    const inner = STONE.interior(r.w, r.h);
+    const cx = r.x + Math.floor(r.w / 2);
+    this.text(ctx, label, cx, r.y + inner.y, armed ? "danger" : usable ? "accent" : "faded", "center");
+    this.text(ctx, state, cx, r.y + inner.y + LINE, usable ? "text" : "faded", "center");
+  }
+
+  /** The shop: what the camp can buy with this dive's loot. Tap a row to arm it, again to buy. */
+  private drawShop(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number): void {
+    ctx.fillStyle = "rgba(8, 5, 12, 0.6)";
+    ctx.fillRect(0, 0, width, height);
+    const w = Math.min(width - 10, 180);
+    const inner = STONE.interior(w, 100);
+    const rowH = 2 * LINE + 6;
+    const h = 2 * inner.y + 2 * LINE + 4 + SHOP_ITEMS.length * (rowH + 2) + 26;
+    const x = Math.floor((width - w) / 2);
+    const y = Math.max(4, Math.floor((height - h) / 2));
+    this.panels.draw(ctx, "stone", x, y, w, h);
+    const ix = x + inner.x;
+    let ty = y + inner.y;
+    this.text(ctx, t("shop.title"), x + (w >> 1), ty, "accent", "center");
+    this.text(ctx, t("shop.subtitle"), x + (w >> 1), ty + LINE, "faded", "center");
+    ty += 2 * LINE + 4;
+    this.shopRows = [];
+    for (const item of SHOP_ITEMS) {
+      const ok = canBuy(world, item);
+      const armed = this.shopArmed === item && now < this.shopArmedUntil;
+      const r = { x: ix - 2, y: ty, w: inner.w + 4, h: rowH };
+      this.shopRows.push(r);
+      ctx.fillStyle = armed ? "rgba(192, 64, 46, 0.25)" : "rgba(0, 0, 0, 0.2)";
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      const what = t(`shop.${item}` as StringKey, { n: Math.min(world.mods.ballistas, 4) });
+      this.text(ctx, what, ix, ty + 2, ok ? "text" : "faded");
+      const cost = Object.entries(price(world, item))
+        .map(([res, units]) => `${units} ${t(`resource.${res}` as StringKey)}`)
+        .join(", ");
+      this.text(ctx, armed ? t("shop.sure", { cost }) : cost, ix, ty + 2 + LINE, armed ? "danger" : ok ? "faded" : "faded");
+      ty += rowH + 2;
+    }
+    const bw = 60;
+    this.shopClose = { x: x + Math.floor((w - bw) / 2), y: ty + 2, w: bw, h: 22 };
+    this.panels.draw(ctx, "stone", this.shopClose.x, this.shopClose.y, bw, 22);
+    this.text(ctx, t("shop.close"), this.shopClose.x + (bw >> 1), this.shopClose.y + 7, "accent", "center");
   }
 
   /** A role tablet: its name, and "- n/max +" with the signs lit while they can be used. */

@@ -28,6 +28,7 @@ import { Rng } from "../../engine/rng.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
 import { BALLISTA_SPOTS, MAX_BALLISTAS } from "../../sim/defense.ts";
 import { atPost, DwarfState, GUARD_RELOAD } from "../../sim/dwarves.ts";
+import { canBlast } from "../../sim/actions.ts";
 import { Foreboding } from "../../sim/forecast.ts";
 import { STEPS_PER_SECOND } from "../../sim/world.ts";
 import { offerOaths } from "../../sim/oaths.ts";
@@ -171,6 +172,23 @@ export function missionScene(
         audio.play("ui.tap");
       } else audio.play("ui.denied");
     }
+    if (action === "rally") world.enqueue({ kind: "rally" });
+    if (action === "aim") {
+      hud.aiming = !hud.aiming;
+      audio.play(hud.aiming ? "ui.on" : "ui.off");
+    }
+    if (action === "shop") {
+      hud.shopOpen = true;
+      hud.aiming = false;
+      audio.play("ui.open");
+    }
+    if (action === "closeShop") {
+      hud.shopOpen = false;
+      audio.play("ui.close");
+    }
+    if (action === "armBuy") audio.play("mission.recallArm");
+    if (action === "denied") audio.play("ui.denied");
+    if (typeof action === "object" && "buy" in action) world.enqueue({ kind: "buy", item: action.buy });
     if (action === "speed") {
       speed = nextSpeed(speed);
       audio.play("ui.tap");
@@ -190,6 +208,16 @@ export function missionScene(
       onEnd({ outcome, payout: world.payout(), scrolls: world.scrollsEarned() });
     }
     if (action !== undefined) return;
+    // Aiming a charge: the tapped rock, if a charge may go there.
+    if (hud.aiming) {
+      const tx = Math.floor(camera.worldX(x) / TILE_PX);
+      const ty = Math.floor(camera.worldY(y) / TILE_PX);
+      if (canBlast(world, tx, ty)) {
+        world.enqueue({ kind: "blast", x: tx, y: ty });
+        hud.aiming = false;
+      } else audio.play("ui.denied");
+      return;
+    }
     // Debug aid: dig open the tapped rock.
     if (DEBUG_DIG) {
       const tx = Math.floor(camera.worldX(x) / TILE_PX);
@@ -473,11 +501,11 @@ export function missionScene(
     }
   };
 
-  (window as unknown as { __mission: unknown }).__mission = { world, camera, speed: () => speed };
+  (window as unknown as { __mission: unknown }).__mission = { world, camera, hud, speed: () => speed };
   return {
     // The mission waits while the menu is open.
     update: () => {
-      if (ui.menu.isOpen) return;
+      if (ui.menu.isOpen || hud.shopOpen) return;
       for (let k = 0; k < speed && stepsThisFrame < MAX_STEPS_PER_FRAME; k++, stepsThisFrame++) {
         const before = world.step;
         world.update();

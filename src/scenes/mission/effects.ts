@@ -5,7 +5,8 @@
 // rock at every pick strike and a dusty burst when it breaks, sparks where
 // bolts hit, goo and smoke when enemies die, golden glints when a bag is
 // banked, splinters when the camp is struck, rubble where enemies burrow
-// out, and embers rising from the campfire.
+// out, rubble and dust where a charge goes off, glints when the camp buys
+// something, and embers rising from the campfire.
 
 import { FIRE_AT } from "../../art/camp.ts";
 import { TILE_PX } from "../../art/terrain.ts";
@@ -77,6 +78,14 @@ export class MissionEffects {
         case SimEvent.Emerge:
           p.burst(12, Mode.Chip, ROCK_CHIPS, x, y, 3, 1.2, 1.8, 90, 1);
           p.burst(6, Mode.Puff, [DUST], x, y, 2, 0.5, 0.2, 50, 4);
+          break;
+        case SimEvent.Blast:
+          // Rubble over the whole patch and a slow cloud of dust (no flash).
+          p.burst(48, Mode.Chip, ROCK_CHIPS, x, y, 20, 2.2, 2, 110, 1);
+          p.burst(24, Mode.Puff, [DUST, "#5a5060"], x, y, 18, 0.6, 0.1, 110, 5);
+          break;
+        case SimEvent.Bought:
+          p.burst(8, Mode.Glow, ["#ffd860", "#fff1a8"], x, y, 10, 0.5, 0.5, 35, 1);
           break;
       }
     }
