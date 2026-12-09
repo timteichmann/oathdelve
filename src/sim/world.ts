@@ -8,6 +8,7 @@
 
 import { Rng } from "../engine/rng.ts";
 import type { Command, LoggedCommand } from "./commands.ts";
+import { Defense, updateDefense } from "./defense.ts";
 import { Dwarves, updateDwarves } from "./dwarves.ts";
 import { Enemies, ENEMY_KINDS } from "./enemies.ts";
 import { FLOW_DX, FLOW_DY, FlowField } from "./flow.ts";
@@ -58,6 +59,7 @@ export class World {
   readonly grid: SpatialGrid;
   readonly enemies: Enemies;
   readonly dwarves: Dwarves;
+  readonly defense = new Defense();
   readonly paths: PathFinder;
   /** Per tile: the dwarf that reserved it for mining, or -1. */
   readonly reserved: Int32Array;
@@ -240,6 +242,7 @@ export class World {
         enemies.attack[i] = attack;
       }
     }
+    updateDefense(this);
     if (this.campHp <= 0) {
       this.campHp = 0;
       this.status = "failed";
