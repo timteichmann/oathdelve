@@ -34,6 +34,8 @@ import type { GameMenu } from "../ui/menu.ts";
 import type { Panels } from "../ui/panels.ts";
 import { Hud, nextSpeed, SPEEDS } from "./hud.ts";
 import { Lighting } from "./lighting.ts";
+import { Particles } from "../../fx/particles.ts";
+import { MissionEffects } from "./effects.ts";
 import { MissionSounds, STRIKE, SWING } from "./sounds.ts";
 import { TerrainRenderer } from "./terrain.ts";
 
@@ -121,6 +123,8 @@ export function missionScene(
   const { audio } = ui;
   audio.ambience("amb.mine");
   const sounds = new MissionSounds(world, camera, audio);
+  const particles = new Particles();
+  const effects = new MissionEffects(world, particles);
 
   let ended = false;
   /** Simulation steps per fixed step of the loop (the speed button). */
@@ -316,6 +320,8 @@ export function missionScene(
       }
     }
 
+    particles.draw(ctx, camera, false);
+
     // Light: the camp fire and every dwarf's torch.
     measure("light", () => {
       lighting.clear();
@@ -355,6 +361,10 @@ export function missionScene(
       terrain.drawCell(ctx, camera, TerrainCell.VaultGlow, vx, (v - vx) / world.map.width);
     }
     ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+
+    ctx.globalCompositeOperation = "lighter";
+    particles.draw(ctx, camera, true);
     ctx.globalCompositeOperation = "source-over";
 
     // Eyes and shell spots glow, so enemies can be seen in the dark.
@@ -398,6 +408,7 @@ export function missionScene(
       for (let k = 0; k < speed && stepsThisFrame < MAX_STEPS_PER_FRAME; k++, stepsThisFrame++) {
         world.update();
         sounds.afterStep();
+        effects.afterStep();
       }
     },
     render,

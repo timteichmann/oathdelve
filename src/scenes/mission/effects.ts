@@ -1,0 +1,108 @@
+// SPDX-FileCopyrightText: 2026 Tim Teichmann
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Turns what happens in the mine into particles: chips flying from the
+// rock at every pick strike and a dusty burst when it breaks, sparks where
+// bolts hit, goo and smoke when enemies die, golden glints when a bag is
+// banked, splinters when the camp is struck, rubble where enemies burrow
+// out, and embers rising from the campfire.
+
+import { FIRE_AT } from "../../art/camp.ts";
+import { TILE_PX } from "../../art/terrain.ts";
+import { Mode, type Particles } from "../../fx/particles.ts";
+import { DwarfState } from "../../sim/dwarves.ts";
+import { SimEvent } from "../../sim/events.ts";
+import { Tile } from "../../sim/tilemap.ts";
+import type { World } from "../../sim/world.ts";
+import { STRIKE, SWING } from "./sounds.ts";
+
+const ROCK_CHIPS = ["#8a7f94", "#6e6478", "#4e4658"];
+/** Extra chips by tile kind (Coal..Gem), so ore shows in the spray. */
+const ORE_CHIPS: Partial<Record<number, readonly string[]>> = {
+  [Tile.Coal]: ["#1a1418", "#3a343e"],
+  [Tile.Iron]: ["#c0703e", "#8a4a2a"],
+  [Tile.Gold]: ["#ffd860", "#e8b030"],
+  [Tile.Gem]: ["#7ff0e8", "#c8fff8"],
+  [Tile.Vault]: ["#7ff0e8", "#8a84a0"],
+};
+const GOO: readonly (readonly string[])[] = [
+  ["#6aa83a", "#4a7a2a", "#a33a2e"],
+  ["#6b4a8f", "#2a2030", "#9ae8c8"],
+];
+const DUST = "#7a6e80";
+
+export class MissionEffects {
+  private readonly world: World;
+  private readonly particles: Particles;
+
+  constructor(world: World, particles: Particles) {
+    this.world = world;
+    this.particles = particles;
+  }
+
+  /** Call after every simulation step. */
+  afterStep(): void {
+    const { world, particles: p } = this;
+    const { events } = world;
+    for (let k = 0; k < events.count; k++) {
+      const x = (events.x[k] ?? 0) * TILE_PX;
+      const y = (events.y[k] ?? 0) * TILE_PX;
+      const arg = events.arg[k] ?? 0;
+      switch (events.kind[k]) {
+        case SimEvent.Break: {
+          // The tile's centre; spray from its lower half, where the face was.
+          p.burst(10, Mode.Chip, [...ROCK_CHIPS, ...(ORE_CHIPS[arg] ?? [])], x, y + 3, 4, 1.1, 1.6, 90, 1);
+          p.burst(5, Mode.Puff, [DUST], x, y + 2, 2, 0.4, 0.15, 40, 3);
+          if (arg >= Tile.Gold) p.burst(4, Mode.Glow, ORE_CHIPS[arg] ?? ["#ffffff"], x, y, 6, 0.6, 0.4, 30, 1);
+          break;
+        }
+        case SimEvent.Hit:
+          p.burst(5, Mode.Glow, ["#fff1a8", "#ffffff", "#ffb040"], x, y, 6, 1.2, 0.8, 12, 1);
+          p.burst(2, Mode.Chip, GOO[arg] ?? GOO[0] ?? [], x, y, 6, 0.7, 1.2, 60, 1);
+          break;
+        case SimEvent.Kill:
+          p.burst(9, Mode.Chip, GOO[arg] ?? GOO[0] ?? [], x, y, 6, 1, 1.5, 80, 1);
+          p.burst(6, Mode.Puff, ["#4a4250", "#5a5060"], x, y, 4, 0.4, 0.25, 45, 3);
+          p.burst(4, Mode.Glow, ["#fff1a8", "#ffd860"], x, y, 8, 0.5, 0.6, 30, 1);
+          break;
+        case SimEvent.Deposit:
+          for (let n = 0; n < Math.min(6, 2 + arg); n++) {
+            p.add(Mode.Glow, n % 2 ? "#ffd860" : "#fff1a8", x + (Math.random() - 0.5) * 8, y, 8 + Math.random() * 4, 0, 0, 0.35 + Math.random() * 0.2, 35);
+          }
+          break;
+        case SimEvent.CampHit:
+          p.burst(3, Mode.Chip, ["#8a6238", "#c09060"], x, y, 6, 0.9, 1.2, 60, 1);
+          break;
+        case SimEvent.Emerge:
+          p.burst(12, Mode.Chip, ROCK_CHIPS, x, y, 3, 1.2, 1.8, 90, 1);
+          p.burst(6, Mode.Puff, [DUST], x, y, 2, 0.5, 0.2, 50, 4);
+          break;
+      }
+    }
+
+    // Chips fly where a pick strikes the rock.
+    const { dwarves, step, map } = world;
+    for (let i = 0; i < dwarves.count; i++) {
+      const target = dwarves.target[i] ?? -1;
+      if (dwarves.state[i] !== DwarfState.Mine || target < 0 || (step + i * 5) % SWING !== STRIKE) continue;
+      const tx = (target % map.width) + 0.5;
+      const ty = Math.floor(target / map.width) + 0.5;
+      const dx = (dwarves.x[i] ?? 0) - tx;
+      const dy = (dwarves.y[i] ?? 0) - ty;
+      // On the rock's side facing the dwarf.
+      const hx = (tx + Math.sign(dx) * 0.45 * (Math.abs(dx) > Math.abs(dy) ? 1 : 0)) * TILE_PX;
+      const hy = (ty + Math.sign(dy) * 0.45 * (Math.abs(dy) >= Math.abs(dx) ? 1 : 0)) * TILE_PX;
+      const kind = map.kind[target] ?? Tile.Rock;
+      p.burst(3, Mode.Chip, [...ROCK_CHIPS, ...(ORE_CHIPS[kind] ?? [])], hx, hy + 2, 5, 0.8, 1.2, 50, 1);
+      p.add(Mode.Glow, "#fff1a8", hx, hy + 2, 6, 0, 0, 0, 4, 1);
+    }
+
+    // Embers drift up from the campfire.
+    if (Math.random() < 0.08) {
+      const fx = (world.campX + 0.5) * TILE_PX + FIRE_AT[0];
+      const fy = (world.campY + 0.5) * TILE_PX + FIRE_AT[1];
+      p.add(Mode.Glow, Math.random() < 0.5 ? "#ffb040" : "#ff7a30", fx + (Math.random() - 0.5) * 4, fy, 6, (Math.random() - 0.5) * 0.15, 0, 0.25 + Math.random() * 0.2, 50 + Math.random() * 40);
+    }
+    p.update();
+  }
+}
