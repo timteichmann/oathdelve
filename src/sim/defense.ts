@@ -7,6 +7,7 @@
 
 import { ENEMY_KINDS } from "./enemies.ts";
 import { SimEvent } from "./events.ts";
+import type { Mods } from "./mods.ts";
 import { Resource } from "./resources.ts";
 import type { World } from "./world.ts";
 
@@ -42,6 +43,16 @@ export class Defense {
   readonly candidates = new Int32Array(CANDIDATES);
 }
 
+/** Ballista reach in tiles with the upgrades (never below 2). */
+export function ballistaRange(mods: Mods): number {
+  return Math.max(2, BALLISTA_RANGE + mods.ballistaRange);
+}
+
+/** Damage of one bolt with the upgrades (never below 1). */
+export function boltDamage(mods: Mods): number {
+  return Math.max(1, BALLISTA_DAMAGE + mods.ballistaDamage);
+}
+
 /** Every reloaded ballista fires at the nearest enemy in range. Call after enemies moved. */
 export function updateDefense(world: World): void {
   const { mods } = world;
@@ -59,7 +70,7 @@ function fire(world: World, b: number, x: number, y: number): void {
     defense.cooldowns[b] = cooldown - 1;
     return;
   }
-  const range = BALLISTA_RANGE + mods.ballistaRange;
+  const range = ballistaRange(mods);
   // The grid holds this step's positions from before moving; check the
   // exact range again with the current ones.
   const found = world.grid.query(x, y, range + 1, enemies.x, enemies.y, defense.candidates);
@@ -86,7 +97,7 @@ function fire(world: World, b: number, x: number, y: number): void {
   defense.shotY[s] = enemies.y[best] ?? 0;
   defense.shotStep[s] = world.step;
   world.events.push(SimEvent.Shot, x, y, b);
-  const damage = BALLISTA_DAMAGE + mods.ballistaDamage;
+  const damage = boltDamage(mods);
   if (mods.splash <= 0) {
     damageEnemy(world, best, damage);
     return;

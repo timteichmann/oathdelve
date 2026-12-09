@@ -22,6 +22,7 @@
 import { damageEnemy } from "./defense.ts";
 import { SimEvent } from "./events.ts";
 import { FLOW_DX, FLOW_DY } from "./flow.ts";
+import type { Mods } from "./mods.ts";
 import { Resource, RESOURCE_COUNT, unitsAt, yieldOf } from "./resources.ts";
 import { Tile } from "./tilemap.ts";
 import type { World } from "./world.ts";
@@ -291,6 +292,16 @@ function goToPost(world: World, i: number, k: number): void {
   if (x !== px || y !== py) moveToward(world, i, px, py);
 }
 
+/** Damage of a guard's blow with the upgrades (never below 1). */
+export function guardBlow(mods: Mods): number {
+  return Math.max(1, GUARD_DAMAGE + mods.guardDamage);
+}
+
+/** Units a dwarf's bag holds with the upgrades (never below 2). */
+export function bagCapacity(mods: Mods): number {
+  return Math.max(2, BAG_CAPACITY + mods.bagCapacity);
+}
+
 /** Every guard at its post strikes the nearest enemy in reach when ready. Call after enemies moved. */
 export function guardsStrike(world: World): void {
   const { dwarves, enemies, mods } = world;
@@ -325,7 +336,7 @@ export function guardsStrike(world: World): void {
     dwarves.vx[i] = (enemies.x[best] ?? 0) - x;
     dwarves.cooldown[i] = Math.max(1, Math.round(GUARD_RELOAD * mods.guardReload));
     world.events.push(SimEvent.Strike, x, y, i);
-    damageEnemy(world, best, GUARD_DAMAGE + mods.guardDamage);
+    damageEnemy(world, best, guardBlow(mods));
   }
 }
 
@@ -516,7 +527,7 @@ function mine(world: World, i: number): void {
       break;
     }
   }
-  const capacity = BAG_CAPACITY + world.mods.bagCapacity;
+  const capacity = bagCapacity(world.mods);
   dwarves.state[i] = (dwarves.bagCount[i] ?? 0) >= capacity ? DwarfState.Return : DwarfState.Idle;
 }
 

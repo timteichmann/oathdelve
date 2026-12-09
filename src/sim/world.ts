@@ -88,6 +88,14 @@ export const HEART_DISTANCE = 30;
 /** The wave the deep sends when the Heartstone is taken, as a multiple of a normal one. */
 export const DEEP_WAKES_FACTOR = 2;
 
+/**
+ * Damage a blow of `damage` does to the camp: armour shrugs a share off
+ * (at least 1 gets through), negative armour makes it hit harder.
+ */
+export function campBlow(damage: number, mods: Mods): number {
+  return mods.campArmor !== 0 ? Math.max(1, Math.round(damage * (1 - mods.campArmor))) : damage;
+}
+
 /** How many danger tiers a threat level has reached. */
 export function dangerTier(threat: number): number {
   let tier = 0;
@@ -413,7 +421,7 @@ export class World {
       if (attack >= STEPS_PER_SECOND) {
         enemies.attack[i] = 0;
         const damage = ENEMY_KINDS[enemies.kind[i] ?? 0]?.damage ?? 0;
-        const taken = mods.campArmor > 0 ? Math.max(1, Math.round(damage * (1 - mods.campArmor))) : damage;
+        const taken = campBlow(damage, mods);
         this.campHp -= taken;
         this.events.push(SimEvent.CampHit, enemies.x[i] ?? 0, enemies.y[i] ?? 0, taken);
         if (mods.spikes > 0) damageEnemy(this, i, mods.spikes);

@@ -13,12 +13,12 @@
 // it dies strikes it once a second. The estimate leans to the dark side on
 // purpose (GRIM_AT is calibrated with tools/foreboding.ts).
 
-import { BALLISTA_DAMAGE, BALLISTA_RANGE, BALLISTA_RELOAD, MAX_BALLISTAS } from "./defense.ts";
-import { GUARD_DAMAGE, GUARD_RANGE, GUARD_RELOAD } from "./dwarves.ts";
+import { BALLISTA_RELOAD, ballistaRange, boltDamage, MAX_BALLISTAS } from "./defense.ts";
+import { GUARD_RANGE, GUARD_RELOAD, guardBlow } from "./dwarves.ts";
 import { ENEMY_KINDS } from "./enemies.ts";
 import { Tile } from "./tilemap.ts";
 import { UNREACHABLE } from "./flow.ts";
-import { EMERGE_MIN_DISTANCE, FURY, FURY_AFTER, STEPS_PER_SECOND, type World } from "./world.ts";
+import { campBlow, EMERGE_MIN_DISTANCE, FURY, FURY_AFTER, STEPS_PER_SECOND, type World } from "./world.ts";
 
 /** The four straight steps from an open tile to the stone it borders. */
 const FACE_DX = [1, -1, 0, 0] as const;
@@ -72,10 +72,10 @@ const stats: DefenceStats = { ballistas: 0, bolt: 0, reload: 1, guards: 0, blow:
 function defence(world: World): DefenceStats {
   const { mods } = world;
   stats.ballistas = Math.min(MAX_BALLISTAS, mods.ballistas);
-  stats.bolt = BALLISTA_DAMAGE + mods.ballistaDamage;
+  stats.bolt = boltDamage(mods);
   stats.reload = Math.max(1, Math.round(BALLISTA_RELOAD * mods.ballistaReload)) / STEPS_PER_SECOND;
   stats.guards = world.guards;
-  stats.blow = GUARD_DAMAGE + mods.guardDamage;
+  stats.blow = guardBlow(mods);
   stats.guardReload = Math.max(1, Math.round(GUARD_RELOAD * mods.guardReload)) / STEPS_PER_SECOND;
   stats.splash = mods.splash;
   return stats;
@@ -161,7 +161,7 @@ function addEnemy(world: World, reach: number, distance: number, kind: number, h
   strikeAt[n] = delay + Math.max(0, distance - ATTACK_REACH) / speed + slowed + 1;
   hpOf[n] = hp;
   const blow = k?.damage ?? 0;
-  damageOf[n] = mods.campArmor > 0 ? Math.max(1, Math.round(blow * (1 - mods.campArmor))) : blow;
+  damageOf[n] = campBlow(blow, mods);
 }
 
 /** Adds `count` enemies of wave `wave` emerging from now on with hit points scaled by `hpScale`. */
@@ -212,7 +212,7 @@ export interface Foresight {
  */
 export function foresee(world: World, out: Foresight = { now: 0, next: 0 }): Foresight {
   const { enemies, flow, mods } = world;
-  const reach = Math.max(BALLISTA_RANGE + mods.ballistaRange, world.guards > 0 ? GUARD_RANGE + mods.guardRange : 0);
+  const reach = Math.max(ballistaRange(mods), world.guards > 0 ? GUARD_RANGE + mods.guardRange : 0);
   collectFaces(world);
   modelled = 0;
   for (let i = 0; i < enemies.count; i++) {
