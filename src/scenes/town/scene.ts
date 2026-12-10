@@ -31,6 +31,7 @@ import {
   upgradeBuilding,
 } from "../../core/town.ts";
 import { type StringKey, t } from "../../lang/index.ts";
+import { fillRoster, rankOf, troopSize } from "../../core/roster.ts";
 import { BIOMES, biomeOf } from "../../sim/biomes.ts";
 import { MAX_RANK, RUNES, runeStrength } from "../../sim/runes.ts";
 import { roman } from "../mission/hud.ts";
@@ -104,6 +105,8 @@ export function townScene(
   let open: BuildingId | undefined;
   /** The rune picked in the rune stone's list, to read about before acting. */
   let selectedRune: string | undefined;
+  /** The dwarf whose trait the tavern shows. */
+  let selectedDwarf: number | undefined;
   /** How far the open building's menu is scrolled (screen px), and how far it can be. */
   let menuScroll = 0;
   let menuScrollMax = 0;
@@ -228,9 +231,15 @@ export function townScene(
         ]
       : [];
     const deepenButton = selectedRank > 0 && deepenCost !== undefined;
+    // The tavern lists the troop (two lines a dwarf), the chosen dwarf's trait, and the fallen.
+    const troop = id === "tavern" ? progress.roster.slice(0, troopSize(progress)) : [];
+    const chosen = troop.find((d) => d.id === selectedDwarf);
+    const traitText = chosen ? font.wrap(t(`trait.${chosen.trait}.text` as StringKey), inner.w) : [];
+    const remembered = id === "tavern" ? progress.fallen.slice(0, 5) : [];
+    const rosterH = troop.length > 0 ? (1 + 2 * troop.length + traitText.length + 1 + Math.max(1, remembered.length)) * LINE + 12 : 0;
     const buttonsH = 26 + (id === "smelter" && level > 0 ? 26 : 0) + (selected ? 26 : 0) + (deepenButton ? 26 : 0);
     const runesH = runeRows > 0 ? (runeRows + 1) * LINE + 4 + (runeText.length > 0 ? runeText.length * LINE + 4 : 0) : 0;
-    const h = body.length * LINE + runesH + buttonsH + 2 * inner.y + 22;
+    const h = body.length * LINE + runesH + rosterH + buttonsH + 2 * inner.y + 22;
     const x = Math.floor((width - w) / 2);
     // Too tall for the screen: it scrolls (drag), from its top edge down to its bottom edge.
     const room = height - 8;
@@ -242,6 +251,47 @@ export function townScene(
     for (const line of body) {
       text(ctx, line.s, x + inner.x, ty, line.tone);
       ty += LINE;
+    }
+    if (troop.length > 0) {
+      ty += 4;
+      text(ctx, t("roster.title"), x + inner.x, ty, "accent");
+      ty += LINE;
+      for (const dwarf of troop) {
+        const rank = rankOf(dwarf.renown);
+        if (dwarf.id === selectedDwarf) {
+          ctx.fillStyle = "rgba(240, 200, 96, 0.18)";
+          ctx.fillRect(x + inner.x - 2, ty - 2, inner.w + 4, 2 * LINE);
+        }
+        text(ctx, dwarf.name, x + inner.x, ty, rank >= 3 ? "accent" : "text");
+        text(ctx, rank > 0 ? t("roster.rank", { rank: roman(rank) }) : t("roster.recruit"), x + inner.x + inner.w, ty, rank > 0 ? "text" : "faded", "right");
+        text(ctx, t(`trait.${dwarf.trait}.name` as StringKey), x + inner.x + 6, ty + LINE, "faded");
+        text(ctx, t("roster.dives", { dives: dwarf.dives, wins: dwarf.wins }), x + inner.x + inner.w, ty + LINE, "faded", "right");
+        targets.push({
+          rect: { x: x + inner.x, y: ty - 1, w: inner.w, h: 2 * LINE },
+          action: () => {
+            selectedDwarf = selectedDwarf === dwarf.id ? undefined : dwarf.id;
+            audio.play("ui.tap");
+          },
+        });
+        ty += 2 * LINE;
+      }
+      for (const line of traitText) {
+        text(ctx, line, x + inner.x, ty, "text");
+        ty += LINE;
+      }
+      ty += 4;
+      text(ctx, t("roster.fallenTitle"), x + inner.x, ty, "accent");
+      ty += LINE;
+      if (remembered.length === 0) {
+        text(ctx, t("roster.none"), x + inner.x, ty, "faded");
+        ty += LINE;
+      }
+      for (const fallen of remembered) {
+        text(ctx, fallen.name, x + inner.x, ty, "faded");
+        text(ctx, t("roster.fell", { depth: fallen.depth }), x + inner.x + inner.w, ty, "faded", "right");
+        ty += LINE;
+      }
+      ty += 4;
     }
     if (runeRows > 0) {
       ty += 4;
@@ -343,6 +393,8 @@ export function townScene(
             const done = upgradeBuilding(progress, id);
             result(done, "town.build");
             if (!done) return;
+            // A bigger tavern feeds more dwarves: recruits come at once.
+            fillRoster(progress, troopSize(progress));
             changed();
             const after = townStage(progress.buildings);
             villagers = new Villagers(townFolk(progress.buildings));
@@ -362,6 +414,7 @@ export function townScene(
       audio.play("ui.close");
       open = undefined;
       selectedRune = undefined;
+      selectedDwarf = undefined;
     });
   };
 
