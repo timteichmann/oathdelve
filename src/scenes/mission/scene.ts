@@ -33,13 +33,15 @@ import { Enemy } from "../../sim/enemies.ts";
 import { SimEvent } from "../../sim/events.ts";
 import { canBlast } from "../../sim/actions.ts";
 import { Foreboding } from "../../sim/forecast.ts";
-import { STEPS_PER_SECOND } from "../../sim/world.ts";
+import { payoutMultiplier, STEPS_PER_SECOND } from "../../sim/world.ts";
 import { offerOaths } from "../../sim/oaths.ts";
 import { hitPoints, Tile } from "../../sim/tilemap.ts";
 import { MAP_HEIGHT, MAP_WIDTH, type MissionSetup, startMission } from "../../sim/setup.ts";
 import type { GameMenu } from "../ui/menu.ts";
 import type { Panels } from "../ui/panels.ts";
-import { Hud, nextSpeed, SPEEDS } from "./hud.ts";
+import { Hud, nextSpeed, roman, SPEEDS } from "./hud.ts";
+import { type StringKey, t } from "../../lang/index.ts";
+import { UPGRADES } from "../../sim/upgrades.ts";
 import { Lighting, LightTint } from "./lighting.ts";
 import { Particles } from "../../fx/particles.ts";
 import { MissionEffects } from "./effects.ts";
@@ -140,6 +142,36 @@ export function missionScene(
     for (const name of Object.keys(anim) as (keyof typeof anim)[]) anim[name] = sample.id(name);
   }
   const hud = new Hud(ui.font, ui.panels);
+  hud.names = (setup.crew ?? []).map((c) => c.name ?? "");
+  /** Big moments become banners: waves held (closely or not), the fallen, the Heartstone, danger tiers, keystones. */
+  let fighting = false;
+  let fightLowest = 1;
+  let tier = 0;
+  let picks = 0;
+  const moments = (): void => {
+    const { events } = world;
+    for (let k = 0; k < events.count; k++) {
+      const kind = events.kind[k];
+      if (kind === SimEvent.DwarfFell) {
+        const name = hud.names[events.arg[k] ?? -1];
+        hud.banner(name ? t("banner.fell", { name }) : t("banner.handFell"), "danger");
+      } else if (kind === SimEvent.DeepWakes) hud.banner(t("banner.heart"));
+    }
+    const now = world.enemies.count > 0 || world.emerging > 0;
+    if (now) fightLowest = Math.min(fightLowest, world.campHp / Math.max(1, world.campMaxHp));
+    if (fighting && !now && world.status === "running" && world.wave > 0) {
+      hud.banner(t(fightLowest < 0.25 ? "banner.shave" : "banner.held", { wave: world.wave }));
+      audio.play("mission.held");
+    }
+    if (!fighting && now) fightLowest = world.campHp / Math.max(1, world.campMaxHp);
+    fighting = now;
+    if (world.tier > tier) hud.banner(t("banner.tier", { tier: roman(world.tier), bonus: payoutMultiplier(world.tier) }), "text");
+    tier = world.tier;
+    for (; picks < world.picks.length; picks++) {
+      const card = UPGRADES[world.picks[picks] ?? 0];
+      if (card?.keystone) hud.banner(t("banner.keystone", { name: t(`upgrade.${card.id}.name` as StringKey) }));
+    }
+  };
   const camp = bakeCamp();
   const platform = bakePlatform();
   const ballista = bakeBallista();
@@ -561,6 +593,7 @@ export function missionScene(
         if (world.step !== before) forebode();
         sounds.afterStep();
         effects.afterStep();
+        moments();
         // A flood changes how the floor looks without changing the map.
         for (let k = 0; k < world.events.count; k++) {
           if (world.events.kind[k] === SimEvent.Flood) terrain.touch(Math.floor(world.events.x[k] ?? 0), Math.floor(world.events.y[k] ?? 0), 6);

@@ -18,6 +18,7 @@ import { Omen } from "../../sim/forecast.ts";
 import { canDecide, INCIDENTS } from "../../sim/incidents.ts";
 import { type Oath, oathKept, oathProgress } from "../../sim/oaths.ts";
 import { Resource, RESOURCE_COUNT } from "../../sim/resources.ts";
+import { ENEMY_KINDS } from "../../sim/enemies.ts";
 import { Rarity, UPGRADE_TAGS, UPGRADES } from "../../sim/upgrades.ts";
 import { DANGER_TIERS, payoutMultiplier, type World } from "../../sim/world.ts";
 import { MENU_BUTTON, MENU_RESERVE } from "../ui/menu.ts";
@@ -62,6 +63,9 @@ interface Rect {
 }
 
 const ARM_MS = 3000;
+/** How long a banner shows (ms), and how long it takes to slide in. */
+const BANNER_MS = 2600;
+const BANNER_IN_MS = 250;
 /** Seconds of the dive the biome's notice shows for, once the Oath is sworn. */
 const BIOME_NOTICE_SECONDS = 6;
 /** How long the alarm's tablet shows. */
@@ -124,6 +128,11 @@ export class Hud {
   private shopClose: Rect = { x: 0, y: 0, w: 0, h: 0 };
   private shopArmed: ShopItem | undefined;
   private shopArmedUntil = 0;
+
+  /** Banners for big moments, shown one after another: text, tone, and when each started (ms; 0 = waiting). */
+  private banners: { text: string; tone: Tone; at: number }[] = [];
+  /** The crew's names, by dwarf index (set by the scene; hired hands have none). */
+  names: readonly string[] = [];
 
   /** The camp's foreboding (set by the scene), when the alarm last sounded (ms), and how much may move. */
   omen: Omen = Omen.Calm;
@@ -191,8 +200,35 @@ export class Hud {
     return "armBuy";
   }
 
+  /** Queues a banner for a big moment. */
+  banner(text: string, tone: Tone = "accent"): void {
+    if (this.banners.length < 4) this.banners.push({ text, tone, at: 0 });
+  }
+
+  /** The current banner, unless something waits for the player (it then waits too). */
+  private drawBanner(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number): void {
+    if (world.over || world.offer.length > 0 || world.incident >= 0 || world.oathOffer.length > 0 || this.shopOpen) return;
+    const first = this.banners[0];
+    if (!first) return;
+    if (first.at === 0) first.at = now;
+    const age = now - first.at;
+    if (age > BANNER_MS) {
+      this.banners.shift();
+      return;
+    }
+    const w = Math.min(width - 24, Math.max(110, this.font.measure(first.text) + 24));
+    const h = 22;
+    // Slides in from the left, unless motion is reduced.
+    const slide = this.motion === "full" ? Math.max(0, 1 - age / BANNER_IN_MS) : 0;
+    const x = Math.floor((width - w) / 2 - slide * (width / 2 + w));
+    const y = Math.floor(height * 0.22);
+    this.panels.draw(ctx, "stone", x, y, w, h);
+    this.text(ctx, first.text, x + (w >> 1), y + 7, first.tone, "center");
+  }
+
   draw(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number, speed: number): void {
     this.drawTop(ctx, world, width, now);
+    this.drawBanner(ctx, world, width, height, now);
     this.drawSpeed(ctx, width, speed);
     this.drawBottom(ctx, world, width, height, now);
     const biome = BIOMES[world.biome];
@@ -548,12 +584,12 @@ export class Hud {
     const retreated = world.status === "retreated";
     const w = Math.min(width - 12, 176);
     const inner = STONE.interior(w, 100);
-    const body: { text: string; tone: Tone }[] = [];
-    const add = (text: string, tone: Tone = "text"): void => {
-      for (const line of this.font.wrap(text, inner.w)) body.push({ text: line, tone });
+    let body: { text: string; tone: Tone; flavour?: boolean }[] = [];
+    const add = (text: string, tone: Tone = "text", flavour = false): void => {
+      for (const line of this.font.wrap(text, inner.w)) body.push({ text: line, tone, ...(flavour ? { flavour } : {}) });
     };
     add(t(won ? "end.wonTitle" : retreated ? "end.retreatTitle" : "end.lostTitle"), won ? "accent" : retreated ? "text" : "danger");
-    add(t(won ? "end.wonText" : retreated ? "end.retreatText" : "end.lostText"), "faded");
+    add(t(won ? "end.wonText" : retreated ? "end.retreatText" : "end.lostText"), "faded", true);
     body.push({ text: "", tone: "text" });
     add(t("end.time", { time: clock(world.step) }));
     if (won && world.tier === 0) add(t("end.noTier"), "faded");
@@ -571,12 +607,20 @@ export class Hud {
     body.push({ text: "", tone: "text" });
     add(t("end.loot"), "faded");
     const pay = world.payout();
-    for (let r = 0; r < RESOURCE_COUNT; r++) {
-      if ((pay[r] ?? 0) > 0) add(`${t(`resource.${r}` as StringKey)} ${pay[r]}`);
-    }
+    // Two to a line, so the tale below still fits a short screen.
+    const loot: string[] = [];
+    for (let r = 0; r < RESOURCE_COUNT; r++) if ((pay[r] ?? 0) > 0) loot.push(`${t(`resource.${r}` as StringKey)} ${pay[r]}`);
+    for (let k = 0; k < loot.length; k += 2) add(loot.slice(k, k + 2).join("  "));
+    // The dive's tale: the closest shave, the kills, who did the damage, its hero and its fallen.
+    body.push({ text: "", tone: "text" });
+    for (const line of tale(world, this.names)) add(line.text, line.tone);
+    // Too tall for the screen: first the story goes, then the gaps, then the top margin.
+    const fits = (top: number): boolean => top + body.length * LINE + 2 * inner.y + 30 <= height;
+    if (!fits(46)) body = body.filter((line) => !line.flavour);
+    if (!fits(46)) body = body.filter((line) => line.text !== "");
     const h = body.length * LINE + 2 * inner.y;
     const x = Math.floor((width - w) / 2);
-    const y = Math.max(46, Math.floor((height - h - 34) / 2));
+    const y = Math.max(fits(46) ? 46 : 4, Math.floor((height - h - 34) / 2));
     this.panels.draw(ctx, "stone", x, y, w, h);
     body.forEach((line, k) => this.text(ctx, line.text, x + inner.x, y + inner.y + k * LINE, line.tone));
     const bw = 70;
@@ -584,4 +628,39 @@ export class Hud {
     this.panels.draw(ctx, "stone", this.againButton.x, this.againButton.y, bw, 24);
     this.text(ctx, t("end.again"), this.againButton.x + Math.floor(bw / 2), this.againButton.y + 8, "accent", "center");
   }
+}
+
+/** The dive's tale for the end tablet, as lines with their tones. */
+export function tale(world: World, names: readonly string[]): { text: string; tone: Tone }[] {
+  const lines: { text: string; tone: Tone }[] = [];
+  const shave = Math.round(100 * world.lowestCamp);
+  lines.push(shave >= 100 ? { text: t("end.untouched"), tone: "text" } : { text: t("end.closest", { pct: shave }), tone: shave < 25 ? "danger" : "text" });
+  if (world.kills > 0) {
+    const kinds = ENEMY_KINDS.map((kind, k) => ({ name: kind.name, n: world.killsByKind[k] ?? 0 }))
+      .filter((k) => k.n > 0)
+      .map((k) => `${t(`enemy.${k.name}` as StringKey)} ${k.n}`);
+    lines.push({ text: t("end.kills", { kills: world.kills, list: kinds.join(", ") }), tone: "text" });
+    const sources = (["bolts", "guards", "picks", "spikes"] as const)
+      .map((name, s) => ({ name, n: Math.round(world.damageBy[s] ?? 0) }))
+      .filter((d) => d.n > 0)
+      .map((d) => `${t(`end.by.${d.name}` as StringKey)} ${d.n}`);
+    if (sources.length > 0) lines.push({ text: t("end.damage", { list: sources.join(", ") }), tone: "faded" });
+  }
+  // The hero, as the roster will judge it: most mined, a kill worth three, among those who lived.
+  const { dwarves } = world;
+  let hero = -1;
+  let best = 0;
+  for (let i = 0; i < Math.min(dwarves.count, names.length); i++) {
+    if (world.fallen.includes(i)) continue;
+    const deeds = (dwarves.units[i] ?? 0) + 3 * (dwarves.kills[i] ?? 0);
+    if (deeds > best) {
+      best = deeds;
+      hero = i;
+    }
+  }
+  if (hero >= 0) lines.push({ text: t("end.hero", { name: names[hero] ?? "" }), tone: "accent" });
+  const fallen = world.fallen.map((i) => names[i]).filter((n): n is string => n !== undefined);
+  if (fallen.length > 0) lines.push({ text: t("end.fallen", { names: fallen.join(", ") }), tone: "danger" });
+  else if (world.fallen.length > 0) lines.push({ text: t("end.fallenHands", { n: world.fallen.length }), tone: "danger" });
+  return lines;
 }

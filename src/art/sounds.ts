@@ -690,6 +690,20 @@ const SOUNDS = {
         s.reverb(out, 0.35, 1.4, 1.2);
       }),
   },
+  /** A wave held: a short, proud call on the horn. */
+  "mission.held": {
+    volume: 0.55,
+    priority: 3,
+    cooldown: 800,
+    max: 1,
+    render: (s) =>
+      make(2, s, (out) => {
+        horn(s, out, 0, 0.22, note(-5), 0.7);
+        horn(s, out, 0.25, 0.22, note(-1), 0.7);
+        horn(s, out, 0.5, 0.7, note(2), 0.8);
+        s.reverb(out, 0.4, 1.6, 1.3);
+      }),
+  },
   "mission.oaths": {
     volume: 0.4,
     priority: 3,
