@@ -23,7 +23,7 @@
 // pushing outward) per second of walking and mining, so dwarves take rich
 // ore when it is worth the trip and otherwise widen the tunnels nearby.
 
-import { damageEnemy } from "./defense.ts";
+import { damageEnemy, Source } from "./defense.ts";
 import { afterBreak, wading } from "./hazards.ts";
 import { SimEvent } from "./events.ts";
 import { FLOW_DX, FLOW_DY } from "./flow.ts";
@@ -394,7 +394,7 @@ export function delversStrike(world: World): void {
     dwarves.strike[i] = DELVER_RELOAD;
     world.events.push(SimEvent.Strike, x, y, i);
     const blow = Math.max(1, Math.round((guardBlow(mods) + (dwarves.blow[i] ?? 0)) * DELVER_SHARE));
-    if (damageEnemy(world, best, blow)) dwarves.kills[i] = (dwarves.kills[i] ?? 0) + 1;
+    if (damageEnemy(world, best, blow, Source.Delver)) dwarves.kills[i] = (dwarves.kills[i] ?? 0) + 1;
   }
 }
 
@@ -479,7 +479,7 @@ export function guardsStrike(world: World): void {
     dwarves.vx[i] = (enemies.x[best] ?? 0) - x;
     dwarves.cooldown[i] = Math.max(1, Math.round(GUARD_RELOAD * mods.guardReload));
     world.events.push(SimEvent.Strike, x, y, i);
-    if (damageEnemy(world, best, Math.max(1, guardBlow(mods) + (dwarves.blow[i] ?? 0)) * surge(world))) dwarves.kills[i] = (dwarves.kills[i] ?? 0) + 1;
+    if (damageEnemy(world, best, Math.max(1, guardBlow(mods) + (dwarves.blow[i] ?? 0)) * surge(world), Source.Guard)) dwarves.kills[i] = (dwarves.kills[i] ?? 0) + 1;
   }
 }
 

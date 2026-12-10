@@ -9,7 +9,7 @@
 import { Rng } from "../engine/rng.ts";
 import { blast, buy, rally, rallying } from "./actions.ts";
 import type { Command, LoggedCommand } from "./commands.ts";
-import { damageEnemy, Defense, updateDefense } from "./defense.ts";
+import { damageEnemy, Defense, Source, updateDefense } from "./defense.ts";
 import { creatureShares } from "./biomes.ts";
 import { alive, allHome, delversStrike, deposit, Dwarves, DwarfState, guardsStrike, hurtDwarf, living, recallDwarves, updateDwarves } from "./dwarves.ts";
 import { Enemies, ENEMY_KINDS } from "./enemies.ts";
@@ -230,6 +230,10 @@ export class World {
   readonly locked = new Set<string>();
   /** Enemy kinds met this dive, one bit each. */
   metKinds = 0;
+  /** For the dive's tale: kills per enemy kind, damage dealt per Source, and the lowest the camp fell (share of its hit points). */
+  readonly killsByKind = new Int32Array(ENEMY_KINDS.length);
+  readonly damageBy = new Float64Array(4);
+  lowestCamp = 1;
   private regenAccumulator = 0;
   private readonly offers: boolean;
   /** Stone banked toward the next wall point (stone walls upgrade), and trophies toward the next (trophy walls). */
@@ -550,7 +554,7 @@ export class World {
         const taken = campBlow(damage, mods);
         this.campHp -= taken;
         this.events.push(SimEvent.CampHit, enemies.x[i] ?? 0, enemies.y[i] ?? 0, taken);
-        if (mods.spikes > 0) damageEnemy(this, i, mods.spikes);
+        if (mods.spikes > 0) damageEnemy(this, i, mods.spikes, Source.Spikes);
       } else {
         enemies.attack[i] = attack;
       }
@@ -570,6 +574,7 @@ export class World {
       this.campHp = Math.round(this.campMaxHp * 0.3);
       this.events.push(SimEvent.SecondWind, this.campX + 0.5, this.campY + 0.5);
     }
+    if (this.campMaxHp > 0 && this.status === "running") this.lowestCamp = Math.min(this.lowestCamp, Math.max(0, this.campHp) / this.campMaxHp);
     if (this.status === "won") {
       // Won during this step (the Heartstone came home): the camp held.
     } else if (this.campHp <= 0) {

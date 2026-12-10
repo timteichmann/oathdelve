@@ -172,12 +172,18 @@ function ricochet(world: World, x: number, y: number, damage: number, hop = 1): 
   if (damageEnemy(world, best, left) && hop < RICOCHET_HOPS) ricochet(world, nx, ny, left, hop + 1);
 }
 
+/** Who dealt damage, for the dive's tale (World.damageBy). */
+export const Source = { Bolt: 0, Guard: 1, Delver: 2, Spikes: 3 } as const;
+export type Source = (typeof Source)[keyof typeof Source];
+
 /** Hurts enemy i; a kill drops its trophies and removes it. Returns true on a kill. */
-export function damageEnemy(world: World, i: number, damage: number): boolean {
+export function damageEnemy(world: World, i: number, damage: number, source: Source = Source.Bolt): boolean {
   const { enemies } = world;
   const kind = enemies.kind[i] ?? 0;
   // A shell takes the edge off every blow.
   const armor = ENEMY_KINDS[kind]?.armor ?? 0;
+  const dealt = Math.min(enemies.hp[i] ?? 0, armor > 0 ? Math.max(1, damage - armor) : damage);
+  world.damageBy[source] = (world.damageBy[source] ?? 0) + dealt;
   const hp = (enemies.hp[i] ?? 0) - (armor > 0 ? Math.max(1, damage - armor) : damage);
   enemies.hp[i] = hp;
   enemies.hitStep[i] = world.step;
@@ -201,6 +207,7 @@ export function damageEnemy(world: World, i: number, damage: number): boolean {
   // A cutpurse caught drops what it stole; it finds its way to the camp.
   for (let r = 0; r < RESOURCE_COUNT; r++) world.stock[r] = (world.stock[r] ?? 0) + (enemies.loot[i * RESOURCE_COUNT + r] ?? 0);
   world.kills++;
+  world.killsByKind[kind] = (world.killsByKind[kind] ?? 0) + 1;
   enemies.remove(i);
   return true;
 }
