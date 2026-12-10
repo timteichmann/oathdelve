@@ -32,6 +32,7 @@ import { atPost, DwarfState, GUARD_RELOAD } from "../../sim/dwarves.ts";
 import { Enemy } from "../../sim/enemies.ts";
 import { SimEvent } from "../../sim/events.ts";
 import { canBlast } from "../../sim/actions.ts";
+import { awake } from "../../sim/lairs.ts";
 import { Foreboding } from "../../sim/forecast.ts";
 import { payoutMultiplier, STEPS_PER_SECOND } from "../../sim/world.ts";
 import { offerOaths } from "../../sim/oaths.ts";
@@ -194,11 +195,16 @@ export function missionScene(
         const name = hud.names[events.arg[k] ?? -1];
         hud.banner(name ? t("banner.fell", { name }) : t("banner.handFell"), "danger");
       } else if (kind === SimEvent.DeepWakes) hud.banner(t("banner.heart"));
+      else if (kind === SimEvent.LairBreached) {
+        hud.banner(t("banner.lair"), "danger");
+        audio.play("mission.omen");
+      }
     }
-    const now = world.enemies.count > 0 || world.emerging > 0;
+    const now = awake(world) > 0 || world.emerging > 0;
     if (now) fightLowest = Math.min(fightLowest, world.campHp / Math.max(1, world.campMaxHp));
-    if (fighting && !now && world.status === "running" && world.wave > 0) {
-      hud.banner(t(fightLowest < 0.25 ? "banner.shave" : "banner.held", { wave: world.wave }));
+    if (fighting && !now && world.status === "running" && (world.wave > 0 || world.orders)) {
+      const key = world.orders ? (fightLowest < 0.25 ? "banner.shaveFight" : "banner.heldFight") : fightLowest < 0.25 ? "banner.shave" : "banner.held";
+      hud.banner(t(key, { wave: world.wave }));
       audio.play("mission.held");
     }
     if (!fighting && now) fightLowest = world.campHp / Math.max(1, world.campMaxHp);
