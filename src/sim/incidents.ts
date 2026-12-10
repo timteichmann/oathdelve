@@ -213,7 +213,7 @@ export function maybeIncident(world: World): void {
   const rng = world.incidentRng;
   const open: number[] = [];
   INCIDENTS.forEach((incident, i) => {
-    if (world.seen.includes(i) || (incident.when && !incident.when(world))) return;
+    if (world.seen.includes(i) || (incident.when && !incident.when(world)) || world.locked.has(`incident:${incident.id}`)) return;
     open.push(i);
   });
   world.nextIncident = world.step + (INCIDENT_GAP + rng.int(INCIDENT_SPREAD + 1)) * STEPS_PER_SECOND;

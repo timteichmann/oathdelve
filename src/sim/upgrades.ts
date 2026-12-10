@@ -189,6 +189,25 @@ export const UPGRADES: readonly Upgrade[] = [
       w.stirs *= 1.25;
     },
   },
+  // Late cards: the town opens them at its highest levels.
+  { id: "mithrilPicks", rarity: Rarity.Legendary, max: 1, apply: (w) => void ((w.mods.minePower *= 1.4), (w.mods.orePower *= 1.2)) },
+  trade("greatBallista", Rarity.Rare, 1, (m) => void ((m.ballistaDamage += 8), (m.ballistaReload *= 1.2))),
+  {
+    id: "ancestorsHall",
+    rarity: Rarity.Rare,
+    max: 1,
+    apply: (w) => {
+      w.campMaxHp += 60;
+      heal(w, 60);
+      w.mods.campArmor = Math.min(0.6, w.mods.campArmor + 0.1);
+    },
+  },
+  { id: "deepMaps", rarity: Rarity.Rare, max: 1, apply: (w) => void ((w.mods.heartPull *= 1.5), (w.mods.vaultPull *= 1.5), (w.mods.searchCost += 300)) },
+  { id: "kingsAle", rarity: Rarity.Rare, max: 1, apply: (w) => void ((w.mods.dwarfSpeed *= 1.15), (w.mods.xp *= 1.2)) },
+  { id: "tunnelRails", rarity: Rarity.Rare, max: 1, apply: (w) => void ((w.mods.dwarfSpeed *= 1.1), (w.mods.bagCapacity += 2)) },
+  { id: "heartforge", rarity: Rarity.Legendary, max: 1, apply: (w) => void (w.heartScrolls += 1) },
+  { id: "dwarvenSteel", rarity: Rarity.Legendary, max: 1, apply: (w) => void ((w.mods.guardDamage += 6), (w.mods.ballistaDamage += 3)) },
+  { id: "oathbound", rarity: Rarity.Legendary, max: 1, apply: (w) => void ((w.mods.extraChoices += 2), (w.mods.luck += 1)) },
   // Cards that only runes bring.
   {
     id: "runicBolts",
@@ -232,6 +251,8 @@ export const UPGRADE_TAGS: Readonly<Record<string, Tag>> = {
   hearthFire: "camp", treasureMap: "loot",
   militia: "guards", ricochet: "bolts", lastStand: "camp", shoulders: "haul", echoPicks: "mining", gildedBolts: "loot",
   trophyWalls: "guards", guild: "loot", stillness: "noise",
+  tunnelRails: "haul", heartforge: "luck", mithrilPicks: "mining", greatBallista: "bolts", ancestorsHall: "camp", deepMaps: "haul", kingsAle: "haul", dwarvenSteel: "guards",
+  oathbound: "luck",
 };
 
 /** Index of an upgrade by id (throws if unknown). */
@@ -254,6 +275,7 @@ export function makeOffer(world: World): void {
     if ((world.stacks[i] ?? 0) >= upgrade.max) return;
     if (upgrade.requires && !upgrade.requires(world)) return;
     if (upgrade.rune !== undefined && !world.runes.includes(upgrade.rune)) return;
+    if (world.locked.size > 0 && world.locked.has(`card:${upgrade.id}`)) return;
     const base = RARITY_WEIGHT[upgrade.rarity] ?? 1;
     candidates.push(i);
     weights.push(upgrade.rarity >= Rarity.Rare ? base * (1 + world.mods.luck) : base);

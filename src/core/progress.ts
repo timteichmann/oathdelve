@@ -42,6 +42,8 @@ export interface Progress {
   roster: DwarfRecord[];
   fallen: FallenRecord[];
   nextDwarfId: number;
+  /** What the troop has met so far, for the ledger: enemy kinds, incidents and cards taken (by id). */
+  met: { enemies: string[]; incidents: string[]; cards: string[] };
 }
 
 export function newProgress(): Progress {
@@ -60,6 +62,7 @@ export function newProgress(): Progress {
     roster: [],
     fallen: [],
     nextDwarfId: 1,
+    met: { enemies: [], incidents: [], cards: [] },
   };
 }
 
@@ -124,6 +127,11 @@ export function parseProgress(raw: unknown): Progress {
     nextSeed: Math.max(1, count(data["nextSeed"], 1, 0x7fffffff)),
     roster,
     fallen,
+    met: {
+      enemies: [...new Set(strings(record(data["met"])["enemies"]))],
+      incidents: [...new Set(strings(record(data["met"])["incidents"]))],
+      cards: [...new Set(strings(record(data["met"])["cards"]))],
+    },
     nextDwarfId: Math.max(1 + Math.max(0, ...roster.map((d) => d.id)), count(data["nextDwarfId"], 1)),
   };
   // Never fewer dwarves than the tavern feeds.

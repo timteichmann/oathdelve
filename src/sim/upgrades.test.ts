@@ -18,7 +18,7 @@ function mission(seed: number, offers = true): World {
 
 /** Everything an upgrade may change, as a comparable snapshot. */
 function snapshot(world: World): string {
-  return JSON.stringify({ mods: world.mods, max: world.campMaxHp, hp: world.campHp, dwarves: world.dwarves.count });
+  return JSON.stringify({ mods: world.mods, max: world.campMaxHp, hp: world.campHp, dwarves: world.dwarves.count, heart: world.heartScrolls, stirs: world.stirs, wake: world.wakeFactor });
 }
 
 /** For every number an upgrade changes: +1 if more is better for the player, -1 if less is. */

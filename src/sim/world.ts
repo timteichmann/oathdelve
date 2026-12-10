@@ -226,6 +226,10 @@ export class World {
   readonly wet: Uint8Array;
   /** Dwarves that fell this dive, in the order they fell. */
   readonly fallen: number[] = [];
+  /** Cards and incidents not open yet ("card:id", "incident:id"): never offered. */
+  readonly locked = new Set<string>();
+  /** Enemy kinds met this dive, one bit each. */
+  metKinds = 0;
   private regenAccumulator = 0;
   private readonly offers: boolean;
   /** Stone banked toward the next wall point (stone walls upgrade), and trophies toward the next (trophy walls). */
@@ -744,6 +748,7 @@ export class World {
     const fury = 1 + FURY * Math.max(0, minutes - FURY_AFTER);
     const e = this.enemies.spawn(ex, ey, kind, Math.round((ENEMY_KINDS[kind]?.hp ?? 1) * this.enemyHp * fury));
     if (e >= 0 && prey >= 0) this.enemies.target[e] = prey;
+    this.metKinds |= 1 << kind;
     this.events.push(SimEvent.Emerge, ex, ey, kind);
     this.emerging--;
     if (fromWake) this.wakeLeft--;

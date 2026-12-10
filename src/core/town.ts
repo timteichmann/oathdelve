@@ -11,6 +11,7 @@ import { MAX_RANK, rankCost, runeById } from "../sim/runes.ts";
 import type { MissionSetup } from "../sim/setup.ts";
 import type { BuildingId, Good, Progress } from "./progress.ts";
 import { fillRoster, rankOf, troopSize } from "./roster.ts";
+import { lockedKeys } from "./unlocks.ts";
 
 export type Cost = Partial<Record<Good, number>>;
 
@@ -146,6 +147,7 @@ export function missionSetup(progress: Progress): MissionSetup {
     depth: progress.dive,
     dwarves: size,
     crew: progress.roster.slice(0, size).map((d) => ({ trait: d.trait, rank: rankOf(d.renown), look: d.look, name: d.name })),
+    locked: lockedKeys(progress).filter((k) => !k.startsWith("trait:")),
     hall: progress.buildings.hall,
     smithy: progress.buildings.smithy,
     smelter: progress.buildings.smelter,

@@ -13,6 +13,7 @@
 
 import { freshProgress, type Progress, BUILDINGS } from "../src/core/progress.ts";
 import { afterDive, rankOf, troopSize } from "../src/core/roster.ts";
+import { newlyOpen, snapshot, UNLOCKS } from "../src/core/unlocks.ts";
 import { bankMission, buildingDef, chooseDive, inscribe, loadoutSlots, missionSetup, smelt, smeltable, nextRankCost, runeRank, toggleLoadout, upgradeBuilding } from "../src/core/town.ts";
 import { MAX_DEPTH } from "../src/sim/depths.ts";
 import { MAX_RANK, RUNES } from "../src/sim/runes.ts";
@@ -75,6 +76,9 @@ if (process.argv[1]?.endsWith("progression.ts")) {
   let diveAt = 1;
   let seconds = 0;
   let fallen = 0;
+  /** Runs after which something new was opened, and how many things in all. */
+  const openedAt: number[] = [];
+  let openedCount = 0;
   const milestones: string[] = [];
   let lastDepth = 1;
   for (let run = 1; run <= limit; run++) {
@@ -88,6 +92,7 @@ if (process.argv[1]?.endsWith("progression.ts")) {
       winsInARow = 0;
     }
     chooseDive(progress, Math.min(diveAt, progress.depth));
+    const before = snapshot(progress);
     const strategy = cycle[run % cycle.length] ?? "rush";
     const setup = missionSetup(progress);
     const out = play(setup, strategy, BEST_GUARDS[strategy] ?? "fixed");
@@ -98,6 +103,11 @@ if (process.argv[1]?.endsWith("progression.ts")) {
     failsInARow = out.status === "won" ? 0 : failsInARow + 1;
     winsInARow = out.status === "won" ? winsInARow + 1 : 0;
     spend(progress);
+    const opened = newlyOpen(before, progress);
+    if (opened.length > 0) {
+      openedAt.push(run);
+      openedCount += opened.length;
+    }
     if (progress.depth > lastDepth) {
       milestones.push(`run ${run}: depth ${progress.depth} opened`);
       lastDepth = progress.depth;
@@ -118,4 +128,7 @@ if (process.argv[1]?.endsWith("progression.ts")) {
     }
   }
   for (const m of milestones) console.log(m);
+  const gaps = openedAt.map((r, k) => r - (openedAt[k - 1] ?? 0));
+  console.log(`opened ${openedCount}/${UNLOCKS.length} things after ${openedAt.length} runs; longest wait ${Math.max(0, ...gaps)} runs; last at run ${openedAt[openedAt.length - 1] ?? 0}`);
+  console.log(`  at runs ${openedAt.join(", ")}`);
 }

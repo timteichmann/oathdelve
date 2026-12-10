@@ -10,6 +10,7 @@
 
 import { MAX_DWARF_RANK, TRAITS } from "../sim/traits.ts";
 import type { Progress } from "./progress.ts";
+import { isOpen } from "./unlocks.ts";
 
 export interface DwarfRecord {
   readonly id: number;
@@ -82,7 +83,9 @@ export function nameOf(id: number): string {
 /** A new recruit for the roster (rank 0). */
 export function recruit(progress: Progress): DwarfRecord {
   const id = progress.nextDwarfId++;
-  return { id, name: nameOf(id), look: mix(id, 3), trait: TRAITS[mix(id, 4) % TRAITS.length]?.id ?? "tough", dives: 0, wins: 0, renown: 0 };
+  // Only traits the town has opened.
+  const traits = TRAITS.filter((t) => isOpen(progress, "trait", t.id));
+  return { id, name: nameOf(id), look: mix(id, 3), trait: traits[mix(id, 4) % traits.length]?.id ?? "tough", dives: 0, wins: 0, renown: 0 };
 }
 
 /** Fills the roster with recruits up to `size`. */

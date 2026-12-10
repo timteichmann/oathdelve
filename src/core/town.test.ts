@@ -110,7 +110,10 @@ describe("missions", () => {
     p.runes = { algiz: 3 };
     p.loadout = ["algiz"];
     const setup = missionSetup(p);
-    expect({ ...setup, crew: undefined }).toEqual({ seed: 1, depth: 1, dwarves: BASE_DWARVES + 2, hall: 1, smithy: 1, smelter: 0, runes: [{ id: "algiz", rank: 3 }], crew: undefined });
+    expect({ ...setup, crew: undefined, locked: undefined }).toEqual({ seed: 1, depth: 1, dwarves: BASE_DWARVES + 2, hall: 1, smithy: 1, smelter: 0, runes: [{ id: "algiz", rank: 3 }], crew: undefined, locked: undefined });
+    // A young town keeps the keystones locked, but not what the tavern opened.
+    expect(setup.locked).toContain("card:ricochet");
+    expect(setup.locked).not.toContain("card:militia");
     // The troop is the first of the roster, filled with recruits.
     expect(setup.crew?.map((c) => c.name)).toEqual(p.roster.slice(0, BASE_DWARVES + 2).map((d) => d.name));
     bankMission(p, [10, 2, 3, 4, 5, 6, 7], 2, true);

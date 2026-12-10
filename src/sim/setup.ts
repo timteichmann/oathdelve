@@ -30,6 +30,8 @@ export interface MissionSetup {
    * and name only matter to the screen.
    */
   readonly crew?: readonly CrewMember[];
+  /** Cards and incidents the town has not opened yet ("card:id", "incident:id"); without it, everything is open. */
+  readonly locked?: readonly string[];
 }
 
 export interface CrewMember {
@@ -56,6 +58,7 @@ export const SMELTER_BALLISTAS: readonly number[] = [3, 5];
 export function startMission(setup: MissionSetup, offers = true, incidents = offers): { world: World; layout: MineLayout } {
   const world = new World({ width: MAP_WIDTH, height: MAP_HEIGHT, seed: setup.seed, offers });
   world.incidentsOn = incidents;
+  for (const key of setup.locked ?? []) world.locked.add(key);
   const rules = depthRules(setup.depth);
   world.depth = setup.depth;
   world.biome = biomeOf(setup.depth);

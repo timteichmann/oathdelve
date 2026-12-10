@@ -41,6 +41,8 @@ export const TRAITS: readonly Trait[] = [
   { id: "sleepy", dwarf: { speed: 0.85, hp: 6 } },
   { id: "cook", troop: (w) => void (w.mods.campRegen += 0.1) },
   { id: "grumpy", dwarf: { blow: 2, power: 0.95 } },
+  { id: "stubborn", dwarf: { hp: 8, power: 1.05 } },
+  { id: "ironStomach", dwarf: { hp: 4 }, troop: (w) => void (w.mods.campRegen += 0.15) },
 ];
 
 /** Highest rank, and the bonuses every rank gives: pick power and speed (shares), hit points, and a blow point every two ranks. */
