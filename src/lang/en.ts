@@ -16,6 +16,8 @@ export const EN = {
   "hud.guards": "Guards",
   "hud.prospectors": "Prospect",
   "hud.heartCarried": "The deep wakes! Run home!",
+  "hud.ordersTitle": "Where shall we dig?",
+  "hud.ordersHint": "Tap rock to order it dug. Hold, then drag to mark a whole tunnel.",
   "hud.horn": "Horn",
   "hud.hornReady": "ready",
   "hud.hornWait": "{s}s",

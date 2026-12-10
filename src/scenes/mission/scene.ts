@@ -62,6 +62,39 @@ const ENEMY_HALF = 9;
 /** Most simulation steps per drawn frame: twice the fastest speed. */
 const MAX_STEPS_PER_FRAME = 2 * Math.max(...SPEEDS);
 
+/** Marks a rock tile ordered dug, its top-left corner at (sx, sy) on screen: corner brackets and a little pick. */
+function drawOrder(ctx: CanvasRenderingContext2D, sx: number, sy: number, zoom: number): void {
+  const z = zoom;
+  const t = TILE_PX;
+  const arm = 4;
+  const bracket = (colour: string, o: number): void => {
+    ctx.fillStyle = colour;
+    // Four corners, each an L of `arm` pixels.
+    ctx.fillRect(sx + (1 + o) * z, sy + (1 + o) * z, arm * z, z);
+    ctx.fillRect(sx + (1 + o) * z, sy + (1 + o) * z, z, arm * z);
+    ctx.fillRect(sx + (t - 1 - arm + o) * z, sy + (1 + o) * z, arm * z, z);
+    ctx.fillRect(sx + (t - 2 + o) * z, sy + (1 + o) * z, z, arm * z);
+    ctx.fillRect(sx + (1 + o) * z, sy + (t - 2 + o) * z, arm * z, z);
+    ctx.fillRect(sx + (1 + o) * z, sy + (t - 1 - arm + o) * z, z, arm * z);
+    ctx.fillRect(sx + (t - 1 - arm + o) * z, sy + (t - 2 + o) * z, arm * z, z);
+    ctx.fillRect(sx + (t - 2 + o) * z, sy + (t - 1 - arm + o) * z, z, arm * z);
+  };
+  // A dark shadow under light strokes, so it reads on bright ore and dark rock alike.
+  bracket("#1a1018", 1);
+  bracket("#ffd27a", 0);
+  // The pick: a diagonal haft and a curved head.
+  const px = sx + 5 * z;
+  const py = sy + 5 * z;
+  ctx.fillStyle = "#1a1018";
+  for (let k = 0; k < 5; k++) ctx.fillRect(px + (k + 1) * z, py + (5 - k) * z, z, z);
+  ctx.fillStyle = "#c8a070";
+  for (let k = 0; k < 5; k++) ctx.fillRect(px + k * z, py + (4 - k) * z, z, z);
+  ctx.fillStyle = "#e8eef4";
+  ctx.fillRect(px + 1 * z, py, 4 * z, z);
+  ctx.fillRect(px, py + z, z, z);
+  ctx.fillRect(px + 5 * z, py + z, z, z);
+}
+
 /** What a mission brings back to the town. */
 export interface MissionResult {
   readonly outcome: "won" | "retreated" | "failed";
@@ -81,7 +114,7 @@ export function missionScene(
   ui: { readonly font: PixelFont; readonly panels: Panels; readonly menu: GameMenu; readonly audio: AudioEngine<SoundId> },
   onEnd: (result: MissionResult) => void,
 ): Scene {
-  const { world, layout } = startMission(setup);
+  const { world, layout } = startMission({ ...setup, orders: true });
   offerOaths(world);
 
   const camera = new Camera(MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, view.width, view.height, 1, 4);
@@ -287,12 +320,72 @@ export function missionScene(
       } else audio.play("ui.denied");
       return;
     }
+    const tx = Math.floor(camera.worldX(x) / TILE_PX);
+    const ty = Math.floor(camera.worldY(y) / TILE_PX);
     // Debug aid: dig open the tapped rock.
     if (DEBUG_DIG) {
-      const tx = Math.floor(camera.worldX(x) / TILE_PX);
-      const ty = Math.floor(camera.worldY(y) / TILE_PX);
       world.enqueue({ kind: "dig", x: tx, y: ty });
+      return;
     }
+    // Order the tapped rock dug, or take the order back.
+    if (!world.map.inside(tx, ty) || world.over) return;
+    const i = world.map.index(tx, ty);
+    const on = world.marked[i] !== 1;
+    if (on && !world.map.isMineable(i)) return;
+    world.enqueue({ kind: "mark", x: tx, y: ty, on });
+    audio.play(on ? "ui.on" : "ui.off");
+  };
+
+  /**
+   * Hold, then drag: paints dig orders along the way, or takes them back
+   * when the stroke began on rock already ordered.
+   */
+  let strokeOn = true;
+  let strokeLive = false;
+  let strokeX = 0;
+  let strokeY = 0;
+  const strokeTouched = new Set<number>();
+  const paintTile = (tx: number, ty: number): void => {
+    const { map } = world;
+    if (!map.inside(tx, ty)) return;
+    const i = map.index(tx, ty);
+    if (strokeTouched.has(i)) return;
+    strokeTouched.add(i);
+    if ((world.marked[i] === 1) === strokeOn || (strokeOn && !map.isMineable(i))) return;
+    world.enqueue({ kind: "mark", x: tx, y: ty, on: strokeOn });
+  };
+  const stroke = (phase: "start" | "move" | "end", x: number, y: number): void => {
+    if (phase === "end") {
+      strokeLive = false;
+      strokeTouched.clear();
+      return;
+    }
+    const tx = Math.floor(camera.worldX(x) / TILE_PX);
+    const ty = Math.floor(camera.worldY(y) / TILE_PX);
+    if (phase === "start") {
+      if (ui.menu.isOpen || hud.aiming || hud.covers(world, x, y) || world.over) return;
+      const { map } = world;
+      strokeOn = !(map.inside(tx, ty) && world.marked[map.index(tx, ty)] === 1);
+      strokeLive = true;
+      strokeX = tx;
+      strokeY = ty;
+      paintTile(tx, ty);
+      audio.play(strokeOn ? "ui.on" : "ui.off");
+      return;
+    }
+    if (!strokeLive) return;
+    // Every tile on the way from the last one, so a quick swipe leaves no gaps.
+    let cx = strokeX;
+    let cy = strokeY;
+    while (cx !== tx || cy !== ty) {
+      const dx = tx - cx;
+      const dy = ty - cy;
+      if (Math.abs(dx) >= Math.abs(dy)) cx += Math.sign(dx);
+      else cy += Math.sign(dy);
+      paintTile(cx, cy);
+    }
+    strokeX = tx;
+    strokeY = ty;
   };
 
   // Depth sort: one bucket per screen row, entries are enemies (0..) and
@@ -664,6 +757,24 @@ export function missionScene(
       0,
     );
 
+    // Dig orders, above the dark so they read anywhere: corner brackets and a pick.
+    {
+      const { map } = world;
+      const x0 = Math.max(0, Math.floor(camera.worldX(0) / TILE_PX));
+      const y0 = Math.max(0, Math.floor(camera.worldY(0) / TILE_PX));
+      const x1 = Math.min(map.width - 1, Math.floor(camera.worldX(width) / TILE_PX));
+      const y1 = Math.min(map.height - 1, Math.floor(camera.worldY(height) / TILE_PX));
+      ctx.globalAlpha = 0.6 + 0.25 * Math.sin(now * 3);
+      for (let ty = y0; ty <= y1; ty++) {
+        for (let tx = x0; tx <= x1; tx++) {
+          const i = ty * map.width + tx;
+          if (world.marked[i] !== 1 || !map.isMineable(i)) continue;
+          drawOrder(ctx, camera.screenX(tx * TILE_PX), camera.screenY(ty * TILE_PX), zoom);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
     // Every dwarf's role over its head, above the dark (none once home after a retreat).
     for (let i = 0; i < dwarves.count; i++) {
       const state = dwarves.state[i];
@@ -725,6 +836,7 @@ export function missionScene(
     },
     render,
     tap,
+    stroke,
     pan: (dx, dy) => camera.panBy(dx, dy),
     pinch: (zoom, x, y) => camera.zoomAt(zoom, x, y),
     zoomStep: (direction, x, y) => camera.zoomAt(camera.zoom + direction, x, y),

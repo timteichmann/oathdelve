@@ -146,6 +146,13 @@ export class Hud {
     this.panels = panels;
   }
 
+  /** Whether (x, y) lies on the HUD (a button, or anything while a choice, the shop or the end tablet is up). */
+  covers(world: World, x: number, y: number): boolean {
+    if (this.againButton || world.oathOffer.length > 0 || world.offer.length > 0 || world.incident >= 0 || this.shopOpen) return true;
+    const buttons = [this.speedButton, this.hornButton, this.blastButton, this.shopButton, this.guardsButton, this.prospectButton, this.recallButton];
+    return buttons.some((b) => inside(b, x, y));
+  }
+
   /** Handles a tap; returns the action it triggers, "handled", or undefined if it missed the HUD. */
   tap(world: World, x: number, y: number, now: number): HudAction | "handled" | undefined {
     if (this.againButton) return inside(this.againButton, x, y) ? "again" : "handled";
@@ -242,6 +249,10 @@ export class Hud {
       this.drawAlarm(ctx, width, height, t("biome.depth", { depth: roman(world.depth), name }), t(`biome.${biome.id}.text` as StringKey), "accent");
     }
     else if (this.aiming && !world.over) this.drawAlarm(ctx, width, height, t("hud.blastAim"), t("hud.blastHint", { coal: blastCost(world) }));
+    else if (world.orders && world.minedTiles === 0 && !world.over && world.oathOffer.length === 0 && !world.marked.includes(1)) {
+      // Nothing ordered dug yet: say how (low on the screen, clear of the camp).
+      this.drawAlarm(ctx, width, height, t("hud.ordersTitle"), t("hud.ordersHint"), "accent", 0.62);
+    }
     if (this.shopOpen && !world.over) this.drawShop(ctx, world, width, height, now);
     if (world.over) this.drawEnd(ctx, world, width, height);
     else this.againButton = undefined;
@@ -342,13 +353,13 @@ export class Hud {
   }
 
   /** A notice tablet (the alarm, or how to aim a charge): a title and what it means. */
-  private drawAlarm(ctx: CanvasRenderingContext2D, width: number, height: number, title: string, text: string, tone: Tone = "danger"): void {
+  private drawAlarm(ctx: CanvasRenderingContext2D, width: number, height: number, title: string, text: string, tone: Tone = "danger", at = 0.3): void {
     const w = Math.min(width - 16, 170);
     const lines = [...this.font.wrap(title, w - 12), ...this.font.wrap(text, w - 12)];
     const inner = STONE.interior(w, 40);
     const h = lines.length * LINE + 2 * inner.y;
     const x = Math.floor((width - w) / 2);
-    const y = Math.floor(height * 0.3);
+    const y = Math.floor(height * at);
     this.panels.draw(ctx, "stone", x, y, w, h);
     const titleLines = this.font.wrap(title, w - 12).length;
     lines.forEach((line, k) => this.text(ctx, line, x + (w >> 1), y + inner.y + k * LINE, k < titleLines ? tone : "text", "center"));
