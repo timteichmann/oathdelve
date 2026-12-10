@@ -31,7 +31,10 @@ import {
   upgradeBuilding,
 } from "../../core/town.ts";
 import { type StringKey, t } from "../../lang/index.ts";
+import { unlockName } from "../../core/ledger.ts";
 import { fillRoster, rankOf, troopSize } from "../../core/roster.ts";
+import { newlyOpen, openedBy, snapshot } from "../../core/unlocks.ts";
+import { newsOf } from "./news.ts";
 import { BIOMES, biomeOf } from "../../sim/biomes.ts";
 import { MAX_RANK, RUNES, runeStrength } from "../../sim/runes.ts";
 import { roman } from "../mission/hud.ts";
@@ -71,7 +74,7 @@ export function townScene(
   progress: Progress,
   view: { readonly width: number; readonly height: number },
   ui: { readonly font: PixelFont; readonly panels: Panels; readonly menu: GameMenu; readonly audio: AudioEngine<SoundId> },
-  actions: { readonly save: () => void; readonly descend: () => void },
+  actions: { readonly save: () => void; readonly descend: () => void; readonly news?: readonly string[] },
 ): Scene {
   const { font, panels, audio } = ui;
   audio.ambience("amb.town");
@@ -100,6 +103,8 @@ export function townScene(
   let villagers = new Villagers(townFolk(progress.buildings));
   /** The town grew a stage: what it became, and until when (ms) to say so. */
   let stageUp: { stage: number; until: number } | undefined;
+  /** News from below (after a dive, or a building's new level), until tapped away. */
+  let news: string[] = [...(actions.news ?? [])];
   const particles = new Particles(256);
   let ticks = 0;
   let open: BuildingId | undefined;
@@ -137,6 +142,24 @@ export function townScene(
     lines.forEach((line, k) => text(ctx, line, x + (w >> 1), y + inner.y + k * LINE, k === 0 ? "accent" : "faded", "center"));
   };
 
+  /** The news tablet, under the stores: a few lines; a tap puts it away. */
+  const drawNews = (ctx: CanvasRenderingContext2D, width: number, y: number): void => {
+    const w = Math.min(width - 16, 176);
+    const inner = STONE.interior(w, 40);
+    const lines = [t("news.title"), ...news.slice(0, 6).flatMap((line) => font.wrap(line, inner.w))];
+    const h = lines.length * LINE + 2 * inner.y;
+    const x = Math.floor((width - w) / 2);
+    panels.draw(ctx, "stone", x, y, w, h);
+    lines.forEach((line, k) => text(ctx, line, x + (k === 0 ? w >> 1 : inner.x), y + inner.y + k * LINE, k === 0 ? "accent" : "text", k === 0 ? "center" : "left"));
+    targets.push({
+      rect: { x, y, w, h },
+      action: () => {
+        news = [];
+        audio.play("ui.close");
+      },
+    });
+  };
+
   const drawStores = (ctx: CanvasRenderingContext2D, width: number): number => {
     const items = GOODS.filter((g) => progress.goods[g] > 0 || g === "stone").map((g) => `${t(`good.${g}` as StringKey)} ${progress.goods[g]}`);
     items.push(t("town.scrolls", { scrolls: progress.scrolls }));
@@ -164,7 +187,7 @@ export function townScene(
     const names = progress.loadout.map((id) => t(`rune.${id}.name` as StringKey).split(",")[0] ?? id);
     const loadout = t("town.loadout", { runes: names.length > 0 ? names.join(", ") : t("town.noRunes") });
     const biome = BIOMES[biomeOf(progress.dive)];
-    text(ctx, t("town.biome", { name: t(`biome.${biome?.id ?? "halls"}.name` as StringKey) }), info.x + inner.x, info.y + inner.y, "text");
+    text(ctx, t("town.biome", { name: t(`biome.${biome?.id ?? "halls"}.short` as StringKey) }), info.x + inner.x, info.y + inner.y, "text");
     const shown = font.wrap(loadout, inner.w);
     text(ctx, (shown[0] ?? "") + (shown.length > 1 ? "..." : ""), info.x + inner.x, info.y + inner.y + LINE, "faded");
     panels.draw(ctx, "stone", width - 2 - bw, y, bw, h);
@@ -214,6 +237,8 @@ export function townScene(
         add(`  ${t(`good.${good}` as StringKey)} ${Math.min(have, need)}/${need}`, have >= need ? "text" : "danger");
       }
       if (block === "hall") add(t("town.needHall"), "danger");
+      const brings = openedBy(id, level + 1);
+      if (brings.length > 0) add(t("town.brings", { things: brings.map(unlockName).join(", ") }), "faded");
     }
     if (id === "smelter" && level > 0) {
       body.push({ s: "", tone: "text" });
@@ -390,11 +415,13 @@ export function townScene(
       button(ctx, label, x + inner.x, ty, bw, "accent", block === undefined
         ? () => {
             const before = townStage(progress.buildings);
+            const was = snapshot(progress);
             const done = upgradeBuilding(progress, id);
             result(done, "town.build");
             if (!done) return;
             // A bigger tavern feeds more dwarves: recruits come at once.
             fillRoster(progress, troopSize(progress));
+            news = newsOf(undefined, newlyOpen(was, progress));
             changed();
             const after = townStage(progress.buildings);
             villagers = new Villagers(townFolk(progress.buildings));
@@ -485,6 +512,7 @@ export function townScene(
 
     const storesH = drawStores(ctx, width);
     if (stageUp && performance.now() < stageUp.until) drawStageUp(ctx, width, storesH + 4, stageUp.stage);
+    else if (news.length > 0 && !open) drawNews(ctx, width, storesH + 4);
     if (open) drawMenu(ctx, open, width, height);
     else drawBottom(ctx, width, height);
     ui.menu.draw(ctx, width, height);

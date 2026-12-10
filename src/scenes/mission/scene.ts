@@ -13,6 +13,7 @@
 // debug aid).
 
 import type { SoundId } from "../../art/sounds.ts";
+import type { DiveFinds } from "../../core/ledger.ts";
 import type { AudioEngine } from "../../engine/audio.ts";
 import { bake } from "../../engine/bake.ts";
 import { Camera } from "../../engine/camera.ts";
@@ -64,6 +65,8 @@ export interface MissionResult {
   readonly fallen: readonly number[];
   readonly units: readonly number[];
   readonly kills: readonly number[];
+  /** What the dive met, for the ledger. */
+  readonly finds: DiveFinds;
 }
 
 export function missionScene(
@@ -231,6 +234,7 @@ export function missionScene(
         fallen: world.fallen.slice(),
         units: Array.from(world.dwarves.units.subarray(0, n)),
         kills: Array.from(world.dwarves.kills.subarray(0, n)),
+        finds: { kinds: world.metKinds, incidents: world.seen.slice(), cards: [...new Set(world.picks)] },
       });
     }
     if (action !== undefined) return;

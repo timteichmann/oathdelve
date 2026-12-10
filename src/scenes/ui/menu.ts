@@ -31,7 +31,9 @@ export const MENU_RESERVE = MENU_BUTTON + 4;
 
 export class GameMenu {
   isOpen = false;
-  private page: "main" | "about" = "main";
+  private page: "main" | "about" | "ledger" = "main";
+  /** The ledger's lines, when there is a town to keep one (set by the game). */
+  ledger: (() => readonly { readonly left: string; readonly right?: string; readonly tone: Tone }[]) | undefined;
   private targets: Target[] = [];
   private readonly font: PixelFont;
   private readonly panels: Panels;
@@ -49,7 +51,7 @@ export class GameMenu {
     this.play = play;
   }
 
-  open(page: "main" | "about" = "main"): void {
+  open(page: "main" | "about" | "ledger" = "main"): void {
     this.isOpen = true;
     this.page = page;
   }
@@ -86,6 +88,7 @@ export class GameMenu {
     ctx.fillStyle = "rgba(8, 5, 12, 0.7)";
     ctx.fillRect(0, 0, width, height);
     if (this.page === "about") this.drawAbout(ctx, width, height);
+    else if (this.page === "ledger") this.drawLedger(ctx, width, height);
     else this.drawMain(ctx, width, height);
   }
 
@@ -133,8 +136,40 @@ export class GameMenu {
     return { x, y, w, inner };
   }
 
+  /** The ledger: what was met and what comes next, and Back. */
+  private drawLedger(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    const w = Math.min(width - 10, 180);
+    const innerW = STONE.interior(w, 100).w;
+    const rows: { left: string; right?: string; tone: Tone }[] = [];
+    for (const line of this.ledger?.() ?? []) {
+      if (line.right !== undefined) rows.push({ left: line.left, right: line.right, tone: line.tone });
+      else for (const part of this.font.wrap(line.left, innerW)) rows.push({ left: part, tone: line.tone });
+    }
+    const { x, y, inner } = this.panel(ctx, width, height, rows.length + 2, 1);
+    let ty = y + inner.y;
+    this.text(ctx, t("ledger.title"), x + (w >> 1), ty, "accent", "center");
+    ty += LINE + 4;
+    for (const row of rows) {
+      // A name too long for its row is cut short before the right-hand text.
+      let left = row.left;
+      const room = inner.w - (row.right !== undefined ? this.font.measure(row.right) + 6 : 0);
+      if (this.font.measure(left) > room) {
+        while (left.length > 1 && this.font.measure(`${left}..`) > room) left = left.slice(0, -1);
+        left = `${left.trimEnd()}..`;
+      }
+      this.text(ctx, left, x + inner.x, ty, row.tone);
+      if (row.right !== undefined) this.font.draw(ctx, row.right, x + inner.x + inner.w, ty, { color: STONE[row.tone], align: "right", ...(STONE.shadow ? { shadow: STONE.shadow } : {}) });
+      ty += LINE;
+    }
+    ty += LINE - 4;
+    this.button(ctx, t("menu.back"), x + inner.x, ty, w - 2 * inner.x, "text", () => {
+      this.play("ui.close");
+      this.page = "main";
+    });
+  }
+
   private drawMain(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-    const { x, y, w, inner } = this.panel(ctx, width, height, 2, 5);
+    const { x, y, w, inner } = this.panel(ctx, width, height, 2, this.ledger ? 6 : 5);
     let ty = y + inner.y;
     this.text(ctx, t("menu.title"), x + (w >> 1), ty, "accent", "center");
     ty += LINE + 4;
@@ -160,6 +195,13 @@ export class GameMenu {
       this.play("ui.tap");
     });
     ty += 26 + LINE - 4;
+    if (this.ledger) {
+      this.button(ctx, t("ledger.title"), bx, ty, bw, "text", () => {
+        this.play("ui.tap");
+        this.page = "ledger";
+      });
+      ty += 26;
+    }
     this.button(ctx, t("menu.about"), bx, ty, bw, "text", () => {
       this.play("ui.tap");
       this.page = "about";

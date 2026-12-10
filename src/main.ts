@@ -4,7 +4,11 @@
 import { STORYBOOK } from "./art/font.ts";
 import { SOUND_SPECS, type SoundId } from "./art/sounds.ts";
 import { parseProgress } from "./core/progress.ts";
+import { ledgerLines, recordFinds } from "./core/ledger.ts";
 import { afterDive, troopSize } from "./core/roster.ts";
+import { newlyOpen, snapshot } from "./core/unlocks.ts";
+import { newsOf } from "./scenes/town/news.ts";
+import { roman } from "./scenes/mission/hud.ts";
 import { parseSettings } from "./core/settings.ts";
 import { Storage } from "./core/storage.ts";
 import { bankMission, missionSetup } from "./core/town.ts";
@@ -59,18 +63,21 @@ async function start(): Promise<void> {
   const ui = { font, panels, menu, audio };
   const scenes = new SceneManager(display);
 
-  const town = (): void =>
-    scenes.show(townScene(progress, display, ui, { save, descend: () => mission() }));
+  const town = (news: readonly string[] = []): void =>
+    scenes.show(townScene(progress, display, ui, { save, descend: () => mission(), news }));
+  menu.ledger = () => ledgerLines(progress, roman);
   const mission = (): void => {
     const setup = missionSetup(progress);
     scenes.show(
       missionScene(setup, display, ui, (result) => {
         const depth = progress.dive;
-        afterDive(progress, setup.crew?.length ?? 0, { won: result.outcome === "won", depth, fallen: result.fallen, units: result.units, kills: result.kills }, troopSize(progress));
+        const before = snapshot(progress);
+        const roster = afterDive(progress, setup.crew?.length ?? 0, { won: result.outcome === "won", depth, fallen: result.fallen, units: result.units, kills: result.kills }, troopSize(progress));
         bankMission(progress, result.payout, result.scrolls, result.outcome === "won");
+        recordFinds(progress, result.finds);
         save();
         storage.flush();
-        town();
+        town(newsOf(roster, newlyOpen(before, progress)));
       }),
     );
   };
