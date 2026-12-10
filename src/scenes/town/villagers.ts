@@ -76,14 +76,23 @@ export class Villagers {
     return pool[Math.floor(Math.random() * pool.length)] ?? at;
   }
 
-  /** Draws them back to front, through a world-to-screen mapping. */
-  draw(ctx: CanvasRenderingContext2D, screenX: (x: number) => number, screenY: (y: number) => number, zoom: number): void {
-    const sorted = [...this.list].sort((a, b) => a.y - b.y);
-    for (const v of sorted) {
-      const x = screenX(Math.round(v.x));
-      const y = screenY(Math.round(v.y));
-      if (v.rest > 0) v.sheet.draw(ctx, this.anim.idle, Math.random() < 0.004 ? 1 : 0, v.facing, x, y, zoom);
-      else v.sheet.draw(ctx, this.anim.walk, Math.floor(v.walked / 3) & 3, v.facing, x, y, zoom);
-    }
+  get count(): number {
+    return this.list.length;
+  }
+
+  /** Where villager k stands (town pixels). */
+  x(k: number): number {
+    return this.list[k]?.x ?? 0;
+  }
+  foot(k: number): number {
+    return Math.round(this.list[k]?.y ?? 0);
+  }
+
+  /** Draws villager k at screen position (sx, sy) of its feet. */
+  draw(ctx: CanvasRenderingContext2D, k: number, sx: number, sy: number, zoom: number): void {
+    const v = this.list[k];
+    if (!v) return;
+    if (v.rest > 0) v.sheet.draw(ctx, this.anim.idle, Math.random() < 0.004 ? 1 : 0, v.facing, sx, sy, zoom);
+    else v.sheet.draw(ctx, this.anim.walk, Math.floor(v.walked / 3) & 3, v.facing, sx, sy, zoom);
   }
 }

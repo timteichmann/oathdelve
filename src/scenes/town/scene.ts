@@ -6,7 +6,7 @@
 // for the tapped building, and the button to descend into the next mine.
 
 import type { SoundId } from "../../art/sounds.ts";
-import { type LightKind, BOXES, paintTown, TOWN_H, TOWN_W, townChimneys, townFolk, townLights, townStage, WATERFALL } from "../../art/town.ts";
+import { type LightKind, BOXES, TOWN_H, TOWN_W, townChimneys, townFolk, townLights, townStage, WATERFALL } from "../../art/town.ts";
 import type { AudioEngine } from "../../engine/audio.ts";
 import { bake, BakedLayer } from "../../engine/bake.ts";
 import { Camera } from "../../engine/camera.ts";
@@ -43,6 +43,8 @@ import { type GameMenu, MENU_RESERVE } from "../ui/menu.ts";
 import { type Panels, THEMES } from "../ui/panels.ts";
 import { Mode, Particles } from "../../fx/particles.ts";
 import { Villagers } from "./villagers.ts";
+import { TownLayers } from "./layers.ts";
+import { DepthOrder } from "../../engine/depth.ts";
 
 const WORLD_W = TOWN_W;
 const WORLD_H = TOWN_H;
@@ -87,7 +89,9 @@ export function townScene(
   const result = (done: boolean, sound: SoundId): void => audio.play(done ? sound : "ui.denied");
   const camera = new Camera(WORLD_W, WORLD_H, view.width, view.height, 1, 3);
   camera.centreOn(WORLD_W / 2, WORLD_H / 2 - 20);
-  const ground = new BakedLayer();
+  const layers = new TownLayers();
+  /** Folk (and animals) in depth order, each frame. */
+  const depth = new DepthOrder();
   const dusk = new BakedLayer();
   const glows = Object.fromEntries(
     Object.entries(GLOW).map(([kind, colour]) => [
@@ -515,8 +519,8 @@ export function townScene(
     const levels = progress.buildings;
     const key = Object.values(levels).join(",");
     const zoom = camera.zoom;
-    const image = ground.get(key, WORLD_W, WORLD_H, (c) => paintTown(c, levels));
-    ctx.drawImage(image, camera.screenX(0), camera.screenY(0), WORLD_W * zoom, WORLD_H * zoom);
+    const { ground, props } = layers.get(levels);
+    ctx.drawImage(ground, camera.screenX(0), camera.screenY(0), WORLD_W * zoom, WORLD_H * zoom);
 
     // The waterfall's sheen runs down.
     ctx.fillStyle = "rgba(230, 245, 255, 0.55)";
@@ -526,7 +530,23 @@ export function townScene(
       ctx.fillRect(camera.screenX(x), camera.screenY(y), zoom, 4 * zoom);
     }
 
-    villagers.draw(ctx, (x) => camera.screenX(x), (y) => camera.screenY(y), zoom);
+    // Props and folk back to front: each walker between the props behind and in front of it.
+    depth.clear();
+    for (let k = 0; k < villagers.count; k++) depth.add(villagers.foot(k), 0, k);
+    depth.sort();
+    let next = 0;
+    const propsTo = (foot: number): void => {
+      for (; next < props.length && (props[next]?.foot ?? 0) <= foot; next++) {
+        const prop = props[next];
+        if (prop) ctx.drawImage(prop.image, camera.screenX(prop.x), camera.screenY(prop.y), prop.image.width * zoom, prop.image.height * zoom);
+      }
+    };
+    for (let k = 0; k < depth.count; k++) {
+      propsTo(depth.footAt(k) - 1);
+      const i = depth.indexAt(k);
+      villagers.draw(ctx, i, camera.screenX(Math.round(villagers.x(i))), camera.screenY(villagers.foot(i)), zoom);
+    }
+    propsTo(Infinity);
     particles.draw(ctx, camera, false);
 
     // Dusk, lifted round the lights, then the lights' glow, flickering.

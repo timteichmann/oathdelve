@@ -12,6 +12,10 @@
 //
 // paintTown() bakes everything that stands still; townLights() and
 // townChimneys() say where the scene adds flickering light and smoke.
+// Things that stand up from the ground (houses, trees, lamps, the well,
+// the gate, the headframe, ruins) can be handed out one by one with their
+// foot line, so the scene can draw them in depth order with the folk who
+// walk among them.
 
 import type { BakeContext } from "../engine/bake.ts";
 import { Rng } from "../engine/rng.ts";
@@ -107,28 +111,37 @@ export function townFolk(levels: Readonly<Record<BuildingId, number>>): number {
 }
 
 /**
+ * Receives one thing standing up from the ground: the y of its foot (where
+ * it meets the ground; nearer things have larger ones) and how to paint it.
+ */
+export type Stand = (foot: number, paint: (p: Painter) => void) => void;
+
+/**
  * Paints the whole town for the given building levels (at their stage,
  * unless one is given). Every part draws from its own random stream, so
  * upgrading one building never moves a tree or a stone anywhere else.
+ * With `stand`, things standing up are handed to it (in painting order)
+ * instead of being painted onto the ground.
  */
-export function paintTown(ctx: BakeContext, levels: Readonly<Record<BuildingId, number>>, stage = townStage(levels)): void {
+export function paintTown(ctx: BakeContext, levels: Readonly<Record<BuildingId, number>>, stage = townStage(levels), stand?: Stand): void {
   const p = new Painter(ctx);
+  const up: Stand = stand ?? ((_, paint) => paint(p));
   grass(p, new Rng(7));
   roads(p, new Rng(8), stage);
   cliff(p, new Rng(9), levels.hall, stage);
   pool(p);
   scatter(p, new Rng(10), stage);
-  ruins(p, stage);
+  ruins(up, stage);
   // Back to front, so nearer things overlap farther ones.
-  building(p, "tavern", levels.tavern, new Rng(21));
-  building(p, "smithy", levels.smithy, new Rng(22));
-  if (stage >= 4) fountain(p, stage);
-  else well(p, stage);
-  building(p, "smelter", levels.smelter, new Rng(23));
-  building(p, "runestone", levels.runestone, new Rng(24));
-  shaft(p, new Rng(12));
-  if (stage >= 4) gate(p, stage);
-  trees(p, new Rng(13), stage);
+  building(up, "tavern", levels.tavern, new Rng(21));
+  building(up, "smithy", levels.smithy, new Rng(22));
+  if (stage >= 4) up(PLAZA[1] + 7, (q) => fountain(q, stage));
+  else up(PLAZA[1] + 5, (q) => well(q, stage));
+  building(up, "smelter", levels.smelter, new Rng(23));
+  building(up, "runestone", levels.runestone, new Rng(24));
+  shaft(p, up, new Rng(12));
+  if (stage >= 4) up(GATE_Y + 1, (q) => gate(q, stage));
+  trees(up, new Rng(13), stage);
 }
 
 // --- Ground -----------------------------------------------------------------
@@ -676,13 +689,18 @@ function plot(p: P, b: Box, rng: Rng): void {
   }
 }
 
-function building(p: P, id: BuildingId, level: number, rng: Rng): void {
+function building(up: Stand, id: BuildingId, level: number, rng: Rng): void {
   const b = BOXES[id];
   if (level === 0) {
-    plot(p, b, rng);
+    up(b.y + b.h - 6, (p) => plot(p, b, rng));
     return;
   }
   const by = b.y + b.h - 4;
+  up(by, (p) => buildingBody(p, id, b, by, level, rng));
+  up(b.y + b.h + 4, (p) => plaque(p, b.x + 2, b.y + b.h + 4, level));
+}
+
+function buildingBody(p: P, id: BuildingId, b: Box, by: number, level: number, rng: Rng): void {
   switch (id) {
     case "tavern": {
       house(p, { bx: b.x + 4, by, w: 36, wall: 18, dx: 10, dy: -12, ridge: 14, walls: "#d6bc8c", roof: "#8a4a32", timber: true }, rng);
@@ -758,7 +776,6 @@ function building(p: P, id: BuildingId, level: number, rng: Rng): void {
     p.rect(b.x + 8, by - 36, 2, 3, GOLD);
     p.rect(b.x + 40, by - 36, 2, 3, GOLD);
   }
-  plaque(p, b.x + 2, b.y + b.h + 4, level);
 }
 
 /** What the smithy gathers level by level: a grindstone, coal, bellows, racks of axes, a banner, a gilded anvil, a great hammer sign. */
@@ -972,9 +989,11 @@ function fountain(p: P, stage: number): void {
 }
 
 /** A stone gate over the road near the shaft (stronghold on; gold and banners for a city). */
+const GATE_Y = 324;
+
 function gate(p: P, stage: number): void {
   const s = ramp(STONE);
-  const y = 324;
+  const y = GATE_Y;
   for (const x of [ROAD_X - ROAD_HALF - 6, ROAD_X + ROAD_HALF + 1]) {
     p.ellipse(x + 5, y + 1, 5, 1, "rgba(20, 12, 40, 0.35)");
     p.rect(x - 1, y - 24, 7, 25, OUTLINE);
@@ -996,7 +1015,7 @@ function gate(p: P, stage: number): void {
   }
 }
 
-function shaft(p: P, rng: Rng): void {
+function shaft(p: P, up: Stand, rng: Rng): void {
   const b = BOXES.shaft;
   const cx = b.x + b.w / 2;
   const w = ramp(WOOD);
@@ -1015,8 +1034,14 @@ function shaft(p: P, rng: Rng): void {
   // Rails coming down the road to it, and a cart of ore.
   for (const dx of [-4, 3]) p.rect(cx + dx, SHAFT_TOP - 2, 1, sy - SHAFT_TOP + 1, "#5a5e68");
   for (let y = SHAFT_TOP; y < sy - 1; y += 3) p.rect(cx - 6, y, 12, 1, "#5a3a22");
-  // The headframe: legs, beams, the big wheel.
-  const top = b.y + 4;
+  up(sy, (q) => headframe(q, cx, sy));
+  up(SHAFT_TOP + 5, (q) => cart(q, cx));
+}
+
+/** The headframe over the shaft: legs, beams, the big wheel, a lantern. */
+function headframe(p: P, cx: number, sy: number): void {
+  const w = ramp(WOOD);
+  const top = BOXES.shaft.y + 4;
   for (const [x0, x1] of [[cx - 15, cx - 7], [cx + 14, cx + 6]] as const) {
     p.line(x0 - 1, sy, x1 - 1, top + 6, OUTLINE);
     p.line(x0, sy, x1, top + 6, w[2]);
@@ -1036,7 +1061,10 @@ function shaft(p: P, rng: Rng): void {
   // A lantern on the frame.
   p.rect(cx - 12, sy - 22, 3, 4, OUTLINE);
   p.rect(cx - 11, sy - 21, 1, 2, WINDOW);
-  // The cart.
+}
+
+/** A cart of ore on the rails. */
+function cart(p: P, cx: number): void {
   const ky = SHAFT_TOP + 2;
   p.rect(cx - 7, ky - 7, 14, 8, OUTLINE);
   p.rect(cx - 6, ky - 6, 12, 6, "#5a5e68");
@@ -1061,16 +1089,21 @@ const TREES: readonly (readonly [number, number, number])[] = [
   [146, 380, 0], [44, 376, 1],
 ];
 
-function trees(p: P, rng: Rng, stage: number): void {
+function trees(up: Stand, rng: Rng, stage: number): void {
   const sorted = [...TREES].sort((a, b) => a[1] - b[1]);
   for (const [x, y, kind] of sorted) {
-    if (kind === 0) pine(p, x, y, 1 + rng.int(2));
-    else roundTree(p, x, y);
+    if (kind === 0) {
+      const size = 1 + rng.int(2);
+      up(y + 1, (p) => pine(p, x, y, size));
+    } else up(y + 1, (p) => roundTree(p, x, y));
   }
   // Bushes and lamp posts.
-  for (const [x, y] of [[70, 168], [124, 170], [62, 296], [132, 296], [74, 400], [120, 400]] as const) bush(p, x, y);
-  for (const [x, y] of lamps(stage)) lamp(p, x, y, stage >= 5);
+  for (const [x, y] of BUSHES) up(y, (p) => bush(p, x, y));
+  for (const [x, y] of lamps(stage)) up(y + 1, (p) => lamp(p, x, y, stage >= 5));
 }
+
+/** Bushes along the roads. */
+export const BUSHES: readonly (readonly [number, number])[] = [[70, 168], [124, 170], [62, 296], [132, 296], [74, 400], [120, 400]];
 
 /** Lamp posts: one by the shaft in a hamlet, at the crossings in a village, along the roads in a town. */
 const LAMPS: readonly (readonly [number, number])[] = [
@@ -1181,9 +1214,13 @@ export function ruinsAt(stage: number): number {
 }
 
 /** The ruins of the old town: broken walls, a fallen hut, a wrecked cart, weeds. */
-function ruins(p: P, stage: number): void {
+function ruins(up: Stand, stage: number): void {
+  for (const [x, y, kind] of RUINS.slice(0, ruinsAt(stage))) up(y + 2, (p) => ruin(p, x, y, kind));
+}
+
+function ruin(p: P, x: number, y: number, kind: number): void {
   const s = ramp("#7a7486");
-  for (const [x, y, kind] of RUINS.slice(0, ruinsAt(stage))) {
+  {
     p.ellipse(x + 4, y + 2, 12, 3, "rgba(20, 12, 40, 0.25)");
     if (kind === 0) {
       // A broken wall: courses of stone with a jagged top.
