@@ -12,6 +12,7 @@ import { TILE_PX } from "../../art/terrain.ts";
 import type { PlayOptions } from "../../engine/audio.ts";
 import type { Camera } from "../../engine/camera.ts";
 import { DwarfState } from "../../sim/dwarves.ts";
+import { Enemy } from "../../sim/enemies.ts";
 import { SimEvent } from "../../sim/events.ts";
 import { oathKept } from "../../sim/oaths.ts";
 import { Tile } from "../../sim/tilemap.ts";
@@ -111,10 +112,12 @@ export class MissionSounds {
           this.at("def.shot", x, y);
           break;
         case SimEvent.Hit:
-          this.at("def.hit", x, y, 1, arg === 1 ? 0.8 : 1);
+          this.at("def.hit", x, y, 1, arg === Enemy.Beetle ? 0.8 : arg === Enemy.Shellback ? 0.65 : 1);
           break;
         case SimEvent.Kill:
-          this.at(arg === 1 ? "enemy.beetle" : "enemy.goblin", x, y);
+          if (arg === Enemy.Beetle || arg === Enemy.Shellback) this.at("enemy.beetle", x, y, 1, arg === Enemy.Shellback ? 0.75 : 1);
+          else if (arg === Enemy.Lurker) this.at("enemy.lurker", x, y);
+          else this.at("enemy.goblin", x, y, 1, arg === Enemy.Sapper ? 1.15 : arg === Enemy.Cutpurse ? 1.08 : 1);
           break;
         case SimEvent.Break:
           if (arg === Tile.Vault || arg === Tile.Heartstone) {
@@ -131,7 +134,28 @@ export class MissionSounds {
           this.at("camp.hit", x, y, 1.5);
           break;
         case SimEvent.Emerge:
-          this.at("enemy.emerge", x, y, 1.5, arg === 1 ? 0.75 : 1);
+          this.at("enemy.emerge", x, y, 1.5, arg === Enemy.Beetle || arg === Enemy.Shellback ? 0.75 : arg === Enemy.Lurker ? 1.3 : 1);
+          break;
+        case SimEvent.DwarfHurt:
+          this.at("dwarf.hurt", x, y, 1.2);
+          break;
+        case SimEvent.DwarfFell:
+          this.audio.play("dwarf.fell");
+          break;
+        case SimEvent.SporeBurst:
+          this.at("hazard.spore", x, y, 1.6);
+          break;
+        case SimEvent.Flood:
+          this.at("hazard.flood", x, y, 1.6);
+          break;
+        case SimEvent.CaveIn:
+          this.audio.play("hazard.caveIn", { volume: 0.8 });
+          break;
+        case SimEvent.Stolen:
+          this.at("enemy.stolen", x, y, 1.6);
+          break;
+        case SimEvent.SapperBurst:
+          this.at("enemy.sapper", x, y, 2);
           break;
         case SimEvent.SecondWind:
           this.audio.play("camp.secondWind");

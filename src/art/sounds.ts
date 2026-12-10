@@ -408,6 +408,127 @@ const SOUNDS = {
         s.reverb(out, 0.4, 1.2, 1.1);
       }),
   },
+  /** A lurker dies: a dry, rattling hiss. */
+  "enemy.lurker": {
+    volume: 0.35,
+    priority: 2,
+    cooldown: 70,
+    max: 3,
+    pitch: 0.1,
+    variants: 2,
+    render: (s) =>
+      make(0.45, s, (out) => {
+        noise(s, out, 0, 0.3, { type: "highpass", freq: 3200, attack: 0.005, decay: 0.1, gain: 0.8 });
+        for (let k = 0; k < 8; k++) noise(s, out, 0.02 + k * 0.03, 0.015, { type: "bandpass", freq: 2200 + s.rng.next() * 1800, q: 4, decay: 0.004, gain: 0.7 });
+        thud(s, out, 0.2, 160, 0.3, 0.02);
+      }),
+  },
+  /** A sapper's keg goes off against the camp. */
+  "enemy.sapper": {
+    volume: 0.7,
+    priority: 3,
+    cooldown: 150,
+    max: 2,
+    pitch: 0.08,
+    variants: 2,
+    render: (s) =>
+      make(1.4, s, (out) => {
+        const boom = s.tone(s.buffer(0.8), { dur: 0.8, freq: 90, to: 35, decay: 0.22 });
+        s.mix(out, s.drive(boom, 5), 1, 0);
+        noise(s, out, 0, 0.9, { type: "lowpass", freq: 2400, to: 300, attack: 0.002, decay: 0.25, color: "brown", gain: 3 });
+        for (let k = 0; k < 5; k++) strike(s, out, 0.15 + s.rng.next() * 0.5, 180 + s.rng.next() * 120, WOOD, 0.4, 0.15);
+        s.reverb(out, 0.35, 1.5, 1.2);
+      }),
+  },
+  /** A cutpurse snatches a bag: coins spilling and a snicker. */
+  "enemy.stolen": {
+    volume: 0.5,
+    priority: 3,
+    cooldown: 200,
+    max: 2,
+    pitch: 0.06,
+    variants: 2,
+    render: (s, v) =>
+      make(0.9, s, (out) => {
+        for (let k = 0; k < 6; k++) strike(s, out, k * 0.05 + s.rng.next() * 0.02, 2400 + s.rng.next() * 900, chime(0.12), 0.35, 0.25);
+        cry(s, out, 0.3, 0.12, 820 + v * 60, 700, 0.6);
+        cry(s, out, 0.45, 0.12, 860 + v * 60, 720, 0.5);
+      }),
+  },
+  /** A dwarf is hurt: a gruff grunt. */
+  "dwarf.hurt": {
+    volume: 0.4,
+    priority: 2,
+    cooldown: 180,
+    max: 2,
+    pitch: 0.1,
+    variants: 3,
+    render: (s, v) =>
+      make(0.35, s, (out) => {
+        cry(s, out, 0, 0.18, 190 + v * 20, 140, 1);
+        thud(s, out, 0, 120, 0.4, 0.03);
+      }),
+  },
+  /** A dwarf falls for good: a low horn sinking, and the deep's silence after. */
+  "dwarf.fell": {
+    volume: 0.7,
+    priority: 4,
+    duck: 0.5,
+    cooldown: 400,
+    max: 1,
+    render: (s) =>
+      make(3.2, s, (out) => {
+        horn(s, out, 0, 1.6, note(-22), 0.7, note(-26));
+        horn(s, out, 0, 1.6, note(-34), 0.4, note(-38));
+        drum(s, out, 0, 0.6);
+        s.reverb(out, 0.5, 2.2, 1.6);
+      }),
+  },
+  /** A spore pocket bursts: a wet pop and a long hiss of spores. */
+  "hazard.spore": {
+    volume: 0.55,
+    priority: 3,
+    cooldown: 200,
+    max: 2,
+    pitch: 0.08,
+    variants: 2,
+    render: (s) =>
+      make(1.4, s, (out) => {
+        thud(s, out, 0, 220, 1, 0.03);
+        noise(s, out, 0, 0.05, { type: "lowpass", freq: 900, decay: 0.015, gain: 1.2 });
+        noise(s, out, 0.03, 1.2, { type: "bandpass", freq: 5200, q: 0.8, to: 2600, attack: 0.05, decay: 0.4, color: "pink", gain: 0.9 });
+        s.reverb(out, 0.3, 1.2, 1.1);
+      }),
+  },
+  /** A spring breaks: a gush, then water running. */
+  "hazard.flood": {
+    volume: 0.5,
+    priority: 3,
+    cooldown: 300,
+    max: 1,
+    render: (s) =>
+      make(2.6, s, (out) => {
+        noise(s, out, 0, 2.4, { type: "lowpass", freq: 700, to: 1800, attack: 0.08, decay: 0.9, color: "pink", gain: 2 });
+        noise(s, out, 0, 2.2, { type: "bandpass", freq: 2400, q: 1.5, attack: 0.3, decay: 0.8, gain: 0.5 });
+        for (let k = 0; k < 10; k++) strike(s, out, 0.3 + s.rng.next() * 1.9, 900 + s.rng.next() * 900, chime(0.05), 0.25, 0.12);
+        s.reverb(out, 0.4, 1.6, 1.3);
+      }),
+  },
+  /** A tunnel caves in: a long rumble and falling stones. */
+  "hazard.caveIn": {
+    volume: 0.7,
+    priority: 3,
+    duck: 0.5,
+    cooldown: 400,
+    max: 1,
+    render: (s) =>
+      make(3, s, (out) => {
+        noise(s, out, 0, 2.4, { type: "lowpass", freq: 260, to: 120, attack: 0.2, decay: 0.9, color: "brown", gain: 4 });
+        for (let k = 0; k < 16; k++) thud(s, out, 0.1 + s.rng.next() * 2, 90 + s.rng.next() * 160, 0.4 + s.rng.next() * 0.4, 0.05);
+        for (let k = 0; k < 8; k++) strike(s, out, 0.4 + s.rng.next() * 2, 500 + s.rng.next() * 400, STONE, 0.35, 0.1);
+        s.reverb(out, 0.45, 2, 1.5);
+      }),
+  },
   /** An enemy batters the camp's timbers. */
   "camp.hit": {
     volume: 0.45,
