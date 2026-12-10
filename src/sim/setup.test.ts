@@ -5,28 +5,24 @@ import { describe, expect, it } from "vitest";
 import { DWARF_HP } from "./band.ts";
 import { BOONS } from "./boons.ts";
 import { RUNES, runeStrength } from "./runes.ts";
-import { bandLimit, HALL_HP, type MissionSetup, ROLL_HP, ROLL_POWER, ROLL_SPEED, SMELTER_BOLTS, SMITHY_DAMAGE, SMITHY_MINING, startMission, weaponsAt } from "./setup.ts";
+import { bandLimit, HALL_HP, type MissionSetup, ROLL_HP, ROLL_POWER, ROLL_SPEED, SMELTER_BOLTS, SMITHY_DAMAGE, SMITHY_MINING, startMission } from "./setup.ts";
+import { WEAPONS } from "./weapons.ts";
 import { boostOf } from "./traits.ts";
 
 const plain: MissionSetup = { seed: 3, depth: 1, dwarves: 1, hall: 1, smithy: 0, smelter: 0, runes: [] };
 
 describe("startMission", () => {
-  it("starts the band at the shaft with one dwarf, the rest waiting in the rock", () => {
-    const { world } = startMission(plain, false, false);
-    expect(world.band.count).toBe(1);
-    expect(world.bandMax).toBe(3);
+  it("starts the whole band at the shaft, each with its own weapon", () => {
+    const { world } = startMission({ ...plain, dwarves: 3, crew: [{ trait: "tough", rank: 0, weapon: "hammer" }, { trait: "tough", rank: 0, weapon: "bombs" }, { trait: "tough", rank: 0 }] }, false, false);
+    expect(world.band.count).toBe(3);
     expect(world.leader).toBe(0);
-    expect(world.lost.length).toBe(world.bandMax);
+    expect(Array.from(world.band.weapon.subarray(0, 3)).map((k) => WEAPONS[k]?.id)).toEqual(["hammer", "bombs", "axe"]);
   });
 
   it("lets the tavern make room for more, up to five", () => {
     expect([0, 1, 2, 3, 4, 5].map(bandLimit)).toEqual([3, 3, 4, 4, 5, 5]);
   });
 
-  it("arms with what the smelter can make", () => {
-    expect(weaponsAt(0)).toEqual(["axe"]);
-    expect(weaponsAt(1)).toEqual(["axe", "crossbow"]);
-  });
 
   it("applies the town's gear", () => {
     const { world } = startMission({ ...plain, hall: 3, smithy: 2, smelter: 5 }, false, false);

@@ -6,13 +6,14 @@
 // JSON (after legacy.ts has migrated it) into a valid Progress, falling
 // back to defaults field by field, so a damaged save never breaks the game.
 
+import { WEAPONS } from "../sim/weapons.ts";
 import { MAX_DEPTH } from "../sim/depths.ts";
 import { MAX_RANK } from "../sim/runes.ts";
 import { TRAITS } from "../sim/traits.ts";
 import { migrate } from "./legacy.ts";
 import { type DwarfRecord, type FallenRecord, fillRoster, MEMORIAL, troopSize } from "./roster.ts";
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 /** Goods kept in the town: the mission resources plus refined steel. */
 export const GOODS = ["stone", "coal", "iron", "gold", "gems", "trophies", "steel"] as const;
@@ -38,8 +39,9 @@ export interface Progress {
   dive: number;
   /** Seed of the next mine. */
   nextSeed: number;
-  /** The tavern's dwarves by name (the troop is the first of them), the fallen remembered, and the next recruit's number. */
+  /** The tavern's dwarves by name, the band picked from them (ids, in marching order), the fallen remembered, and the next recruit's number. */
   roster: DwarfRecord[];
+  band: number[];
   fallen: FallenRecord[];
   nextDwarfId: number;
   /** What the troop has met so far, for the ledger: enemy kinds, incidents and cards taken (by id). */
@@ -62,6 +64,7 @@ export function newProgress(): Progress {
     dive: 1,
     nextSeed: 1,
     roster: [],
+    band: [],
     fallen: [],
     nextDwarfId: 1,
     met: { enemies: [], incidents: [], cards: [] },
@@ -106,7 +109,8 @@ export function parseProgress(raw: unknown): Progress {
     const id = count(d["id"], -1);
     if (id < 0 || seen.has(id) || typeof d["name"] !== "string" || !traits.has(String(d["trait"]))) continue;
     seen.add(id);
-    roster.push({ id, name: d["name"].slice(0, 40), look: count(d["look"], id, 0xffffffff), trait: String(d["trait"]), dives: count(d["dives"], 0), wins: count(d["wins"], 0), renown: count(d["renown"], 0) });
+    const weapon = WEAPONS.some((w) => w.id === d["weapon"]) ? String(d["weapon"]) : "axe";
+    roster.push({ id, name: d["name"].slice(0, 40), look: count(d["look"], id, 0xffffffff), trait: String(d["trait"]), weapon, dives: count(d["dives"], 0), wins: count(d["wins"], 0), renown: count(d["renown"], 0) });
   }
   const fallen: FallenRecord[] = [];
   for (const item of Array.isArray(data["fallen"]) ? data["fallen"].slice(0, MEMORIAL) : []) {
@@ -129,6 +133,7 @@ export function parseProgress(raw: unknown): Progress {
     dive: Math.max(1, Math.min(depth, count(data["dive"], depth))),
     nextSeed: Math.max(1, count(data["nextSeed"], 1, 0x7fffffff)),
     roster,
+    band: [...new Set(Array.isArray(data["band"]) ? data["band"].map((id) => count(id, -1)) : [])].filter((id) => seen.has(id)),
     fallen,
     met: {
       enemies: [...new Set(strings(record(data["met"])["enemies"]))],

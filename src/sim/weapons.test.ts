@@ -17,7 +17,6 @@ function hall(weapon: string): World {
   for (let y = 1; y < 11; y++) for (let x = 1; x < 23; x++) world.map.set(x, y, Tile.Floor);
   world.campX = 10;
   world.campY = 5;
-  world.weapon = weapon;
   joinBand(world, 10.5, 5.5);
   world.band.weapon[0] = weaponIndex(weapon);
   world.flow.setGoals([world.map.index(10, 5)]);

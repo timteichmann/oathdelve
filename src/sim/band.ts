@@ -6,9 +6,9 @@
 // others help when they are close). The rest follow in the leader's
 // footsteps, a few paces apart, so the band threads through narrow
 // tunnels like a string of beads. Every dwarf fights with its own weapon
-// (see weapons.ts). A dwarf at 0 hit points falls for good; when the
-// leader falls the next takes the lead, and when all have fallen the dive
-// is lost. Lost dwarves dug free join the band (see lost.ts).
+// (see weapons.ts). A dwarf at 0 hit points falls (carried home wounded
+// after the dive); when the leader falls the next takes the lead, and
+// when all have fallen the dive is lost.
 
 import { SimEvent } from "./events.ts";
 import { afterBreak, wading } from "./hazards.ts";
@@ -157,9 +157,9 @@ export function living(world: World): number {
 }
 
 /**
- * Adds a dwarf to the band at (x, y) with the stats of crew member
- * `world.band.count` (traits, rank, the start's rolls); -1 if the band is
- * full. The first to join leads.
+ * Adds a dwarf to the band at (x, y) with the stats and weapon of crew
+ * member `world.band.count` (traits, rank, the start's rolls); -1 if the
+ * band is full. The first leads.
  */
 export function joinBand(world: World, x: number, y: number): number {
   const { band } = world;
@@ -174,12 +174,12 @@ export function joinBand(world: World, x: number, y: number): number {
   band.blow[i] = stats?.blow ?? 0;
   band.maxHp[i] = Math.max(5, DWARF_HP + (stats?.hp ?? 0) + world.mods.maxHp);
   band.hp[i] = band.maxHp[i] ?? 1;
-  band.weapon[i] = weaponIndex(stats?.weapon ?? world.weapon);
+  band.weapon[i] = weaponIndex(stats?.weapon ?? "axe");
   band.cooldown[i] = 0;
   if (i === 0) {
     world.leader = 0;
     band.startTrail(x, y);
-  } else world.events.push(SimEvent.Joined, x, y, i);
+  }
   return i;
 }
 

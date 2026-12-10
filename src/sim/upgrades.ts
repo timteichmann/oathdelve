@@ -63,13 +63,6 @@ export const UPGRADES: readonly Upgrade[] = [
   { id: "heartyMeal", rarity: Rarity.Common, max: 99, apply: (w) => healBand(w, 15) },
   { id: "sturdyBoots", rarity: Rarity.Common, max: 4, apply: (w) => void (w.mods.speed *= 1.1) },
   { id: "spikedArmour", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.thorns += 3) },
-  {
-    id: "newRecruit",
-    rarity: Rarity.Uncommon,
-    max: 4,
-    requires: (w) => w.band.count < w.bandMax,
-    apply: (w) => void w.reinforce(),
-  },
   // Mining.
   { id: "sharpPicks", rarity: Rarity.Common, max: 5, apply: (w) => void (w.mods.minePower *= 1.25) },
   { id: "oreBreakers", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.orePower *= 1.5) },
@@ -153,7 +146,7 @@ export type Tag = (typeof TAGS)[number];
 export const UPGRADE_TAGS: Readonly<Record<string, Tag>> = {
   sharpEdges: "blades", quickHands: "blades", heavyBlows: "blades", wideSwings: "blades", greatAxes: "blades", berserkers: "blades",
   barbedBolts: "bolts", longerBows: "bolts", piercingBolts: "bolts", overdrawnBows: "bolts", ricochet: "bolts", runicEdge: "bolts",
-  thickHide: "band", chainmail: "band", mending: "band", heartyMeal: "band", sturdyBoots: "band", spikedArmour: "band", newRecruit: "band",
+  thickHide: "band", chainmail: "band", mending: "band", heartyMeal: "band", sturdyBoots: "band", spikedArmour: "band",
   ironRations: "band", lightLoads: "band", lastStand: "band", shoulders: "band", vampire: "band", secondWind: "band", kingsAle: "band",
   ancestorsShield: "band", stoneskin: "band", roadSong: "band", hearthFire: "band", dwarvenSteel: "blades",
   sharpPicks: "mining", oreBreakers: "mining", chainMining: "mining", blastingPowder: "mining", echoPicks: "mining", mithrilPicks: "mining", deepDelvers: "mining",

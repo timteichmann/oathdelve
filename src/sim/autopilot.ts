@@ -23,7 +23,7 @@ const LAIR_COST = 400;
 export interface AutopilotOptions {
   /** Steer round lairs rather than through them (the Heartstone's own guard can't be helped). */
   readonly avoidLairs?: boolean;
-  /** Seconds spent first on ore and lost dwarves near the band, before going for the Heartstone. */
+  /** Seconds spent first on ore near the band, before going for the Heartstone. */
   readonly warmup?: number;
   /** Index of the card to take at each level-up (default the first). */
   readonly card?: (world: World) => number;
@@ -46,7 +46,7 @@ export class Autopilot {
   /** Queues this step's commands on the world. */
   play(): void {
     const w = this.world;
-    if (w.boonOffer.length > 0) w.enqueue({ kind: "muster", boon: 0, weapon: w.weapons[w.weapons.length - 1] ?? "axe" });
+    if (w.boonOffer.length > 0) w.enqueue({ kind: "muster", boon: 0 });
     if (w.oathOffer.length > 0) w.enqueue({ kind: "swear", option: 0 });
     if (w.offer.length > 0) w.enqueue({ kind: "choose", option: Math.min(w.offer.length - 1, this.options.card?.(w) ?? 0) });
     if (w.incident >= 0) w.enqueue({ kind: "decide", option: canDecide(w, 0) ? 0 : 1 });
@@ -56,7 +56,7 @@ export class Autopilot {
     w.enqueue({ kind: "move", x, y });
   }
 
-  /** The nearest ore or lost dwarf's hollow to the leader (straight line), else the Heartstone. */
+  /** The nearest ore to the leader (straight line), else the Heartstone. */
   private nearestFind(): number {
     const w = this.world;
     const { map, band } = w;
@@ -73,7 +73,6 @@ export class Autopilot {
         best = i;
       }
     };
-    for (const t of w.lost) consider(t);
     for (let i = 0; i < map.kind.length; i++) {
       const k = map.kind[i];
       if (k === Tile.Iron || k === Tile.Gold || k === Tile.Gem) consider(i);

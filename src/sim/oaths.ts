@@ -8,7 +8,7 @@
 import { Resource } from "./resources.ts";
 import type { World } from "./world.ts";
 
-export type OathGoal = "gold" | "gems" | "iron" | "nests" | "tier" | "depth" | "kills" | "tiles" | "trophies" | "rescue" | "vaults";
+export type OathGoal = "gold" | "gems" | "iron" | "nests" | "tier" | "depth" | "kills" | "tiles" | "trophies" | "vaults";
 
 /** Targets per difficulty: easy, bold, reckless. Scrolls are difficulty + 1. */
 export const OATH_TARGETS: Readonly<Record<OathGoal, readonly [number, number, number]>> = {
@@ -21,7 +21,6 @@ export const OATH_TARGETS: Readonly<Record<OathGoal, readonly [number, number, n
   tiles: [120, 250, 400],
   trophies: [30, 70, 140],
   nests: [1, 2, 4],
-  rescue: [1, 2, 3],
   vaults: [1, 1, 2],
 };
 const GOALS = Object.keys(OATH_TARGETS) as OathGoal[];
@@ -60,8 +59,6 @@ export function oathProgress(world: World, oath: Oath): number {
       return world.stock[Resource.Trophy] ?? 0;
     case "nests":
       return world.nestsCleared;
-    case "rescue":
-      return world.rescued;
     case "vaults":
       return world.stock[Resource.Scroll] ?? 0;
     case "tier":

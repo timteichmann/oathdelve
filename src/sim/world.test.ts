@@ -44,7 +44,7 @@ describe("the danger", () => {
     const grim = startMission(SETUP, false, false).world;
     grim.threat = 1500;
     for (const w of [calm, grim]) {
-      w.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+      w.enqueue({ kind: "muster", boon: 0 });
       run(w, 10);
     }
     expect(grim.enemies.spawned - grim.lairs.length).toBeGreaterThan(calm.enemies.spawned + 20);
@@ -52,12 +52,12 @@ describe("the danger", () => {
 
   it("rises with time and with digging", () => {
     const { world } = startMission(SETUP, false, false);
-    world.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+    world.enqueue({ kind: "muster", boon: 0 });
     run(world, 30);
     const idle = world.threat;
     expect(idle).toBeGreaterThan(0);
     const digger = startMission(SETUP, false, false).world;
-    digger.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+    digger.enqueue({ kind: "muster", boon: 0 });
     digger.enqueue({ kind: "move", x: 64, y: 0 });
     run(digger, 30);
     expect(digger.minedTiles).toBeGreaterThan(5);
@@ -115,7 +115,7 @@ describe("enemies", () => {
 
   it("diggers come through the rock toward the band and open a tunnel", () => {
     const { world } = startMission(SETUP, false, false);
-    world.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+    world.enqueue({ kind: "muster", boon: 0 });
     world.threat = 600;
     const open = (): number => world.map.kind.reduce((n, k) => n + (k === Tile.Floor ? 1 : 0), 0);
     world.update();
@@ -131,29 +131,27 @@ describe("enemies", () => {
 });
 
 describe("a dive", () => {
-  it("waits for the boon and the weapon, then the Oath", () => {
-    const { world } = startMission({ ...SETUP, smelter: 1 }, false, false);
+  it("waits for the boon, then starts", () => {
+    const { world } = startMission(SETUP, false, false);
     expect(world.boonOffer).toHaveLength(3);
-    expect(world.weapons).toEqual(["axe", "crossbow"]);
     world.update();
     expect(world.step).toBe(0);
-    world.enqueue({ kind: "muster", boon: 1, weapon: "crossbow" });
+    world.enqueue({ kind: "muster", boon: 1 });
     world.update();
     expect(world.boonOffer).toEqual([]);
-    expect(world.weapon).toBe("crossbow");
-    expect(world.band.weapon[0]).toBe(1);
+    expect(world.step).toBe(1);
   });
 
-  it("refuses a weapon the town has not made", () => {
+  it("refuses a boon not on offer", () => {
     const { world } = startMission(SETUP, false, false);
-    world.enqueue({ kind: "muster", boon: 0, weapon: "crossbow" });
+    world.enqueue({ kind: "muster", boon: 7 });
     world.update();
     expect(world.boonOffer).toHaveLength(3);
   });
 
   it("is won by bringing the Heartstone to the shaft, with the tier bonus and the hoard", () => {
     const { world } = startMission(SETUP, false, false);
-    world.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+    world.enqueue({ kind: "muster", boon: 0 });
     world.update();
     world.heartTaken = true;
     world.threat = DANGER_TIERS[1] ?? 0;

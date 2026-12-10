@@ -46,7 +46,7 @@ try {
   await browser.wait(1500);
   check(await browser.evaluate<boolean>("!!window.__mission && window.__mission.world.band.count > 0"), "descending starts a dive");
   // Muster with the first boon, swear the first Oath, then steer the band into the rock with the keyboard.
-  await browser.evaluate("window.__mission.world.enqueue({ kind: 'muster', boon: 0, weapon: 'axe' })");
+  await browser.evaluate("window.__mission.world.enqueue({ kind: 'muster', boon: 0 })");
   await browser.evaluate("window.__mission.world.enqueue({ kind: 'swear', option: 0 })");
   await browser.wait(200);
   await browser.evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }))");

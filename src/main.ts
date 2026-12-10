@@ -6,7 +6,7 @@ import { SOUND_SPECS, type SoundId } from "./art/sounds.ts";
 import { parseProgress } from "./core/progress.ts";
 import { canDaily, dailySetup, dayNumber, recordDaily, score } from "./core/daily.ts";
 import { ledgerLines, recordFinds } from "./core/ledger.ts";
-import { afterDive, troopSize } from "./core/roster.ts";
+import { afterDive, bandOf, troopSize } from "./core/roster.ts";
 import { newlyOpen, snapshot } from "./core/unlocks.ts";
 import { newsOf } from "./scenes/town/news.ts";
 import { roman } from "./scenes/mission/hud.ts";
@@ -71,11 +71,13 @@ async function start(): Promise<void> {
     const day = dayNumber(Date.now());
     if (daily && !canDaily(progress, day)) return;
     const setup = daily ? dailySetup(progress, day) : missionSetup(progress);
+    // The band's dwarves by id, for their renown afterwards.
+    const band = bandOf(progress).map((d) => d.id);
     scenes.show(
       missionScene(setup, display, ui, (result) => {
         const depth = progress.dive;
         const before = snapshot(progress);
-        const roster = afterDive(progress, result.joined, { won: result.outcome === "won", depth, fallen: result.fallen, units: result.units, kills: result.kills }, troopSize(progress));
+        const roster = afterDive(progress, band, { won: result.outcome === "won", depth, fallen: result.fallen, units: result.units, kills: result.kills }, troopSize(progress));
         bankMission(progress, result.payout, result.scrolls, result.outcome === "won");
         recordFinds(progress, result.finds);
         if (daily) recordDaily(progress, day, score(result.payout, result.scrolls));

@@ -21,19 +21,18 @@ export interface MissionSetup {
   readonly seed: number;
   /** Depth on the ladder (1 = the first). */
   readonly depth: number;
-  /** Dwarves the band starts with; the rest of the crew wait in the rock to be dug free. */
+  /** Dwarves in the band (the first of the crew, the leader first). */
   readonly dwarves: number;
-  /** Building levels: the hall's mail, the smithy's picks and blades, the smelter's bolts, the tavern's room for more. */
+  /** Building levels: the hall's mail, the smithy's picks and blades, the smelter's bolts. */
   readonly hall: number;
   readonly smithy: number;
   readonly smelter: number;
-  readonly tavern?: number;
   /** Runes in the loadout, with their ranks. */
   readonly runes: readonly { readonly id: string; readonly rank: number }[];
   /**
-   * The named dwarves, in the order they join (the leader first): their
-   * traits and ranks. Without it, every dwarf is plain. Their look and
-   * name only matter to the screen.
+   * The named dwarves of the band, in marching order (the leader first):
+   * their traits, ranks and weapons. Without it, every dwarf is plain and
+   * carries an axe. Their look and name only matter to the screen.
    */
   readonly crew?: readonly CrewMember[];
   /** Cards and incidents the town has not opened yet ("card:id", "incident:id"); without it, everything is open. */
@@ -45,6 +44,7 @@ export interface MissionSetup {
 export interface CrewMember {
   readonly trait: string;
   readonly rank: number;
+  readonly weapon?: string;
   readonly look?: number;
   readonly name?: string;
 }
@@ -52,7 +52,7 @@ export interface CrewMember {
 export const MAP_WIDTH = 64;
 export const MAP_HEIGHT = 96;
 
-/** The band's size limit without the tavern; one more every TAVERN_PER_DWARF tavern levels, up to BAND_MAX. */
+/** The band's room without the tavern; one more every TAVERN_PER_DWARF tavern levels, up to BAND_MAX. */
 export const BAND_BASE = 3;
 export const TAVERN_PER_DWARF = 2;
 /** Hit points per hall level above the first. */
@@ -67,14 +67,9 @@ export const ROLL_HP: readonly [number, number] = [-4, 6];
 export const ROLL_SPEED: readonly [number, number] = [-0.05, 0.08];
 export const ROLL_POWER: readonly [number, number] = [-0.08, 0.12];
 
-/** How many dwarves the band may grow to with a tavern of `level`. */
+/** How many dwarves the band has room for with a tavern of `level`. */
 export function bandLimit(level: number): number {
   return Math.min(BAND_MAX, BAND_BASE + Math.floor(Math.max(0, level) / TAVERN_PER_DWARF));
-}
-
-/** Weapons the leader may take with a smelter of `level`. */
-export function weaponsAt(smelter: number): string[] {
-  return smelter >= 1 ? ["axe", "crossbow"] : ["axe"];
 }
 
 /** Creates the dive's world: mine and depth, the crew, the town's gear and the runes; level-up offers and incidents come unless turned off. */
@@ -93,11 +88,9 @@ export function startMission(setup: MissionSetup, offers = true, incidents = off
   world.stirs = rules.stirs;
   world.wake = rules.wake;
   world.mods.yield *= rules.yield;
-  world.bandMax = bandLimit(setup.tavern ?? 0);
-  world.weapons = weaponsAt(setup.smelter);
-  const start = Math.max(1, Math.min(world.bandMax, setup.dwarves));
-  // One lost dwarf more than the band has room for, so a missed hollow is no dead end.
-  const layout = generateMine(world, { veins: rules.veins, lairs: lairsAt(setup.depth), lost: world.bandMax - start + 1 });
+  const start = Math.max(1, Math.min(BAND_MAX, setup.dwarves));
+  world.bandMax = start;
+  const layout = generateMine(world, { veins: rules.veins, lairs: lairsAt(setup.depth) });
   sowHazards(world);
   // The crew's numbers: traits and ranks, and the start's rolls on the leader (their own dice, so the mine stays the same).
   const rolls = new Rng((setup.seed ^ 0x9e3779b9) >>> 0);
@@ -116,8 +109,7 @@ export function startMission(setup: MissionSetup, offers = true, incidents = off
       power: boost.power * (lead ? 1 + world.rolls.power : 1),
       blow: boost.blow,
       hp: boost.hp + (lead ? world.rolls.hp : 0),
-      // The rest take the weapons the town has, in turn.
-      ...(lead ? {} : { weapon: world.weapons[i % world.weapons.length] ?? "axe" }),
+      weapon: member?.weapon ?? "axe",
     });
     if (member) traitById(member.trait)?.troop?.(world);
   }
@@ -133,7 +125,7 @@ export function startMission(setup: MissionSetup, offers = true, incidents = off
     rune.apply(world, runeStrength(rank));
     world.runes.push(id);
   }
-  // The band climbs down the shaft, the leader first.
+  // The band climbs down the shaft together, the leader first.
   for (let k = 0; k < start; k++) joinBand(world, world.campX + 0.5 + (k % 2 === 0 ? 0 : 0.4) * (k > 2 ? -1 : 1), world.campY + 0.9 + 0.2 * k);
   offerBoons(world);
   return { world, layout };

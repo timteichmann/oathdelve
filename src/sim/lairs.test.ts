@@ -15,7 +15,7 @@ const SETUP: MissionSetup = { seed: 7, depth: 1, dwarves: 1, hall: 1, smithy: 0,
 /** A dive past the muster, no cards or incidents, the band too tough to fall and no burrowers. */
 function dive(seed = 7): World {
   const { world } = startMission({ ...SETUP, seed }, false, false);
-  world.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+  world.enqueue({ kind: "muster", boon: 0 });
   world.update();
   world.band.hp[0] = world.band.maxHp[0] = 1e9;
   world.mods.spawnSpacing = 1e9;

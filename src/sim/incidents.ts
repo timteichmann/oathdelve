@@ -64,9 +64,8 @@ export const INCIDENTS: readonly Incident[] = [
   },
   {
     id: "stranger",
-    when: (w) => w.band.count < w.bandMax,
     options: [
-      { id: "free", apply: (w) => (w.reinforce(), (w.threat += 50 * w.mods.threat)) },
+      { id: "free", apply: (w) => (w.stock[Resource.Gold] = (w.stock[Resource.Gold] ?? 0) + deep(w, 10), (w.threat += 50 * w.mods.threat)), values: (w) => ({ gold: deep(w, 10) }) },
       { id: "map", apply: (w) => w.gainXp(30 * w.mods.xp) },
     ],
   },

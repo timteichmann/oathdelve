@@ -3,16 +3,15 @@
 
 import { describe, expect, it } from "vitest";
 import { EN } from "../lang/en.ts";
-import { joinBand } from "./band.ts";
 import { type MissionSetup, startMission } from "./setup.ts";
 import { choose, makeOffer, Rarity, TAGS, UPGRADE_TAGS, UPGRADES } from "./upgrades.ts";
 import type { World } from "./world.ts";
 
-const SETUP: MissionSetup = { seed: 6, depth: 1, dwarves: 1, hall: 1, smithy: 0, smelter: 1, tavern: 4, runes: [] };
+const SETUP: MissionSetup = { seed: 6, depth: 1, dwarves: 1, hall: 1, smithy: 0, smelter: 1, runes: [] };
 
 function fresh(): World {
   const { world } = startMission(SETUP, true, false);
-  world.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+  world.enqueue({ kind: "muster", boon: 0 });
   world.update();
   return world;
 }
@@ -88,16 +87,13 @@ describe("upgrade cards", () => {
     expect(world.picks).toHaveLength(1);
   });
 
-  it("bring rune cards only with their rune, and a new recruit only while the band has room", () => {
+  it("bring rune cards only with their rune", () => {
     const world = fresh();
     for (let k = 0; k < 200; k++) {
       world.pendingLevelUps = 1;
       makeOffer(world);
       for (const i of world.offer) expect(UPGRADES[i]?.rune, UPGRADES[i]?.id).toBeUndefined();
     }
-    while (joinBand(world, world.campX + 0.5, world.campY + 0.5) >= 0);
-    const recruit = UPGRADES.findIndex((u) => u.id === "newRecruit");
-    expect(UPGRADES[recruit]?.requires?.(world)).toBe(false);
   });
 
   it("show a fourth card while quick learner lasts", () => {

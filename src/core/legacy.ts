@@ -20,6 +20,13 @@ const STEPS: Readonly<Record<number, (save: Raw) => Raw>> = {
   }),
   // 2 → 3: the troop became a roster of named dwarves; an old town starts with an empty one (filled with recruits).
   2: (save) => ({ ...save, version: 3, roster: [], fallen: [], nextDwarfId: 1, met: { enemies: [], incidents: [], cards: [] }, daily: { day: -1, score: 0, best: 0 } }),
+  // 3 → 4: every dwarf carries its own weapon (the old troop all took axes), and the town picks the band.
+  3: (save) => ({
+    ...save,
+    version: 4,
+    roster: Array.isArray(save["roster"]) ? save["roster"].map((d: unknown) => (typeof d === "object" && d !== null ? { ...d, weapon: "axe" } : d)) : save["roster"],
+    band: [],
+  }),
 };
 
 /** Brings raw saved JSON up to the current version (unknown shapes pass through). */

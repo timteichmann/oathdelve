@@ -18,8 +18,8 @@ export type Command =
   | { readonly kind: "decide"; readonly option: number }
   /** Swear Oath `option` of the offered three. */
   | { readonly kind: "swear"; readonly option: number }
-  /** Before the dive: take boon `boon` of the offered ones and arm the leader with `weapon`. */
-  | { readonly kind: "muster"; readonly boon: number; readonly weapon: string };
+  /** Before the dive: take boon `boon` of the offered ones. */
+  | { readonly kind: "muster"; readonly boon: number };
 
 export interface LoggedCommand {
   readonly step: number;

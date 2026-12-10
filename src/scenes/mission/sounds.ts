@@ -130,9 +130,6 @@ export class MissionSounds {
         case SimEvent.Burst:
           this.at("enemy.sapper", x, y, 0.8, 1.2);
           break;
-        case SimEvent.Joined:
-          this.audio.play("mission.held");
-          break;
         case SimEvent.DeepWakes:
           this.audio.play("mission.wave");
           break;

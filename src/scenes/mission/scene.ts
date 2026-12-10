@@ -73,8 +73,7 @@ export interface MissionResult {
   readonly outcome: "won" | "retreated" | "failed";
   readonly payout: Int32Array;
   readonly scrolls: number;
-  /** How many of the crew were in the band (the leader and those who joined); which of them fell, and what each dug and killed. */
-  readonly joined: number;
+  /** Which of the band (by marching order) fell, and what each dug and killed. */
   readonly fallen: readonly number[];
   readonly units: readonly number[];
   readonly kills: readonly number[];
@@ -165,7 +164,6 @@ export function missionScene(
       const kind = events.kind[k];
       const name = hud.names[events.arg[k] ?? -1];
       if (kind === SimEvent.DwarfFell) hud.banner(name ? t("banner.fell", { name }) : t("banner.handFell"), "danger");
-      else if (kind === SimEvent.Joined) hud.banner(name ? t("banner.joined", { name }) : t("banner.handJoined"));
       else if (kind === SimEvent.DeepWakes) hud.banner(t("banner.heart"));
       else if (kind === SimEvent.LairBreached) {
         hud.banner(t("banner.lair"), "danger");
@@ -211,12 +209,8 @@ export function missionScene(
       speed = nextSpeed(speed);
       audio.play("ui.tap");
     }
-    if (typeof action === "object" && "weapon" in action) {
-      hud.weapon = action.weapon;
-      audio.play("ui.tap");
-    }
     if (typeof action === "object" && "muster" in action) {
-      world.enqueue({ kind: "muster", boon: action.muster, weapon: hud.weapon ?? world.weapons[0] ?? "axe" });
+      world.enqueue({ kind: "muster", boon: action.muster });
       audio.play("mission.choose");
     }
     if (typeof action === "object" && "choose" in action) {
@@ -240,7 +234,6 @@ export function missionScene(
         outcome,
         payout: world.payout(),
         scrolls: world.scrollsEarned(),
-        joined: n,
         fallen: world.fallen.slice(),
         units: Array.from(band.units.subarray(0, n)),
         kills: Array.from(band.kills.subarray(0, n)),
@@ -274,10 +267,9 @@ export function missionScene(
   };
 
   // Depth sort: one bucket per screen row; entries are enemies (0..), the
-  // band (offset by the enemy capacity), lost dwarves, the shaft's parts and its fire.
+  // band (offset by the enemy capacity), the shaft's parts and its fire.
   const DWARF_OFFSET = enemies.capacity;
-  const LOST_OFFSET = DWARF_OFFSET + band.capacity;
-  const PROP_OFFSET = LOST_OFFSET + 8;
+  const PROP_OFFSET = DWARF_OFFSET + band.capacity;
   const PROP_FIRE = camp.parts.length;
   const bucketNext = new Int32Array(PROP_OFFSET + PROP_FIRE + 1);
   let bucketHead = new Int32Array(0);
@@ -457,7 +449,6 @@ export function missionScene(
     };
     for (let i = 0; i < enemies.count; i++) if (enemies.digging[i] !== 1) bucket(i, lerp(enemies.prevY[i] ?? 0, enemies.y[i] ?? 0, alpha));
     for (let i = 0; i < band.count; i++) if (alive(world, i)) bucket(DWARF_OFFSET + i, lerp(band.prevY[i] ?? 0, band.y[i] ?? 0, alpha));
-    world.lost.slice(0, 8).forEach((tile, k) => bucket(LOST_OFFSET + k, Math.floor(tile / world.map.width) + 0.7));
     camp.parts.forEach((part, k) => bucket(PROP_OFFSET + k, (campPy + part.foot) / TILE_PX));
     bucket(PROP_OFFSET + PROP_FIRE, (campPy + FIRE_AT[1] + 2) / TILE_PX);
     for (let row = 0; row < rows; row++) {
@@ -471,12 +462,6 @@ export function missionScene(
             const frame = Math.floor(performance.now() / 110) % FIRE_FRAMES;
             ctx.drawImage(fire, frame * 10, 0, 10, 12, camera.screenX(campPx + FIRE_AT[0] - 5), camera.screenY(campPy + FIRE_AT[1] - 10), 10 * zoom, 12 * zoom);
           }
-        } else if (e >= LOST_OFFSET) {
-          // A lost dwarf waits in its hollow, looking out now and then.
-          const k = e - LOST_OFFSET;
-          const tile = world.lost[k] ?? 0;
-          const x = (tile % world.map.width) + 0.5;
-          dwarfLook(band.count + k).draw(ctx, anim.idle, (step + k * 61) % 180 < 8 ? 1 : 0, (step >> 7) % 2 === 0 ? FLIP : 0, camera.screenX(x * TILE_PX), sy, zoom);
         } else if (e < DWARF_OFFSET) {
           const x = lerp(enemies.prevX[e] ?? 0, enemies.x[e] ?? 0, alpha);
           // With motion off, hits do not flash.
@@ -548,7 +533,7 @@ export function missionScene(
     particles.draw(ctx, camera, false);
     critters.drawAir(ctx, camera);
 
-    // Light: the fire by the shaft, every dwarf's lamp, the lost dwarves' lamps, and what glows in the rock.
+    // Light: the fire by the shaft, every dwarf's lamp, and what glows in the rock.
     measure("light", () => {
       lighting.clear();
       const flicker = 0.08 * Math.sin(now * 9.1) + 0.05 * Math.sin(now * 23.7 + 1);
@@ -563,10 +548,6 @@ export function missionScene(
       for (const lair of world.lairs) {
         if (world.map.kind[world.map.index(lair.x, lair.y)] !== Tile.Nest) continue;
         lighting.add(lair.x + 0.5, lair.y + 0.5, 2.2, 0.45, LightTint.Warm);
-      }
-      for (const tile of world.lost) {
-        const x = tile % world.map.width;
-        lighting.add(x + 0.5, (tile - x) / world.map.width + 0.3, 2.4 + flicker * 2, 0.7, LightTint.Warm);
       }
       const heart = world.heart;
       if (heart >= 0 && world.map.kind[heart] === Tile.Heartstone) {

@@ -33,7 +33,8 @@ import {
 import { type StringKey, t } from "../../lang/index.ts";
 import { canDaily, dailyModifier, dayNumber } from "../../core/daily.ts";
 import { unlockName } from "../../core/ledger.ts";
-import { fillRoster, rankOf, troopSize } from "../../core/roster.ts";
+import { bandOf, fillRoster, rankOf, toggleBand, troopSize } from "../../core/roster.ts";
+import { bandLimit } from "../../sim/setup.ts";
 import { newlyOpen, openedBy, snapshot } from "../../core/unlocks.ts";
 import { newsOf } from "./news.ts";
 import { BIOMES, biomeOf } from "../../sim/biomes.ts";
@@ -306,12 +307,12 @@ export function townScene(
         ]
       : [];
     const deepenButton = selectedRank > 0 && deepenCost !== undefined;
-    // The tavern lists the troop (two lines a dwarf), the chosen dwarf's trait, and the fallen.
-    const troop = id === "tavern" ? progress.roster.slice(0, troopSize(progress)) : [];
+    // The tavern lists the roster (two lines a dwarf, the band marked) and what the last tapped dwarf's trait and weapon do.
+    const troop = id === "tavern" ? progress.roster : [];
+    const inBand = new Set(bandOf(progress).map((d) => d.id));
     const chosen = troop.find((d) => d.id === selectedDwarf);
-    const traitText = chosen ? font.wrap(t(`trait.${chosen.trait}.text` as StringKey), inner.w) : [];
-    const remembered = id === "tavern" ? progress.fallen.slice(0, 5) : [];
-    const rosterH = troop.length > 0 ? (1 + 2 * troop.length + traitText.length + 1 + Math.max(1, remembered.length)) * LINE + 12 : 0;
+    const traitText = chosen ? [...font.wrap(t(`weapon.${chosen.weapon}.text` as StringKey), inner.w), ...font.wrap(t(`trait.${chosen.trait}.text` as StringKey), inner.w)] : [];
+    const rosterH = troop.length > 0 ? (1 + font.wrap(t("roster.hint"), inner.w).length + 2 * troop.length + traitText.length) * LINE + 12 : 0;
     const buttonsH = 26 + (id === "smelter" && level > 0 ? 26 : 0) + (selected ? 26 : 0) + (deepenButton ? 26 : 0);
     const runesH = runeRows > 0 ? (runeRows + 1) * LINE + 4 + (runeText.length > 0 ? runeText.length * LINE + 4 : 0) : 0;
     const h = body.length * LINE + runesH + rosterH + buttonsH + 2 * inner.y + 22;
@@ -329,41 +330,37 @@ export function townScene(
     }
     if (troop.length > 0) {
       ty += 4;
-      text(ctx, t("roster.title"), x + inner.x, ty, "accent");
+      text(ctx, t("roster.title", { n: inBand.size, max: bandLimit(progress.buildings.tavern) }), x + inner.x, ty, "accent");
       ty += LINE;
+      for (const line of font.wrap(t("roster.hint"), inner.w)) {
+        text(ctx, line, x + inner.x, ty, "faded");
+        ty += LINE;
+      }
       for (const dwarf of troop) {
         const rank = rankOf(dwarf.renown);
-        if (dwarf.id === selectedDwarf) {
+        const going = inBand.has(dwarf.id);
+        if (going) {
           ctx.fillStyle = "rgba(240, 200, 96, 0.18)";
           ctx.fillRect(x + inner.x - 2, ty - 2, inner.w + 4, 2 * LINE);
         }
-        text(ctx, dwarf.name, x + inner.x, ty, rank >= 3 ? "accent" : "text");
+        // In the band: a mark before the name too, not only the light behind it.
+        text(ctx, `${going ? "> " : "  "}${dwarf.name}`, x + inner.x, ty, going ? "accent" : "faded");
         text(ctx, rank > 0 ? t("roster.rank", { rank: roman(rank) }) : t("roster.recruit"), x + inner.x + inner.w, ty, rank > 0 ? "text" : "faded", "right");
-        text(ctx, t(`trait.${dwarf.trait}.name` as StringKey), x + inner.x + 6, ty + LINE, "faded");
+        text(ctx, `${t(`weapon.${dwarf.weapon}.name` as StringKey)}, ${t(`trait.${dwarf.trait}.name` as StringKey)}`, x + inner.x + 10, ty + LINE, going ? "text" : "faded");
         text(ctx, t("roster.dives", { dives: dwarf.dives, wins: dwarf.wins }), x + inner.x + inner.w, ty + LINE, "faded", "right");
         targets.push({
           rect: { x: x + inner.x, y: ty - 1, w: inner.w, h: 2 * LINE },
           action: () => {
-            selectedDwarf = selectedDwarf === dwarf.id ? undefined : dwarf.id;
-            audio.play("ui.tap");
+            selectedDwarf = dwarf.id;
+            const changed = toggleBand(progress, dwarf.id);
+            if (changed) actions.save();
+            audio.play(changed ? (inBand.has(dwarf.id) ? "ui.off" : "ui.on") : "ui.denied");
           },
         });
         ty += 2 * LINE;
       }
       for (const line of traitText) {
         text(ctx, line, x + inner.x, ty, "text");
-        ty += LINE;
-      }
-      ty += 4;
-      text(ctx, t("roster.fallenTitle"), x + inner.x, ty, "accent");
-      ty += LINE;
-      if (remembered.length === 0) {
-        text(ctx, t("roster.none"), x + inner.x, ty, "faded");
-        ty += LINE;
-      }
-      for (const fallen of remembered) {
-        text(ctx, fallen.name, x + inner.x, ty, "faded");
-        text(ctx, t("roster.fell", { depth: fallen.depth }), x + inner.x + inner.w, ty, "faded", "right");
         ty += LINE;
       }
       ty += 4;

@@ -5,7 +5,7 @@
 // the band's health, the danger meter, the Oath and the run home at the
 // top; the loot at the bottom, with the button to climb out while the
 // band stands at the shaft; the speed button under the menu button; the
-// muster before the dive (weapon and boon), level-up cards, incidents,
+// muster before the dive (the boon), level-up cards, incidents,
 // and the result when it is over. The Oaths to swear are shown on
 // parchment, since Oath scrolls are scrolls. All positions are logical
 // pixels.
@@ -21,6 +21,7 @@ import { canDecide, INCIDENTS } from "../../sim/incidents.ts";
 import { type Oath, oathKept, oathProgress } from "../../sim/oaths.ts";
 import { Resource, RESOURCE_COUNT } from "../../sim/resources.ts";
 import { Rarity, UPGRADE_TAGS, UPGRADES } from "../../sim/upgrades.ts";
+import { WEAPONS } from "../../sim/weapons.ts";
 import { DANGER_TIERS, payoutMultiplier, type World, xpForLevel } from "../../sim/world.ts";
 import { MENU_BUTTON, MENU_RESERVE } from "../ui/menu.ts";
 import { type Material, type Panels, THEMES } from "../ui/panels.ts";
@@ -35,8 +36,7 @@ export type HudAction =
   | { readonly choose: number }
   | { readonly decide: number }
   | { readonly swear: number }
-  | { readonly muster: number }
-  | { readonly weapon: string };
+  | { readonly muster: number };
 
 type Tone = "text" | "faded" | "accent" | "danger";
 
@@ -110,11 +110,8 @@ export class Hud {
   private speedButton: Rect = NOWHERE;
   private againButton: Rect | undefined;
   private cards: Rect[] = [];
-  private weaponButtons: { rect: Rect; id: string }[] = [];
   /** Time until which a tap on Climb out confirms it. */
   private armedUntil = 0;
-  /** The weapon picked on the muster tablet (the first on offer until one is tapped). */
-  weapon: string | undefined;
   /** Banners for big moments, shown one after another: text, tone, and when each started (ms; 0 = waiting). */
   private banners: { text: string; tone: Tone; at: number }[] = [];
   /** The dive's modifier, if any (the daily dive's; set by the scene). */
@@ -140,8 +137,6 @@ export class Hud {
   tap(world: World, x: number, y: number, now: number): HudAction | undefined {
     if (this.againButton) return inside(this.againButton, x, y) ? "again" : "handled";
     if (world.boonOffer.length > 0) {
-      const weapon = this.weaponButtons.find((b) => inside(b.rect, x, y));
-      if (weapon) return { weapon: weapon.id };
       const k = this.cards.findIndex((card) => inside(card, x, y));
       return k >= 0 && k < world.boonOffer.length ? { muster: k } : "handled";
     }
@@ -202,7 +197,6 @@ export class Hud {
     this.drawNotice(ctx, world, width, height);
     if (world.over) this.drawEnd(ctx, world, width, height);
     else this.againButton = undefined;
-    this.weaponButtons = [];
     if (world.over) this.cards = [];
     else if (world.boonOffer.length > 0) this.drawMuster(ctx, world, width, height);
     else if (world.oathOffer.length > 0) this.drawOaths(ctx, world, width, height);
@@ -382,11 +376,9 @@ export class Hud {
     this.text(ctx, t(armed ? "hud.leaveSure" : "hud.leave"), this.leaveButton.x + Math.floor(buttonW / 2), y + Math.floor((h - 8) / 2), armed ? "danger" : "accent", "center");
   }
 
-  /** Before the dive: who leads and what the dice gave them, a weapon to take, and three boons on cards (taking one starts the dive). */
+  /** Before the dive: who leads and what the dice gave them, the band's weapons, and three boons on cards (taking one starts the dive). */
   private drawMuster(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
     const textWidth = STONE.interior(this.cardWidth(width), 100).w;
-    const chosen = this.weapon !== undefined && world.weapons.includes(this.weapon) ? this.weapon : (world.weapons[0] ?? "axe");
-    this.weapon = chosen;
     const cards = world.boonOffer.map((b): Card => {
       const id = BOONS[b]?.id ?? "";
       return { name: t(`boon.${id}.name` as StringKey), nameTone: "text", tag: "", lines: this.font.wrap(t(`boon.${id}.text` as StringKey), textWidth).slice(0, 2) };
@@ -395,22 +387,9 @@ export class Hud {
     const { rolls } = world;
     const rollText = t("muster.rolls", { hp: signed(rolls.hp), speed: signed(rolls.speed, true), power: signed(rolls.power, true) });
     const w = this.cardWidth(width);
-    const intro = [...this.font.wrap(t("muster.subtitle", { name }), w), ...this.font.wrap(rollText, w)];
-    // The weapons, a row of tablets above the boons, the chosen one lit and marked.
-    const row = 30;
-    this.drawCards(ctx, width, height, t("muster.title"), "", cards, "stone", intro, row, (top) => {
-      const x = Math.floor((width - w) / 2);
-      const n = world.weapons.length;
-      const bw = Math.floor((w - (n - 1) * 4) / n);
-      world.weapons.forEach((id, k) => {
-        const rect = { x: x + k * (bw + 4), y: top, w: bw, h: row - 4 };
-        this.panels.draw(ctx, "stone", rect.x, rect.y, rect.w, rect.h);
-        const on = id === chosen;
-        const label = t(`weapon.${id}.name` as StringKey);
-        this.text(ctx, on ? `> ${label} <` : label, rect.x + (bw >> 1), rect.y + Math.floor((rect.h - 8) / 2), on ? "accent" : "faded", "center");
-        this.weaponButtons.push({ rect, id });
-      });
-    });
+    const weapons = Array.from(world.band.weapon.subarray(0, world.band.count), (k) => t(`weapon.${WEAPONS[k]?.id ?? "axe"}.name` as StringKey));
+    const intro = [...this.font.wrap(t("muster.subtitle", { name }), w), ...this.font.wrap(rollText, w), ...this.font.wrap(t("muster.arms", { weapons: weapons.join(", ") }), w)];
+    this.drawCards(ctx, width, height, t("muster.title"), "", cards, "stone", intro);
   }
 
   private drawOffer(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
@@ -582,7 +561,6 @@ export function tale(world: World, names: readonly string[]): { text: string; to
     lines.push({ text: t("end.kills", { kills: world.kills, list: kinds.join(", ") }), tone: "text" });
   }
   lines.push({ text: t("end.damage", { dealt: Math.round(world.damageDealt), taken: Math.round(world.damageTaken) }), tone: "faded" });
-  if (world.rescued > 0) lines.push({ text: t("end.rescued", { n: world.rescued }), tone: "text" });
   // The hero, as the roster will judge it: most dug, a kill worth three, among those who lived.
   const { band } = world;
   let hero = -1;

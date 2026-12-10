@@ -3,13 +3,11 @@
 
 // Generates a mine from the world's seed: solid rock inside a bedrock
 // border, an open cave round the shaft in the middle, ore veins richer
-// further out, the Heartstone, sealed vaults, lairs (see lairs.ts) and the
-// hollows lost dwarves wait in (see lost.ts). Everything else the band
-// digs itself.
+// further out, the Heartstone, sealed vaults and lairs (see lairs.ts).
+// Everything else the band digs itself.
 
 import { Tile, type TileKind } from "./tilemap.ts";
 import { placeLairs } from "./lairs.ts";
-import { placeLost } from "./lost.ts";
 import type { World } from "./world.ts";
 
 /** Neighbour steps, straight first. */
@@ -22,10 +20,9 @@ export interface MineLayout {
 }
 
 export interface MineOptions {
-  /** Ore veins, lairs (not counting the Heartstone's guard) and lost dwarves. */
+  /** Ore veins, and lairs (not counting the Heartstone's guard). */
   readonly veins?: number;
   readonly lairs?: number;
-  readonly lost?: number;
 }
 
 /** Ores by how far from the camp (tiles) they may appear, and how common. */
@@ -143,7 +140,6 @@ export function generateMine(world: World, options: MineOptions = {}): MineLayou
   world.campX = campX;
   world.campY = campY;
   placeLairs(world, options.lairs ?? 0);
-  placeLost(world, options.lost ?? 0);
   world.flow.setGoals([map.index(campX, campY)]);
   return { campX, campY };
 }

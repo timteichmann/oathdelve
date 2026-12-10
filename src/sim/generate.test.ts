@@ -8,7 +8,7 @@ import { World } from "./world.ts";
 
 function mine(seed: number): { world: World; layout: ReturnType<typeof generateMine> } {
   const world = new World({ width: 64, height: 96, seed });
-  return { world, layout: generateMine(world, { lairs: 7, lost: 3 }) };
+  return { world, layout: generateMine(world, { lairs: 7 }) };
 }
 
 describe("generateMine", () => {
@@ -17,7 +17,7 @@ describe("generateMine", () => {
     expect(Array.from(mine(8).world.map.kind)).not.toEqual(Array.from(mine(7).world.map.kind));
   });
 
-  it("keeps a bedrock border and an open cave round the shaft, and nothing else open but lairs and hollows", () => {
+  it("keeps a bedrock border and an open cave round the shaft, and nothing else open but lairs", () => {
     for (let seed = 1; seed <= 10; seed++) {
       const { world, layout } = mine(seed);
       const { map } = world;
@@ -26,7 +26,7 @@ describe("generateMine", () => {
         expect(map.kind[map.index(x, map.height - 1)]).toBe(Tile.Bedrock);
       }
       expect(map.isOpen(layout.campX, layout.campY)).toBe(true);
-      const sealed = new Set([...world.lairs.flatMap((l) => l.tiles), ...world.lost]);
+      const sealed = new Set(world.lairs.flatMap((l) => l.tiles));
       for (let i = 0; i < map.kind.length; i++) {
         if (map.kind[i] !== Tile.Floor) continue;
         const near = world.campDistance(i % map.width, Math.floor(i / map.width)) <= 6;

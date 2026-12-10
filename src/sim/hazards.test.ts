@@ -60,7 +60,7 @@ describe("hazards", () => {
 
   it("cave-ins fill tunnels far from the shaft with rubble, never where anyone stands", () => {
     const world = startMission({ seed: 9, depth: 9, dwarves: 1, hall: 1, smithy: 0, smelter: 0, runes: [] }, false, false).world;
-    world.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+    world.enqueue({ kind: "muster", boon: 0 });
     world.update();
     // A long open hall far from the shaft.
     for (let x = 4; x < 60; x++) for (let y = 4; y < 7; y++) world.map.set(x, y, Tile.Floor);

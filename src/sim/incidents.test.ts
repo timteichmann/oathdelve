@@ -8,11 +8,11 @@ import { Resource } from "./resources.ts";
 import { type MissionSetup, startMission } from "./setup.ts";
 import { STEPS_PER_SECOND, type World } from "./world.ts";
 
-const SETUP: MissionSetup = { seed: 3, depth: 3, dwarves: 1, hall: 3, smithy: 2, smelter: 2, tavern: 2, runes: [] };
+const SETUP: MissionSetup = { seed: 3, depth: 3, dwarves: 1, hall: 3, smithy: 2, smelter: 2, runes: [] };
 
 function fresh(incidents = true): World {
   const { world } = startMission(SETUP, false, incidents);
-  world.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+  world.enqueue({ kind: "muster", boon: 0 });
   world.update();
   return world;
 }

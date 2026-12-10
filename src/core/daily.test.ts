@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Tim Teichmann
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { bandOf } from "./roster.ts";
 import { describe, expect, it } from "vitest";
 import { EN } from "../lang/en.ts";
 import { MODIFIERS } from "../sim/modifiers.ts";
@@ -38,7 +39,7 @@ describe("the daily dive", () => {
     expect(setup.depth).toBe(6);
     expect(setup.seed).toBe(dailySeed(day));
     expect(setup.modifier).toBe(dailyModifier(day));
-    expect(setup.crew).toHaveLength(p.roster.length);
+    expect(setup.crew).toHaveLength(bandOf(p).length);
     expect(canDaily(p, day)).toBe(true);
     recordDaily(p, day, 1200);
     expect(canDaily(p, day)).toBe(false);

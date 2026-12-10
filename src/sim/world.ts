@@ -15,7 +15,7 @@
 // that falls keeps nothing.
 
 import { Rng } from "../engine/rng.ts";
-import { alive, atShaft, Band, hurtDwarf, joinBand, living, updateBand } from "./band.ts";
+import { alive, atShaft, Band, hurtDwarf, living, updateBand } from "./band.ts";
 import { creatureShares } from "./biomes.ts";
 import { BOONS } from "./boons.ts";
 import type { Command, LoggedCommand } from "./commands.ts";
@@ -26,13 +26,12 @@ import { SpatialGrid } from "./grid.ts";
 import { breakable, caveIns, wading } from "./hazards.ts";
 import { decide, FIRST_INCIDENT, maybeIncident } from "./incidents.ts";
 import { asleep, type Lair, updateLairs, wakeLairs } from "./lairs.ts";
-import { updateLost } from "./lost.ts";
 import { baseMods, type Mods } from "./mods.ts";
 import { type Oath, oathKept } from "./oaths.ts";
 import { Resource, RESOURCE_COUNT } from "./resources.ts";
 import { Tile, TileMap } from "./tilemap.ts";
 import { choose, makeOffer, UPGRADES } from "./upgrades.ts";
-import { damageEnemy, inSight, updateWeapons, Volleys, WEAPONS } from "./weapons.ts";
+import { damageEnemy, inSight, updateWeapons, Volleys } from "./weapons.ts";
 
 export const STEPS_PER_SECOND = 60;
 const DT = 1 / STEPS_PER_SECOND;
@@ -178,19 +177,16 @@ export class World {
   /** Oaths to choose from before the dive starts; it waits until one is sworn. */
   oathOffer: Oath[] = [];
   oath: Oath | undefined;
-  /** Boons to choose one from at the start (indices into BOONS), and the weapons the leader may take; the dive waits meanwhile. */
+  /** Boons to choose one from at the start (indices into BOONS); the dive waits meanwhile. And the boon taken (-1 before). */
   boonOffer: number[] = [];
-  weapons: string[] = ["axe"];
-  /** The leader's weapon, and the boon taken (-1 before). */
-  weapon = "axe";
   boon = -1;
   /** The start's rolls on the leader: extra hit points, and shares of speed and pick power (for the muster tablet). */
   rolls = { hp: 0, speed: 0, power: 0 };
   /** Runes taken on this dive (they also unlock upgrade cards). */
   readonly runes: string[] = [];
-  /** The crew's numbers, in the order they join (the leader first). */
+  /** The crew's numbers, in marching order (the leader first). */
   crew: CrewStats[] = [];
-  /** How many dwarves the band may grow to. */
+  /** How many dwarves the band has room for. */
   bandMax = 3;
   /** The dwarf the player steers (index into band), -1 once all have fallen. */
   leader = -1;
@@ -199,9 +195,6 @@ export class World {
   inputY = 0;
   /** Caves where the deep's creatures sleep until a tunnel opens them (see lairs.ts). */
   lairs: Lair[] = [];
-  /** Tiles of the hollows lost dwarves wait in (see lost.ts), and how many were freed. */
-  lost: number[] = [];
-  rescued = 0;
   /** Tile indices of the sealed vaults. */
   vaults: readonly number[] = [];
   /** Where the Heartstone lies (tile index, -1 if none), how far out it is placed, and whether the band has it. */
@@ -338,13 +331,6 @@ export class World {
     }
   }
 
-  /** Another dwarf joins at the leader's side (a card, an incident, a rune); false if the band is full or gone. */
-  reinforce(): boolean {
-    const lead = this.leader;
-    if (lead < 0) return false;
-    return joinBand(this, this.band.x[lead] ?? 0, this.band.y[lead] ?? 0) >= 0;
-  }
-
   /** Queues a command for the next step. */
   enqueue(command: Command): void {
     this.schedule(this.step, command);
@@ -366,7 +352,6 @@ export class World {
     caveIns(this);
     this.retarget();
     updateLairs(this);
-    updateLost(this);
     updateBand(this);
     this.burrow();
     this.moveEnemies();
@@ -775,19 +760,17 @@ export class World {
         this.oath = oath;
         this.oathOffer = [];
       } else if (command.kind === "muster") {
-        if (!this.muster(command.boon, command.weapon)) continue;
+        if (!this.muster(command.boon)) continue;
       }
       this.log.push({ step: this.step, command });
     }
     this.pending = later;
   }
 
-  /** Takes boon `option` of the offer and arms the leader with `weapon`. Returns false if either is not on offer. */
-  private muster(option: number, weapon: string): boolean {
+  /** Takes boon `option` of the offer. Returns false if it is not on offer. */
+  private muster(option: number): boolean {
     const boon = this.boonOffer[option];
-    if (boon === undefined || !this.weapons.includes(weapon)) return false;
-    this.weapon = weapon;
-    this.band.weapon[0] = Math.max(0, WEAPONS.findIndex((w) => w.id === weapon));
+    if (boon === undefined) return false;
     this.boon = boon;
     this.boonOffer = [];
     BOONS[boon]?.apply(this);
@@ -815,12 +798,12 @@ export class World {
     mix(new Uint8Array(this.stock.buffer));
     mix(new Uint8Array(this.stacks.buffer));
     mix(new TextEncoder().encode(this.runes.join(",")));
-    mix(new TextEncoder().encode(JSON.stringify([this.oath ?? null, this.oathOffer, this.boonOffer, this.weapon])));
+    mix(new TextEncoder().encode(JSON.stringify([this.oath ?? null, this.oathOffer, this.boonOffer, this.boon])));
     mix(new Uint8Array(new Int32Array(this.offer).buffer));
     mix(this.map.kind);
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.spawnDebt]).buffer));
     const status = ["running", "won", "retreated", "failed"].indexOf(this.status);
-    mix(new Uint8Array(new Int32Array([status, this.leader, this.inputX, this.inputY, this.step, this.kills, this.rng.state, this.minedTiles, this.heartTaken ? 1 : 0, this.rescued, this.nestsCleared]).buffer));
+    mix(new Uint8Array(new Int32Array([status, this.leader, this.inputX, this.inputY, this.step, this.kills, this.rng.state, this.minedTiles, this.heartTaken ? 1 : 0, this.nestsCleared]).buffer));
     mix(new Uint8Array(new Int32Array(this.lairs.flatMap((l) => [l.open ? 1 : 0, l.brood])).buffer));
     mix(new Uint8Array(new Int32Array([this.incident, this.nextIncident, this.incidentRng.state, ...this.seen, ...this.decisions]).buffer));
     return h >>> 0;

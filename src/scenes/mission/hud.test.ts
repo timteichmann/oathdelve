@@ -25,7 +25,7 @@ describe("hud helpers", () => {
 });
 
 describe("the dive's tale", () => {
-  it("tells the closest shave, the kills by kind, the damage, the rescued, the hero and the fallen", () => {
+  it("tells the closest shave, the kills by kind, the damage, the hero and the fallen", () => {
     const world = new World({ width: 30, height: 20, seed: 1, offers: false });
     for (let y = 1; y < 19; y++) for (let x = 1; x < 29; x++) world.map.set(x, y, Tile.Floor);
     world.bandMax = 3;
@@ -34,14 +34,12 @@ describe("the dive's tale", () => {
     for (let k = 0; k < 3; k++) damageEnemy(world, world.enemies.spawn(12.5, 10.5, Enemy.Goblin, 5), 9);
     damageEnemy(world, world.enemies.spawn(12.5, 10.5, Enemy.Lurker, 5), 9);
     world.damageTaken = 12;
-    world.rescued = 2;
     world.band.units[1] = 40;
     world.fallen.push(2);
     const lines = tale(world, ["Gimra", "Borin", "Orla"]).map((l) => l.text);
     expect(lines[0]).toContain("18%");
     expect(lines.some((l) => l.includes("Goblins 3") && l.includes("Lurkers 1"))).toBe(true);
     expect(lines.some((l) => l.includes("dealt 20") && l.includes("taken 12"))).toBe(true);
-    expect(lines.some((l) => l.includes("freed: 2"))).toBe(true);
     expect(lines.some((l) => l.includes("Borin"))).toBe(true);
     expect(lines.some((l) => l.includes("Fallen: Orla"))).toBe(true);
   });

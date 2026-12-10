@@ -21,7 +21,7 @@ describe("oaths", () => {
 
   it("hold the dive until one is sworn", () => {
     const { world } = startMission(SETUP, false, false);
-    world.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+    world.enqueue({ kind: "muster", boon: 0 });
     offerOaths(world);
     world.update();
     world.update();
@@ -46,11 +46,9 @@ describe("oaths", () => {
   it("count every goal from the dive", () => {
     const { world } = startMission(SETUP, false, false);
     world.nestsCleared = 2;
-    world.rescued = 1;
     world.stock[Resource.Scroll] = 1;
     const at = (goal: keyof typeof OATH_TARGETS): number => oathProgress(world, { goal, difficulty: 0, target: 1, scrolls: 1 });
     expect(at("nests")).toBe(2);
-    expect(at("rescue")).toBe(1);
     expect(at("vaults")).toBe(1);
   });
 

@@ -57,7 +57,7 @@ export const UNLOCKS: readonly Unlock[] = [
   // The tavern.
   incident("stranger", { building: "tavern", level: 1 }),
   trait("cook", { building: "tavern", level: 1 }),
-  card("newRecruit", { building: "tavern", level: 2 }),
+  card("thickHide", { building: "tavern", level: 2 }),
   incident("pony", { building: "tavern", level: 2 }),
   trait("lucky", { building: "tavern", level: 2 }),
   card("shoulders", { building: "tavern", level: 3 }),

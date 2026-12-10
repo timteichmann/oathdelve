@@ -41,8 +41,7 @@ export const SimEvent = {
   Escaped: 15,
   /** A sapper's keg burst among the band; arg is the damage. */
   SapperBurst: 16,
-  /** A lost dwarf was dug free and joined the band; arg is its index. */
-  Joined: 17,
+  /** (17 was a lost dwarf joining the band; kept free so the numbers stay.) */
   /** A bomb burst; (x, y) is where, arg the dwarf who threw it. */
   Burst: 18,
 } as const;
