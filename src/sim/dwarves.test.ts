@@ -90,3 +90,55 @@ describe("dwarves", () => {
     expect(world.step).toBe(1200);
   });
 });
+
+describe("dig orders", () => {
+  /** A corridor from the camp at (9, 2) to gold at (15, 2), rock all round, under the player's orders. */
+  function corridor(): World {
+    const world = new World({ width: 20, height: 5, seed: 1, offers: false });
+    const { map } = world;
+    for (let x = 5; x <= 14; x++) map.set(x, 2, Tile.Floor);
+    map.set(15, 2, Tile.Gold);
+    world.campX = 9;
+    world.campY = 2;
+    world.flow.setGoals([map.index(9, 2)]);
+    world.orders = true;
+    world.dwarves.spawn(9.5, 2.5);
+    return world;
+  }
+
+  it("leave unmarked rock alone, even rich ore", () => {
+    const world = corridor();
+    expect(chooseWork(world, 0)).toBe(false);
+  });
+
+  it("dig marked rock, and only that", () => {
+    const world = corridor();
+    world.enqueue({ kind: "mark", x: 9, y: 1, on: true });
+    world.update();
+    expect(world.marked[world.map.index(9, 1)]).toBe(1);
+    expect(world.dwarves.target[0]).toBe(world.map.index(9, 1));
+  });
+
+  it("refuse marks on open ground and take marks back", () => {
+    const world = corridor();
+    expect(world.mark(9, 2, true)).toBe(false);
+    expect(world.mark(15, 2, true)).toBe(true);
+    expect(world.mark(15, 2, false)).toBe(true);
+    expect(world.marked[world.map.index(15, 2)]).toBe(0);
+  });
+
+  it("walk back to the camp when nothing is left to dig", () => {
+    const world = corridor();
+    world.dwarves.x[0] = 14.5;
+    for (let s = 0; s < 4 * STEPS_PER_SECOND; s++) world.update();
+    expect(world.dwarves.x[0]).toBeLessThan(13);
+  });
+
+  it("break marked rock open and bank what it held", () => {
+    const world = corridor();
+    world.mark(15, 2, true);
+    for (let s = 0; s < 60 * STEPS_PER_SECOND && world.stock.every((u) => u === 0); s++) world.update();
+    expect(world.map.isOpen(15, 2)).toBe(true);
+    expect(sum(world.stock)).toBeGreaterThan(0);
+  });
+});

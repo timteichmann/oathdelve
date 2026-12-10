@@ -33,6 +33,8 @@ export interface MissionSetup {
   readonly crew?: readonly CrewMember[];
   /** Cards and incidents the town has not opened yet ("card:id", "incident:id"); without it, everything is open. */
   readonly locked?: readonly string[];
+  /** Whether the player gives dig orders (only marked rock is dug); without, dwarves choose their own work (bots, tests). */
+  readonly orders?: boolean;
   /** A modifier twisting the whole dive (modifiers.ts), e.g. the daily dive's. */
   readonly modifier?: string;
 }
@@ -61,6 +63,7 @@ export const SMELTER_BALLISTAS: readonly number[] = [3, 5];
 export function startMission(setup: MissionSetup, offers = true, incidents = offers): { world: World; layout: MineLayout } {
   const world = new World({ width: MAP_WIDTH, height: MAP_HEIGHT, seed: setup.seed, offers });
   world.incidentsOn = incidents;
+  world.orders = setup.orders === true;
   for (const key of setup.locked ?? []) world.locked.add(key);
   const rules = depthRules(setup.depth);
   world.depth = setup.depth;

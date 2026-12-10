@@ -224,6 +224,13 @@ export class World {
   biome = 0;
   /** Per tile: 1 where a spring flooded the tunnel. */
   readonly wet: Uint8Array;
+  /**
+   * Whether the player gives dig orders: then dwarves dig only rock marked
+   * in `marked`. Without (bots, tests), they choose their own work.
+   */
+  orders = false;
+  /** Per tile: 1 where rock is ordered dug (kept if it caves in again). */
+  readonly marked: Uint8Array;
   /** Dwarves that fell this dive, in the order they fell. */
   readonly fallen: number[] = [];
   /** Cards and incidents not open yet ("card:id", "incident:id"): never offered. */
@@ -292,6 +299,18 @@ export class World {
     this.nextVy = new Float64Array(capacity);
     this.faces = new Int32Array(options.width * options.height * 4);
     this.wet = new Uint8Array(options.width * options.height);
+    this.marked = new Uint8Array(options.width * options.height);
+  }
+
+  /** Orders the rock at (x, y) dug (or takes the order back); false if there is no rock to dig there. */
+  mark(x: number, y: number, on: boolean): boolean {
+    const { map } = this;
+    if (!map.inside(x, y)) return false;
+    const i = map.index(x, y);
+    if (on && !map.isMineable(i)) return false;
+    if ((this.marked[i] === 1) === on) return false;
+    this.marked[i] = on ? 1 : 0;
+    return true;
   }
 
   /** Whether the mission has ended, one way or another. */
@@ -666,6 +685,9 @@ export class World {
       }
       const { command } = entry;
       if (command.kind === "dig") this.map.mine(command.x, command.y, 0xffff);
+      else if (command.kind === "mark") {
+        if (!this.mark(command.x, command.y, command.on)) continue;
+      }
       else if (command.kind === "recall" && this.status === "running") {
         this.status = "recalling";
         recallDwarves(this);
@@ -838,6 +860,7 @@ export class World {
     mix(new TextEncoder().encode(JSON.stringify([this.oath ?? null, this.oathOffer])));
     mix(new Uint8Array(new Int32Array(this.offer).buffer));
     mix(this.map.kind);
+    mix(this.marked);
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));
     const status = ["running", "recalling", "won", "retreated", "failed"].indexOf(this.status);
     mix(this.dwarves.prospecting.subarray(0, d));

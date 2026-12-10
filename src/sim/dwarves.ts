@@ -494,7 +494,10 @@ function idle(world: World, i: number): void {
     dwarves.cooldown[i] = HEAL_EVERY;
     return;
   }
-  if (!chooseWork(world, i)) dwarves.cooldown[i] = IDLE_RETRY;
+  if (chooseWork(world, i)) return;
+  dwarves.cooldown[i] = IDLE_RETRY;
+  // Nothing ordered dug in reach: back to the camp rather than wait out in the dark.
+  if (world.orders && !nearCamp(world, i)) dwarves.state[i] = DwarfState.Return;
 }
 
 /** Picks and reserves the best rock face in reach. Returns false if none. */
@@ -520,6 +523,7 @@ export function chooseWork(world: World, i: number): boolean {
       if (!map.inside(rx, ry)) continue;
       const rock = ry * w + rx;
       if (!map.isMineable(rock) || (reserved[rock] ?? -1) !== -1) continue;
+      if (world.orders && world.marked[rock] !== 1) continue;
       const kind = map.kind[rock] ?? 0;
       // Prospectors leave the Heartstone where it is.
       if (kind === Tile.Heartstone && prospector) continue;
@@ -529,9 +533,9 @@ export function chooseWork(world: World, i: number): boolean {
       const units = kind === Tile.Vault ? 1 : unitsAt(kind, distance);
       const worth = prospector && kind === Tile.Rock ? PROSPECT_STONE : 1;
       const value = found ? found.value * units * worth : HEART_VALUE;
-      const reward = prospector
-        ? value + EXPLORE_BONUS * distance + PROSPECT_VAULT * vaultPull(world, rx, ry)
-        : value + EXPLORE_BONUS * distance + vaultPull(world, rx, ry) + heartPull(world, rx, ry);
+      // Under the player's orders, no pull of their own toward vaults or the Heartstone.
+      const pull = world.orders ? 0 : prospector ? PROSPECT_VAULT * vaultPull(world, rx, ry) : vaultPull(world, rx, ry) + heartPull(world, rx, ry);
+      const reward = value + EXPLORE_BONUS * distance + pull;
       const mineSeconds = (map.hp[rock] ?? 0) / minePower(world, map.kind[rock] ?? 0, i) / 60;
       const score = reward / (walkSeconds + mineSeconds + 1);
       // Strictly better only: ties keep the earlier (cheaper) candidate.
@@ -680,6 +684,7 @@ function mine(world: World, i: number): void {
       if (!map.inside(nx, ny)) continue;
       const n = map.index(nx, ny);
       if (map.kind[n] !== kind || !map.isMineable(n) || (world.reserved[n] ?? -1) !== -1) continue;
+      if (world.orders && world.marked[n] !== 1) continue;
       if (!world.rng.chance(world.mods.chainChance)) continue;
       map.mine(nx, ny, 0xffff);
       world.events.push(SimEvent.Break, nx + 0.5, ny + 0.5, kind);
