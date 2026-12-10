@@ -63,6 +63,8 @@ const BANNER_MS = 2600;
 const BANNER_IN_MS = 250;
 /** Seconds of the dive the biome's notice shows for. */
 const NOTICE_SECONDS = 6;
+/** Seconds into the dive before the band may climb out again. */
+const LEAVE_AFTER = 10;
 /** How far (tiles) the leader must walk before the hint on how to steer goes. */
 const HINT_WALK = 3;
 
@@ -219,7 +221,7 @@ export class Hud {
     } else if (biome && world.biome > 0 && early) {
       const name = t(`biome.${biome.id}.name` as StringKey);
       this.drawAlarm(ctx, width, height, t("biome.depth", { depth: roman(world.depth), name }), t(`biome.${biome.id}.text` as StringKey), "accent", 0.6);
-    } else if (atShaftNow && !world.heartTaken && world.step > 10 * 60) this.drawAlarm(ctx, width, height, t("hud.leave"), t("hud.shaftHint"), "text", 0.6);
+    } else if (atShaftNow && !world.heartTaken && world.step > LEAVE_AFTER * 60) this.drawAlarm(ctx, width, height, t("hud.leave"), t("hud.shaftHint"), "text", 0.6);
   }
 
   /** Draws text in a tone of a material's theme (stone text gets its shadow). */
@@ -348,7 +350,8 @@ export class Hud {
     const h = 24;
     const y = height - h - 2;
     const lead = world.leader;
-    const canLeave = world.status === "running" && !world.heartTaken && lead >= 0 && atShaft(world, world.band.x[lead] ?? 0, world.band.y[lead] ?? 0) && !world.waiting;
+    // Not in the first moments, when the band has only just climbed down.
+    const canLeave = world.status === "running" && world.step > LEAVE_AFTER * 60 && !world.heartTaken && lead >= 0 && atShaft(world, world.band.x[lead] ?? 0, world.band.y[lead] ?? 0) && !world.waiting;
     const buttonW = canLeave ? 70 : 0;
     const stock = { x: 2, y, w: width - 4 - (buttonW > 0 ? buttonW + 2 : 0), h };
     this.panels.draw(ctx, "stone", stock.x, stock.y, stock.w, stock.h);
