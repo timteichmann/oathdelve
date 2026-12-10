@@ -31,6 +31,7 @@ try {
   check(await browser.evaluate<boolean>("window.__menu.isOpen"), "the menu button opens the menu");
   const labels = await browser.evaluate<string[]>("window.__menu.labels()");
   check(labels.includes("About"), "the menu offers About");
+  check(labels.includes("Reset game"), "the menu offers a reset");
   check(await browser.evaluate<string>("window.__audio.state") === "running", "the first tap starts the audio");
   check(await browser.evaluate<number>("window.__audio.played") > 0, "the menu button plays a sound");
 

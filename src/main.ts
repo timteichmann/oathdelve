@@ -3,7 +3,7 @@
 
 import { STORYBOOK } from "./art/font.ts";
 import { SOUND_SPECS, type SoundId } from "./art/sounds.ts";
-import { parseProgress } from "./core/progress.ts";
+import { freshProgress, parseProgress } from "./core/progress.ts";
 import { canDaily, dailySetup, dayNumber, recordDaily, score } from "./core/daily.ts";
 import { ledgerLines, recordFinds } from "./core/ledger.ts";
 import { afterDive, bandOf, troopSize } from "./core/roster.ts";
@@ -67,14 +67,26 @@ async function start(): Promise<void> {
   const town = (news: readonly string[] = []): void =>
     scenes.show(townScene(progress, display, ui, { save, descend: () => mission(), daily: () => mission(true), news }));
   menu.ledger = () => ledgerLines(progress, roman);
+  // Starts over in place, from the town or in the middle of a dive. A dive's
+  // result is dropped even if it ends while its scene fades out.
+  let era = 0;
+  menu.reset = () => {
+    era++;
+    Object.assign(progress, freshProgress());
+    save();
+    storage.flush();
+    town();
+  };
   const mission = (daily = false): void => {
     const day = dayNumber(Date.now());
     if (daily && !canDaily(progress, day)) return;
     const setup = daily ? dailySetup(progress, day) : missionSetup(progress);
     // The band's dwarves by id, for their renown afterwards.
     const band = bandOf(progress).map((d) => d.id);
+    const started = era;
     scenes.show(
       missionScene(setup, display, ui, (result) => {
+        if (era !== started) return;
         const depth = progress.dive;
         const before = snapshot(progress);
         const roster = afterDive(progress, band, { won: result.outcome === "won", depth, fallen: result.fallen, units: result.units, kills: result.kills }, troopSize(progress));

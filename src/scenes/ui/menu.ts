@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The game menu, opened from a small stone button in the top right corner
-// of every scene: music and sound switches, and the About page with the
-// license and a button to the source code.
+// of every scene: music and sound switches, a reset of the game (asked
+// twice), and the About page with the license and a button to the source
+// code.
 
 import type { SoundId } from "../../art/sounds.ts";
 import { COPYRIGHT, GAME_NAME, openSource, SOURCE_URL } from "../../core/about.ts";
@@ -31,9 +32,11 @@ export const MENU_RESERVE = MENU_BUTTON + 4;
 
 export class GameMenu {
   isOpen = false;
-  private page: "main" | "about" | "ledger" = "main";
+  private page: Page = "main";
   /** The ledger's lines, when there is a town to keep one (set by the game). */
   ledger: (() => readonly { readonly left: string; readonly right?: string; readonly tone: Tone }[]) | undefined;
+  /** Starts the game over from a fresh town (set by the game). */
+  reset: (() => void) | undefined;
   private targets: Target[] = [];
   private readonly font: PixelFont;
   private readonly panels: Panels;
@@ -51,7 +54,7 @@ export class GameMenu {
     this.play = play;
   }
 
-  open(page: "main" | "about" | "ledger" = "main"): void {
+  open(page: Page = "main"): void {
     this.isOpen = true;
     this.page = page;
   }
@@ -89,6 +92,7 @@ export class GameMenu {
     ctx.fillRect(0, 0, width, height);
     if (this.page === "about") this.drawAbout(ctx, width, height);
     else if (this.page === "ledger") this.drawLedger(ctx, width, height);
+    else if (this.page === "reset") this.drawReset(ctx, width, height);
     else this.drawMain(ctx, width, height);
   }
 
@@ -169,7 +173,7 @@ export class GameMenu {
   }
 
   private drawMain(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-    const { x, y, w, inner } = this.panel(ctx, width, height, 2, this.ledger ? 6 : 5);
+    const { x, y, w, inner } = this.panel(ctx, width, height, 2, 5 + (this.ledger ? 1 : 0) + (this.reset ? 1 : 0));
     let ty = y + inner.y;
     this.text(ctx, t("menu.title"), x + (w >> 1), ty, "accent", "center");
     ty += LINE + 4;
@@ -207,9 +211,42 @@ export class GameMenu {
       this.page = "about";
     });
     ty += 26;
+    if (this.reset) {
+      this.button(ctx, t("menu.reset"), bx, ty, bw, "danger", () => {
+        this.play("ui.tap");
+        this.page = "reset";
+      });
+      ty += 26;
+    }
     this.button(ctx, t("menu.close"), bx, ty, bw, "accent", () => {
       this.play("ui.close");
       this.close();
+    });
+  }
+
+  /** Asks before the game starts over: Reset, or Back. */
+  private drawReset(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    const w = Math.min(width - 10, 180);
+    const lines = this.font.wrap(t("menu.reset.ask"), STONE.interior(w, 100).w);
+    const { x, y, inner } = this.panel(ctx, width, height, lines.length + 2, 2);
+    let ty = y + inner.y;
+    this.text(ctx, t("menu.reset"), x + (w >> 1), ty, "danger", "center");
+    ty += LINE + 4;
+    for (const line of lines) {
+      this.text(ctx, line, x + inner.x, ty);
+      ty += LINE;
+    }
+    ty += LINE - 4;
+    const bw = w - 2 * inner.x;
+    this.button(ctx, t("menu.reset.confirm"), x + inner.x, ty, bw, "danger", () => {
+      this.play("ui.close");
+      this.close();
+      this.reset?.();
+    });
+    ty += 26;
+    this.button(ctx, t("menu.back"), x + inner.x, ty, bw, "text", () => {
+      this.play("ui.tap");
+      this.page = "main";
     });
   }
 
@@ -257,3 +294,4 @@ export class GameMenu {
 }
 
 type PanelInterior = typeof STONE.interior;
+type Page = "main" | "about" | "ledger" | "reset";
