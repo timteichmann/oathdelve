@@ -32,6 +32,13 @@ export const BAND_MAX = 5;
 const RADIUS = 0.3;
 /** How far (tiles, from its middle) the leader reaches with its pick in the way it is pushing. */
 const DIG_REACH = 0.75;
+/**
+ * Seen from above at an angle, a dwarf stands almost two tiles tall: it
+ * keeps further back from rock above it (so its head does not hide the
+ * rock) and reaches further up with its pick.
+ */
+const RADIUS_UP = 0.55;
+const DIG_REACH_UP = 1.15;
 /** Followers keep this far apart along the leader's trail (tiles), and catch up this much faster than the leader walks. */
 const SPACING = 0.75;
 const CATCH_UP = 1.3;
@@ -300,7 +307,7 @@ function steerLeader(world: World, i: number): void {
   const here = map.index(Math.floor(nx), Math.floor(ny));
   const reach = (dx: number, dy: number): number => {
     const tx = Math.floor(nx + dx * DIG_REACH);
-    const ty = Math.floor(ny + dy * DIG_REACH);
+    const ty = Math.floor(ny + dy * (dy < 0 ? DIG_REACH_UP : DIG_REACH));
     return map.inside(tx, ty) ? map.index(tx, ty) : -1;
   };
   const sideX = ix !== 0 ? reach(Math.sign(ix), 0) : -1;
@@ -326,7 +333,7 @@ function slide(world: World, i: number, dx: number, dy: number): number {
   const y = band.y[i] ?? 0;
   const horizontal = dx !== 0;
   const d = horizontal ? dx : dy;
-  const lead = (horizontal ? x : y) + d + Math.sign(d) * RADIUS;
+  const lead = (horizontal ? x : y) + d + Math.sign(d) * (!horizontal && d < 0 ? RADIUS_UP : RADIUS);
   const side = horizontal ? y : x;
   const probe = (along: number, across: number): boolean => (horizontal ? map.isOpen(Math.floor(along), Math.floor(across)) : map.isOpen(Math.floor(across), Math.floor(along)));
   const centre = probe(lead, side);
