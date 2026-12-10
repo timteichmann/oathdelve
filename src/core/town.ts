@@ -10,6 +10,7 @@ import { Resource } from "../sim/resources.ts";
 import { MAX_RANK, rankCost, runeById } from "../sim/runes.ts";
 import type { MissionSetup } from "../sim/setup.ts";
 import type { BuildingId, Good, Progress } from "./progress.ts";
+import { fillRoster, rankOf, troopSize } from "./roster.ts";
 
 export type Cost = Partial<Record<Good, number>>;
 
@@ -136,14 +137,15 @@ export function toggleLoadout(progress: Progress, id: string): boolean {
   return true;
 }
 
-export const BASE_DWARVES = 5;
-
-/** The next mission's setup from the town's state. */
+/** The next mission's setup from the town's state: the troop is the first of the roster. */
 export function missionSetup(progress: Progress): MissionSetup {
+  const size = troopSize(progress);
+  fillRoster(progress, size);
   return {
     seed: progress.nextSeed,
     depth: progress.dive,
-    dwarves: BASE_DWARVES + progress.buildings.tavern,
+    dwarves: size,
+    crew: progress.roster.slice(0, size).map((d) => ({ trait: d.trait, rank: rankOf(d.renown), look: d.look, name: d.name })),
     hall: progress.buildings.hall,
     smithy: progress.buildings.smithy,
     smelter: progress.buildings.smelter,

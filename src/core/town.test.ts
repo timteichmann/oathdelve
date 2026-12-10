@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import { MAX_RANK, RUNES } from "../sim/runes.ts";
 import { MAX_DEPTH } from "../sim/depths.ts";
 import { newProgress, parseProgress } from "./progress.ts";
+import { BASE_DWARVES } from "./roster.ts";
 import {
-  BASE_DWARVES,
   bankMission,
   chooseDive,
   BUILDING_DEFS,
@@ -109,7 +109,10 @@ describe("missions", () => {
     p.buildings.runestone = 1;
     p.runes = { algiz: 3 };
     p.loadout = ["algiz"];
-    expect(missionSetup(p)).toEqual({ seed: 1, depth: 1, dwarves: BASE_DWARVES + 2, hall: 1, smithy: 1, smelter: 0, runes: [{ id: "algiz", rank: 3 }] });
+    const setup = missionSetup(p);
+    expect({ ...setup, crew: undefined }).toEqual({ seed: 1, depth: 1, dwarves: BASE_DWARVES + 2, hall: 1, smithy: 1, smelter: 0, runes: [{ id: "algiz", rank: 3 }], crew: undefined });
+    // The troop is the first of the roster, filled with recruits.
+    expect(setup.crew?.map((c) => c.name)).toEqual(p.roster.slice(0, BASE_DWARVES + 2).map((d) => d.name));
     bankMission(p, [10, 2, 3, 4, 5, 6, 7], 2, true);
     expect(p.goods).toMatchObject({ stone: 10, coal: 2, iron: 3, gold: 4, gems: 5, trophies: 6 });
     expect(p.scrolls).toBe(2);

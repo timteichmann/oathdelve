@@ -60,6 +60,10 @@ export interface MissionResult {
   readonly outcome: "won" | "retreated" | "failed";
   readonly payout: Int32Array;
   readonly scrolls: number;
+  /** Dwarves (by index, the crew first) that fell, and what each mined and killed. */
+  readonly fallen: readonly number[];
+  readonly units: readonly number[];
+  readonly kills: readonly number[];
 }
 
 export function missionScene(
@@ -118,7 +122,9 @@ export function missionScene(
   const dwarfLook = (i: number): SpriteSheet => {
     let sheet = dwarfSheets[i];
     if (!sheet) {
-      const look = randomLook(new Rng(Math.imul(setup.seed + 1, 2654435761) ^ Math.imul(i + 1, 40503)));
+      // A named dwarf of the roster always looks the same; hired hands by the mine's seed.
+      const own = setup.crew?.[i]?.look;
+      const look = randomLook(new Rng(own ?? Math.imul(setup.seed + 1, 2654435761) ^ Math.imul(i + 1, 40503)));
       sheet = new SpriteSheet(dwarfSheet(look));
       dwarfSheets[i] = sheet;
       candles[i] = HATS[look.hat] === "candle";
@@ -217,7 +223,15 @@ export function missionScene(
       ended = true;
       audio.play("ui.tap");
       const outcome = world.status === "won" || world.status === "retreated" ? world.status : "failed";
-      onEnd({ outcome, payout: world.payout(), scrolls: world.scrollsEarned() });
+      const n = world.dwarves.count;
+      onEnd({
+        outcome,
+        payout: world.payout(),
+        scrolls: world.scrollsEarned(),
+        fallen: world.fallen.slice(),
+        units: Array.from(world.dwarves.units.subarray(0, n)),
+        kills: Array.from(world.dwarves.kills.subarray(0, n)),
+      });
     }
     if (action !== undefined) return;
     // Aiming a charge: the tapped rock, if a charge may go there.

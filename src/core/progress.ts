@@ -8,9 +8,11 @@
 
 import { MAX_DEPTH } from "../sim/depths.ts";
 import { MAX_RANK } from "../sim/runes.ts";
+import { TRAITS } from "../sim/traits.ts";
 import { migrate } from "./legacy.ts";
+import { type DwarfRecord, type FallenRecord, fillRoster, MEMORIAL, troopSize } from "./roster.ts";
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 /** Goods kept in the town: the mission resources plus refined steel. */
 export const GOODS = ["stone", "coal", "iron", "gold", "gems", "trophies", "steel"] as const;
@@ -36,6 +38,10 @@ export interface Progress {
   dive: number;
   /** Seed of the next mine. */
   nextSeed: number;
+  /** The tavern's dwarves by name (the troop is the first of them), the fallen remembered, and the next recruit's number. */
+  roster: DwarfRecord[];
+  fallen: FallenRecord[];
+  nextDwarfId: number;
 }
 
 export function newProgress(): Progress {
@@ -51,7 +57,17 @@ export function newProgress(): Progress {
     depth: 1,
     dive: 1,
     nextSeed: 1,
+    roster: [],
+    fallen: [],
+    nextDwarfId: 1,
   };
+}
+
+/** A new town with its first troop of recruits. */
+export function freshProgress(): Progress {
+  const progress = newProgress();
+  fillRoster(progress, troopSize(progress));
+  return progress;
 }
 
 const count = (value: unknown, fallback: number, max = 1e9): number =>
@@ -66,7 +82,7 @@ const strings = (value: unknown): string[] =>
 /** Any saved JSON (or nothing) to a valid Progress. */
 export function parseProgress(raw: unknown): Progress {
   const base = newProgress();
-  if (raw === undefined || raw === null) return base;
+  if (raw === undefined || raw === null) return freshProgress();
   const data = record(migrate(raw));
   const goods = record(data["goods"]);
   const buildings = record(data["buildings"]);
@@ -76,7 +92,23 @@ export function parseProgress(raw: unknown): Progress {
     if (r > 0) runes[id] = r;
   }
   const depth = Math.max(1, count(data["depth"], 1, MAX_DEPTH));
-  return {
+  const traits = new Set(TRAITS.map((t) => t.id));
+  const seen = new Set<number>();
+  const roster: DwarfRecord[] = [];
+  for (const item of Array.isArray(data["roster"]) ? data["roster"] : []) {
+    const d = record(item);
+    const id = count(d["id"], -1);
+    if (id < 0 || seen.has(id) || typeof d["name"] !== "string" || !traits.has(String(d["trait"]))) continue;
+    seen.add(id);
+    roster.push({ id, name: d["name"].slice(0, 40), look: count(d["look"], id, 0xffffffff), trait: String(d["trait"]), dives: count(d["dives"], 0), wins: count(d["wins"], 0), renown: count(d["renown"], 0) });
+  }
+  const fallen: FallenRecord[] = [];
+  for (const item of Array.isArray(data["fallen"]) ? data["fallen"].slice(0, MEMORIAL) : []) {
+    const f = record(item);
+    if (typeof f["name"] !== "string") continue;
+    fallen.push({ name: f["name"].slice(0, 40), trait: typeof f["trait"] === "string" ? f["trait"] : "", rank: count(f["rank"], 0, 5), depth: Math.max(1, count(f["depth"], 1, MAX_DEPTH)), dive: count(f["dive"], 0) });
+  }
+  const progress: Progress = {
     version: SAVE_VERSION,
     goods: Object.fromEntries(GOODS.map((g) => [g, count(goods[g], 0)])) as Record<Good, number>,
     scrolls: count(data["scrolls"], 0),
@@ -90,5 +122,11 @@ export function parseProgress(raw: unknown): Progress {
     depth,
     dive: Math.max(1, Math.min(depth, count(data["dive"], depth))),
     nextSeed: Math.max(1, count(data["nextSeed"], 1, 0x7fffffff)),
+    roster,
+    fallen,
+    nextDwarfId: Math.max(1 + Math.max(0, ...roster.map((d) => d.id)), count(data["nextDwarfId"], 1)),
   };
+  // Never fewer dwarves than the tavern feeds.
+  fillRoster(progress, troopSize(progress));
+  return progress;
 }

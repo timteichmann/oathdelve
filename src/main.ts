@@ -4,6 +4,7 @@
 import { STORYBOOK } from "./art/font.ts";
 import { SOUND_SPECS, type SoundId } from "./art/sounds.ts";
 import { parseProgress } from "./core/progress.ts";
+import { afterDive, troopSize } from "./core/roster.ts";
 import { parseSettings } from "./core/settings.ts";
 import { Storage } from "./core/storage.ts";
 import { bankMission, missionSetup } from "./core/town.ts";
@@ -60,15 +61,19 @@ async function start(): Promise<void> {
 
   const town = (): void =>
     scenes.show(townScene(progress, display, ui, { save, descend: () => mission() }));
-  const mission = (): void =>
+  const mission = (): void => {
+    const setup = missionSetup(progress);
     scenes.show(
-      missionScene(missionSetup(progress), display, ui, (result) => {
+      missionScene(setup, display, ui, (result) => {
+        const depth = progress.dive;
+        afterDive(progress, setup.crew?.length ?? 0, { won: result.outcome === "won", depth, fallen: result.fallen, units: result.units, kills: result.kills }, troopSize(progress));
         bankMission(progress, result.payout, result.scrolls, result.outcome === "won");
         save();
         storage.flush();
         town();
       }),
     );
+  };
   town();
 }
 

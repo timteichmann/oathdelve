@@ -11,7 +11,8 @@
 // --strategies plays only those (in turn), e.g. one alone to see how fast
 // a build alone completes the town.
 
-import { newProgress, type Progress, BUILDINGS } from "../src/core/progress.ts";
+import { freshProgress, type Progress, BUILDINGS } from "../src/core/progress.ts";
+import { afterDive, rankOf, troopSize } from "../src/core/roster.ts";
 import { bankMission, buildingDef, chooseDive, inscribe, loadoutSlots, missionSetup, smelt, smeltable, nextRankCost, runeRank, toggleLoadout, upgradeBuilding } from "../src/core/town.ts";
 import { MAX_DEPTH } from "../src/sim/depths.ts";
 import { MAX_RANK, RUNES } from "../src/sim/runes.ts";
@@ -66,13 +67,14 @@ if (process.argv[1]?.endsWith("progression.ts")) {
   const limit = Number(opts.get("runs") ?? 400);
   const cycle = opts.has("strategies") ? (opts.get("strategies") ?? "").split(",") : STRATEGY_CYCLE;
   const every = Number(opts.get("every") ?? 25);
-  const progress = newProgress();
+  const progress = freshProgress();
   progress.nextSeed = Number(opts.get("seed") ?? 1);
   let failsInARow = 0;
   let winsInARow = 0;
   /** The depth the player dives at: down after two failures, deeper only after two wins in a row. */
   let diveAt = 1;
   let seconds = 0;
+  let fallen = 0;
   const milestones: string[] = [];
   let lastDepth = 1;
   for (let run = 1; run <= limit; run++) {
@@ -87,8 +89,11 @@ if (process.argv[1]?.endsWith("progression.ts")) {
     }
     chooseDive(progress, Math.min(diveAt, progress.depth));
     const strategy = cycle[run % cycle.length] ?? "rush";
-    const out = play(missionSetup(progress), strategy, BEST_GUARDS[strategy] ?? "fixed");
+    const setup = missionSetup(progress);
+    const out = play(setup, strategy, BEST_GUARDS[strategy] ?? "fixed");
     seconds += out.seconds;
+    const news = afterDive(progress, setup.crew?.length ?? 0, { won: out.status === "won", depth: progress.dive, fallen: out.fallenIdx, units: out.units, kills: out.dwarfKills }, troopSize(progress));
+    fallen += news.fallen.length;
     bankMission(progress, out.payout, out.status === "won" ? out.scrolls : 0, out.status === "won");
     failsInARow = out.status === "won" ? 0 : failsInARow + 1;
     winsInARow = out.status === "won" ? winsInARow + 1 : 0;
@@ -103,6 +108,8 @@ if (process.argv[1]?.endsWith("progression.ts")) {
         `run ${String(run).padStart(3)} (${(seconds / 3600).toFixed(1)} h below): depth ${progress.depth}/${MAX_DEPTH}, wins ${progress.successes}, ${b}, rune ranks ${RUNES.reduce((n, r) => n + runeRank(progress, r.id), 0)}/${RUNES.length * MAX_RANK}, scrolls ${progress.scrolls}`,
       );
       const g = progress.goods;
+      const ranks = progress.roster.slice(0, troopSize(progress)).map((d) => rankOf(d.renown));
+      console.log(`         troop ranks ${ranks.join(",")}, fallen so far ${fallen}`);
       console.log(`         stores: stone ${g.stone} coal ${g.coal} iron ${g.iron} gold ${g.gold} gems ${g.gems} trophies ${g.trophies} steel ${g.steel}`);
     }
     if (complete(progress)) {

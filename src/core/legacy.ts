@@ -18,6 +18,8 @@ const STEPS: Readonly<Record<number, (save: Raw) => Raw>> = {
       ? Object.fromEntries(save["runes"].filter((id): id is string => typeof id === "string").map((id) => [id, 1]))
       : save["runes"],
   }),
+  // 2 → 3: the troop became a roster of named dwarves; an old town starts with an empty one (filled with recruits).
+  2: (save) => ({ ...save, version: 3, roster: [], fallen: [], nextDwarfId: 1 }),
 };
 
 /** Brings raw saved JSON up to the current version (unknown shapes pass through). */

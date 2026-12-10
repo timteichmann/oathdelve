@@ -4,12 +4,13 @@
 // Headless balance runs: plays many missions with simple automatic
 // players and prints how they went, to tune the numbers against.
 //
-//   node tools/balance.ts [--seeds 20] [--depth 1] [--town 0] [--runes uruz:2,algiz]
+//   node tools/balance.ts [--seeds 20] [--depth 1] [--town 0] [--runes uruz:2,algiz] [--crew rank]
 //                         [--strategies rush,fortress] [--guards best,none,fixed,adaptive]
 //                         [--prospect share]   (of the non-guards; default per strategy)
 //                         [--actions 1]        (also blast, rally and buy like a player)
 //
 // --town n stands for a town n tenths of the way to its fullest (see townAt).
+// --crew r sends a named troop of rank r (recruits' traits) instead of plain dwarves.
 
 import { BLAST_COAL, blastCost, canBlast, canBuy, rallyWait } from "../src/sim/actions.ts";
 import { Foreboding, Omen } from "../src/sim/forecast.ts";
@@ -17,7 +18,9 @@ import { canDecide, INCIDENTS } from "../src/sim/incidents.ts";
 import { living } from "../src/sim/dwarves.ts";
 import { Resource } from "../src/sim/resources.ts";
 import { Tile } from "../src/sim/tilemap.ts";
-import { startMission, type MissionSetup } from "../src/sim/setup.ts";
+import { type CrewMember, startMission, type MissionSetup } from "../src/sim/setup.ts";
+import { newProgress } from "../src/core/progress.ts";
+import { fillRoster } from "../src/core/roster.ts";
 import { UPGRADES } from "../src/sim/upgrades.ts";
 import { STEPS_PER_SECOND, type World } from "../src/sim/world.ts";
 
@@ -52,6 +55,13 @@ export function townAt(n: number): { dwarves: number; hall: number; smithy: numb
   };
 }
 
+/** A named troop of `size` recruits, all of rank `rank` (traits as the roster deals them). */
+export function crewOf(size: number, rank: number): CrewMember[] {
+  const progress = newProgress();
+  fillRoster(progress, size);
+  return progress.roster.map((d) => ({ trait: d.trait, rank }));
+}
+
 export type GuardPolicy = "none" | "light" | "fixed" | "heavy" | "adaptive";
 /** The guard policy that suits each strategy best (measured): what "best" stands for. */
 export const BEST_GUARDS: Readonly<Record<string, GuardPolicy>> = {
@@ -83,6 +93,10 @@ export interface Outcome {
   /** Incidents decided, and keystones taken. */
   readonly incidents: number;
   readonly keystones: number;
+  /** Which dwarves fell (indices), and what each dwarf mined and killed. */
+  readonly fallenIdx: readonly number[];
+  readonly units: readonly number[];
+  readonly dwarfKills: readonly number[];
 }
 
 function pickCard(world: World, strategy: string, rng: () => number): number {
@@ -304,6 +318,9 @@ export function play(
     decisions: world.log.filter((e) => e.command.kind !== "choose" && e.command.kind !== "swear" && e.command.kind !== "decide").length,
     incidents: world.decisions.length,
     keystones: world.picks.filter((i) => UPGRADES[i]?.keystone).length,
+    fallenIdx: world.fallen.slice(),
+    units: Array.from(world.dwarves.units.subarray(0, world.dwarves.count)),
+    dwarfKills: Array.from(world.dwarves.kills.subarray(0, world.dwarves.count)),
     guards: world.step > 0 ? guardSteps / world.step : 0,
     fallen: world.fallen.length,
   };
@@ -344,6 +361,8 @@ if (process.argv[1]?.endsWith("balance.ts")) {
       .filter(Boolean)
       .map((r) => ({ id: r.split(":")[0] ?? r, rank: Number(r.split(":")[1] ?? 1) })),
   };
+  const crewRank = opts.has("crew") ? Number(opts.get("crew")) : undefined;
+  const crew = crewRank === undefined ? undefined : crewOf(base.dwarves, crewRank);
   const strategies = (opts.get("strategies") ?? Object.keys(STRATEGIES).join(",")).split(",");
   const guards = (opts.get("guards") ?? "best").split(",");
   console.log(JSON.stringify(base));
@@ -354,7 +373,7 @@ if (process.argv[1]?.endsWith("balance.ts")) {
       const share = opts.has("prospect") ? Number(opts.get("prospect")) : undefined;
       for (let s = 1; s <= seeds; s++) {
         const hooks = opts.has("actions") ? { act: actionBot() } : {};
-        outs.push(play({ ...base, seed: 1000 + s }, strategy, policy, 0.25, share ?? PROSPECT_SHARE[strategy] ?? 0, hooks));
+        outs.push(play({ ...base, ...(crew ? { crew } : {}), seed: 1000 + s }, strategy, policy, 0.25, share ?? PROSPECT_SHARE[strategy] ?? 0, hooks));
       }
       console.log(`${strategy.padEnd(8)} ${policy.padEnd(8)}`, summarise(outs));
     }
