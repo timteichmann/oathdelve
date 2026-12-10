@@ -49,7 +49,7 @@ try {
   await browser.evaluate("window.__mission.world.enqueue({ kind: 'swear', option: 0 })");
 
   // The speed button under the menu button: 1x -> 2x -> 4x -> 8x,
-  // checked early, before level-up cards (which pause and cover it) come.
+  // checked early, before most level-up cards (which pause and cover it) come.
   const rate = async (): Promise<number> => {
     const from = await browser.evaluate<number>("window.__mission.world.step");
     await browser.wait(1000);
@@ -60,6 +60,9 @@ try {
   check(await browser.evaluate<number>("window.__mission.speed()") === 8, "the speed button cycles to 8x");
   const fast = await rate();
   check(fast > 4 * normal, `8x runs the mission faster (${normal} -> ${fast} steps/s)`);
+  // A fast troop may level up by now: take the card, so the button is not covered.
+  await browser.evaluate("window.__mission.world.offer.length > 0 && window.__mission.world.enqueue({ kind: 'choose', option: 0 })");
+  await browser.wait(100);
   await browser.tap(width - 12, 34);
   check(await browser.evaluate<number>("window.__mission.speed()") === 1, "the speed button cycles back to 1x");
 
