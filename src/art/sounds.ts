@@ -676,6 +676,20 @@ const SOUNDS = {
       }),
   },
   /** The Oath scrolls unroll. */
+  /** Something turns up in the dark: a soft drum and a questioning two-note chime. */
+  "mission.incident": {
+    volume: 0.5,
+    priority: 3,
+    cooldown: 500,
+    max: 1,
+    render: (s) =>
+      make(1.6, s, (out) => {
+        drum(s, out, 0, 0.5);
+        strike(s, out, 0.12, note(7), chime(0.5), 0.6, 0.9);
+        strike(s, out, 0.38, note(10), chime(0.6), 0.6, 1);
+        s.reverb(out, 0.35, 1.4, 1.2);
+      }),
+  },
   "mission.oaths": {
     volume: 0.4,
     priority: 3,

@@ -50,6 +50,7 @@ export class MissionSounds {
   private status: World["status"];
   private kept: boolean;
   private oathsShown = false;
+  private incident = -1;
 
   constructor(world: World, camera: Camera, audio: Player) {
     this.world = world;
@@ -75,6 +76,8 @@ export class MissionSounds {
   /** Call after every simulation step. */
   afterStep(): void {
     const { world, audio } = this;
+    if (world.incident >= 0 && world.incident !== this.incident) audio.play("mission.incident");
+    this.incident = world.incident;
     if (world.oathOffer.length > 0 && !this.oathsShown) {
       this.oathsShown = true;
       audio.play("mission.oaths");

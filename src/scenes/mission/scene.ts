@@ -205,6 +205,10 @@ export function missionScene(
       world.enqueue({ kind: "choose", option: action.choose });
       audio.play("mission.choose");
     }
+    if (typeof action === "object" && "decide" in action) {
+      world.enqueue({ kind: "decide", option: action.decide });
+      audio.play("mission.choose");
+    }
     if (typeof action === "object" && "swear" in action) {
       world.enqueue({ kind: "swear", option: action.swear });
       audio.play("mission.swear");

@@ -15,6 +15,7 @@ import type { Motion } from "../../core/settings.ts";
 import { blastCost, canBuy, price, rallying, rallyWait, SHOP_ITEMS, type ShopItem } from "../../sim/actions.ts";
 import { BIOMES } from "../../sim/biomes.ts";
 import { Omen } from "../../sim/forecast.ts";
+import { canDecide, INCIDENTS } from "../../sim/incidents.ts";
 import { type Oath, oathKept, oathProgress } from "../../sim/oaths.ts";
 import { Resource, RESOURCE_COUNT } from "../../sim/resources.ts";
 import { Rarity, UPGRADES } from "../../sim/upgrades.ts";
@@ -38,6 +39,7 @@ export type HudAction =
   | "armBuy"
   | "denied"
   | { readonly choose: number }
+  | { readonly decide: number }
   | { readonly swear: number }
   | { readonly buy: ShopItem };
 
@@ -144,6 +146,11 @@ export class Hud {
       const k = this.cards.findIndex((card) => inside(card, x, y));
       return k >= 0 && k < world.offer.length ? { choose: k } : "handled";
     }
+    if (world.incident >= 0) {
+      const k = this.cards.findIndex((card) => inside(card, x, y));
+      if (k < 0) return "handled";
+      return canDecide(world, k) ? { decide: k } : "denied";
+    }
     if (this.shopOpen) return this.tapShop(world, x, y, now);
     if (inside(this.speedButton, x, y)) return "speed";
     if (inside(this.hornButton, x, y)) return world.status === "running" && rallyWait(world) === 0 ? "rally" : "denied";
@@ -200,6 +207,7 @@ export class Hud {
     else this.againButton = undefined;
     if (world.oathOffer.length > 0) this.drawOaths(ctx, world, width, height);
     else if (world.offer.length > 0 && !this.againButton) this.drawOffer(ctx, world, width, height);
+    else if (world.incident >= 0 && !this.againButton) this.drawIncident(ctx, world, width, height);
     else this.cards = [];
   }
 
@@ -447,6 +455,25 @@ export class Hud {
     this.drawCards(ctx, width, height, t("levelUp.title", { level }), t("levelUp.subtitle"), cards, "stone");
   }
 
+  /** An incident: what the troop came upon, and two options on cards (one greyed when it cannot be paid). */
+  private drawIncident(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
+    const incident = INCIDENTS[world.incident];
+    if (!incident) return;
+    const textWidth = STONE.interior(this.cardWidth(width), 100).w;
+    const cards = incident.options.map((option, k): Card => {
+      const ok = canDecide(world, k);
+      const label = t(`incident.${incident.id}.${option.id}` as StringKey, option.values?.(world) ?? {});
+      return {
+        name: ok ? `${k + 1}.` : `${k + 1}. ${t("incident.cannot")}`,
+        nameTone: ok ? "accent" : "faded",
+        tag: "",
+        lines: this.font.wrap(label, textWidth).slice(0, 3),
+      };
+    });
+    const intro = this.font.wrap(t(`incident.${incident.id}.text` as StringKey), this.cardWidth(width));
+    this.drawCards(ctx, width, height, t(`incident.${incident.id}.title` as StringKey), intro.join(" "), cards, "stone", intro);
+  }
+
   private drawOaths(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
     const textWidth = THEMES.parchment.interior(this.cardWidth(width), 100).w;
     const cards = world.oathOffer.map((oath: Oath): Card => {
@@ -475,6 +502,8 @@ export class Hud {
     subtitle: string,
     cards: readonly Card[],
     material: Material,
+    /** A subtitle of several lines (an incident's story), instead of the one line. */
+    subtitleLines?: readonly string[],
   ): void {
     ctx.fillStyle = "rgba(8, 5, 12, 0.65)";
     ctx.fillRect(0, 0, width, height);
@@ -482,7 +511,8 @@ export class Hud {
     const x = Math.floor((width - w) / 2);
     const inner = THEMES[material].interior(w, 100);
     const gap = 4;
-    const titleH = 2 * LINE + 6;
+    const sub = subtitleLines ?? [subtitle];
+    const titleH = (1 + sub.length) * LINE + 6;
     // On short screens the cards' text shrinks (never the drawback) until they all fit.
     let shown = 3;
     const heightsFor = (n: number): number[] => cards.map((card) => (Math.min(n, card.lines.length) + (card.cost?.length ?? 0) + 1) * LINE + 2 * inner.y);
@@ -492,7 +522,7 @@ export class Hud {
     const total = totalOf(heights);
     let y = Math.max(Math.min(42, height - 2 - total), Math.floor((height - total) / 2));
     this.text(ctx, title, width >> 1, y, "accent", "center");
-    this.text(ctx, subtitle, width >> 1, y + LINE, "faded", "center");
+    sub.forEach((line, k) => this.text(ctx, line, width >> 1, y + (k + 1) * LINE, "faded", "center"));
     y += titleH;
     this.cards = [];
     cards.forEach((card, k) => {
