@@ -100,8 +100,8 @@ export class PixelFont {
     return lines;
   }
 
-  /** Draws one line with its top-left (or top-centre/right) at screen (x, y). */
-  draw(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, style: TextStyle): void {
+  /** Draws one line with its top-left (or top-centre/right) at screen (x, y); also into a baked bitmap. */
+  draw(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, text: string, x: number, y: number, style: TextStyle): void {
     const scale = style.scale ?? 1;
     const strip = this.strip(style.color, style.shadow);
     const height = this.spec.height + (style.shadow ? 1 : 0);

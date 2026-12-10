@@ -37,6 +37,7 @@ export class TerrainRenderer {
     this.map = map;
     this.atlas = bakeTerrainAtlas(biome);
     this.wet = wet;
+    this.glowingHazards = map.kind.some((k) => k === Tile.Spore || k === Tile.Ember);
     this.clear = clear;
     this.cols = Math.ceil(map.width / CHUNK);
     this.rows = Math.ceil(map.height / CHUNK);
@@ -70,11 +71,15 @@ export class TerrainRenderer {
     }
   }
 
+  /** Whether the mine holds any glowing hazards at all (they are never added later). */
+  private readonly glowingHazards: boolean;
+
   /**
    * Calls `glow(tx, ty, cell)` for each spore pocket and ember vein in view
    * that borders open ground, with the atlas cell of its glow.
    */
   hazardsInView(camera: Camera, glow: (tx: number, ty: number, cell: number) => void): void {
+    if (!this.glowingHazards) return;
     const { map } = this;
     const x0 = Math.max(1, Math.floor(camera.worldX(0) / TILE_PX));
     const y0 = Math.max(1, Math.floor(camera.worldY(0) / TILE_PX));

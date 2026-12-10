@@ -111,6 +111,8 @@ export function townScene(
   let open: BuildingId | undefined;
   /** The rune picked in the rune stone's list, to read about before acting. */
   let selectedRune: string | undefined;
+  /** The daily tablet, baked. */
+  const dailyTablet = new BakedLayer();
   /** Until when a tap on the daily tablet starts the daily dive (ms). */
   let dailyArmedUntil = 0;
   /** The dwarf whose trait the tavern shows. */
@@ -121,7 +123,7 @@ export function townScene(
   /** Tap targets of the current frame, checked in order. */
   let targets: { rect: Rect; action: () => void }[] = [];
 
-  const text = (ctx: CanvasRenderingContext2D, s: string, x: number, y: number, tone: Tone = "text", align: "left" | "center" | "right" = "left"): void => {
+  const text = (ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, s: string, x: number, y: number, tone: Tone = "text", align: "left" | "center" | "right" = "left"): void => {
     font.draw(ctx, s, x, y, { color: STONE[tone], align, ...(STONE.shadow ? { shadow: STONE.shadow } : {}) });
   };
 
@@ -204,15 +206,20 @@ export function townScene(
       const open = canDaily(progress, day);
       const modifier = dailyModifier(day);
       const armed = open && performance.now() < dailyArmedUntil;
-      panels.draw(ctx, "stone", info.x, dy, info.w, h);
-      text(ctx, t("daily.title", { name: t(`modifier.${modifier}.name` as StringKey) }), info.x + inner.x, dy + inner.y, open ? "accent" : "faded");
-      const second = !open
-        ? t("daily.done", { score: progress.daily.score, best: progress.daily.best })
-        : armed
-          ? t("daily.sure")
-          : t(`modifier.${modifier}.text` as StringKey);
-      const fitted = font.wrap(second, inner.w);
-      text(ctx, (fitted[0] ?? "") + (fitted.length > 1 ? ".." : ""), info.x + inner.x, dy + inner.y + LINE, armed ? "danger" : "faded");
+      // Baked, and baked again only when it changes: its text would cost every frame.
+      const key = `${open}|${armed}|${modifier}|${progress.daily.score}|${progress.daily.best}|${info.w}`;
+      const tablet = dailyTablet.get(key, info.w, h, (c) => {
+        panels.draw(c, "stone", 0, 0, info.w, h);
+        text(c, t("daily.title", { name: t(`modifier.${modifier}.name` as StringKey) }), inner.x, inner.y, open ? "accent" : "faded");
+        const second = !open
+          ? t("daily.done", { score: progress.daily.score, best: progress.daily.best })
+          : armed
+            ? t("daily.sure")
+            : t(`modifier.${modifier}.text` as StringKey);
+        const fitted = font.wrap(second, inner.w);
+        text(c, (fitted[0] ?? "") + (fitted.length > 1 ? ".." : ""), inner.x, inner.y + LINE, armed ? "danger" : "faded");
+      });
+      ctx.drawImage(tablet, info.x, dy);
       targets.push({
         rect: { x: info.x, y: dy, w: info.w, h },
         action: () => {

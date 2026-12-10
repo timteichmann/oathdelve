@@ -299,6 +299,10 @@ export function missionScene(
   const PROP_FIRE = camp.parts.length + MAX_BALLISTAS;
   const bucketNext = new Int32Array(PROP_OFFSET + PROP_FIRE + 1);
   const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+  /** Glowing hazards in view this frame: tile x, tile y and glow cell, three numbers each. */
+  const GLOW_MAX = 256;
+  const glows = new Int32Array(GLOW_MAX * 3);
+  let glowCount = 0;
 
   /** Ring index of ballista b's latest shot, or -1. */
   const latestShot = (b: number): number => {
@@ -489,8 +493,16 @@ export function missionScene(
       }
       // Glowing mushrooms and crystals light a little round themselves.
       terrain.glowsInView(camera, (tx, ty, kind) => lighting.add(tx + 0.5, ty + 0.6, 2, 0.4, kind === 0 ? LightTint.Cyan : LightTint.Violet));
-      // Spore pockets and ember veins at the mine's faces glow too.
-      terrain.hazardsInView(camera, (tx, ty, cell) => lighting.add(tx + 0.5, ty + 0.6, 2, 0.5, cell === TerrainCell.EmberGlow ? LightTint.Warm : LightTint.Cyan));
+      // Spore pockets and ember veins at the mine's faces glow too (found once a frame).
+      glowCount = 0;
+      terrain.hazardsInView(camera, (tx, ty, cell) => {
+        if (glowCount >= GLOW_MAX) return;
+        glows[glowCount * 3] = tx;
+        glows[glowCount * 3 + 1] = ty;
+        glows[glowCount * 3 + 2] = cell;
+        glowCount++;
+        lighting.add(tx + 0.5, ty + 0.6, 2, 0.5, cell === TerrainCell.EmberGlow ? LightTint.Warm : LightTint.Cyan);
+      });
       lighting.draw(ctx, camera);
     });
 
@@ -501,10 +513,13 @@ export function missionScene(
       ctx.globalAlpha = 0.65 + 0.35 * Math.sin(now * 1.7 + tx * 1.3 + ty * 0.7);
       terrain.drawCell(ctx, camera, TerrainCell.DecorGlow + kind, tx, ty);
     });
-    terrain.hazardsInView(camera, (tx, ty, cell) => {
+    for (let k = 0; k < glowCount; k++) {
+      const tx = glows[k * 3] ?? 0;
+      const ty = glows[k * 3 + 1] ?? 0;
+      const cell = glows[k * 3 + 2] ?? 0;
       ctx.globalAlpha = 0.55 + 0.45 * Math.sin(now * (cell === TerrainCell.EmberGlow ? 3.1 : 1.3) + tx * 0.9 + ty * 1.7);
       terrain.drawCell(ctx, camera, cell, tx, ty);
-    });
+    }
     for (const v of world.vaults) {
       if (world.map.kind[v] !== Tile.Vault) continue;
       const vx = v % world.map.width;

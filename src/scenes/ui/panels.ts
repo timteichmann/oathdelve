@@ -46,7 +46,7 @@ export class Panels {
   private readonly cache = new Map<string, ImageBitmap>();
 
   /** Draws a w x h panel (in art pixels) of `material` with its top-left at (x, y). */
-  draw(ctx: CanvasRenderingContext2D, material: Material, x: number, y: number, w: number, h: number, scale = 1): void {
+  draw(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, material: Material, x: number, y: number, w: number, h: number, scale = 1): void {
     const key = `${material}:${w}x${h}`;
     let image = this.cache.get(key);
     if (!image) {
