@@ -200,6 +200,8 @@ export class TerrainRenderer {
             const ore = kind !== undefined && kind >= Tile.Coal && kind <= Tile.Gem ? kind - Tile.Coal : -1;
             const hazard = kind !== undefined && kind >= Tile.Spore && kind <= Tile.Rubble ? kind - Tile.Spore : -1;
             if (kind === Tile.Vault) put(TerrainCell.Vault, px, py);
+            else if (kind === Tile.Nest) put(TerrainCell.Nest, px, py);
+            else if (kind === Tile.Wall) put(TerrainCell.Wall, px, py);
             else if (kind === Tile.Heartstone) put(TerrainCell.Heartstone, px, py);
             else if (ore >= 0) put(TerrainCell.Ore + ore, px, py);
             else if (hazard >= 0) put(TerrainCell.Hazard + hazard, px, py);
@@ -211,6 +213,7 @@ export class TerrainRenderer {
             if (openAbove && openRight) put(TerrainCell.CornerRight, px, py);
             if (openBelow && !special) {
               put(bedrock ? TerrainCell.BedrockFace : TerrainCell.Face + variant(x, y, 3), px, py);
+              if (kind === Tile.Wall) put(TerrainCell.WallFace, px, py);
               if (ore >= 0) put(TerrainCell.FaceOre + ore, px, py);
               if (hazard >= 0) put(TerrainCell.FaceHazard + hazard, px, py);
             }

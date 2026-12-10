@@ -84,6 +84,12 @@ export const TerrainCell = {
   EmberGlow: cells(1),
   /** Water over flooded floor. */
   Wet: cells(1),
+  /** A lair's nest: a heap of hide and bone round pale eggs; its eggs alone, to glow. */
+  Nest: cells(1),
+  NestGlow: cells(1),
+  /** A stone wall the dwarves built: dressed blocks on top, and in its front face. */
+  Wall: cells(1),
+  WallFace: cells(1),
 } as const;
 const CELLS = next;
 
@@ -517,5 +523,38 @@ export function bakeTerrainAtlas(biome = 0): ImageBitmap {
       cell(TerrainCell.Decor + k, (ox) => paintDecor(name, ox, false));
       if (k >= GLOWING_DECOR) cell(TerrainCell.DecorGlow + k - GLOWING_DECOR, (ox) => paintDecor(name, ox, true));
     });
+
+    // A lair's nest: a ragged mound of hide and bone, eggs in a hollow on top.
+    const eggs = (ox: number, shell: string, glint: string): void => {
+      for (const [x, y] of [[6, 6], [9, 5], [8, 8]] as const) {
+        p.ellipse(ox + x, y, 1, 1, shell);
+        p.px(ox + x - 1, y - 1, glint);
+      }
+    };
+    cell(TerrainCell.Nest, (ox) => {
+      p.ellipse(ox + 8, 9, 7, 5, "#1a1018");
+      p.ellipse(ox + 8, 8, 6, 4, "#4a2a32");
+      p.ellipse(ox + 8, 7, 5, 3, "#6a3a3a");
+      p.ellipse(ox + 8, 7, 3, 2, "#2a161c");
+      // Bones and twigs sticking out of it.
+      p.line(ox + 1, 10, ox + 4, 8, "#d8d0bc");
+      p.line(ox + 12, 4, ox + 14, 7, "#d8d0bc");
+      p.line(ox + 11, 11, ox + 14, 12, "#8a6a4a");
+      p.px(ox + 3, 4, "#8a6a4a");
+      p.line(ox + 2, 5, ox + 4, 6, "#8a6a4a");
+      eggs(ox, "#d8d0a0", "#fffbe0");
+    });
+    cell(TerrainCell.NestGlow, (ox) => eggs(ox, "#8a7a30", "#d0c060"));
+
+    // A dwarf-built wall: courses of dressed blocks, joints offset row by row.
+    const blocks = (ox: number, y0: number, y1: number, light: string, dark: string, joint: string): void => {
+      for (let y = y0, row = 0; y < y1; y += 4, row++) {
+        p.rect(ox, y, T, Math.min(4, y1 - y), light);
+        p.rect(ox, Math.min(y + 3, y1 - 1), T, 1, dark);
+        for (let x = row % 2 === 0 ? 0 : 4; x < T; x += 8) p.rect(ox + x, y, 1, Math.min(3, y1 - y), joint);
+      }
+    };
+    cell(TerrainCell.Wall, (ox) => blocks(ox, 0, T, "#7a7488", "#4a4458", "#3a3448"));
+    cell(TerrainCell.WallFace, (ox) => blocks(ox, T - FACE_PX, T, "#5a5468", "#2e2a3a", "#2a2634"));
   });
 }

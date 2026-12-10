@@ -28,15 +28,16 @@ import { bakeMarkers, Marker, MARKER_SIZE } from "../../art/markers.ts";
 import { Rng } from "../../engine/rng.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
 import { BALLISTA_SPOTS, MAX_BALLISTAS } from "../../sim/defense.ts";
-import { atPost, DwarfState, GUARD_RELOAD } from "../../sim/dwarves.ts";
+import { atPost, DwarfState, GUARD_RELOAD, WALL_STONE } from "../../sim/dwarves.ts";
 import { Enemy } from "../../sim/enemies.ts";
 import { SimEvent } from "../../sim/events.ts";
 import { canBlast } from "../../sim/actions.ts";
 import { awake } from "../../sim/lairs.ts";
 import { Foreboding } from "../../sim/forecast.ts";
-import { payoutMultiplier, STEPS_PER_SECOND } from "../../sim/world.ts";
+import { CAMP_CLEAR, payoutMultiplier, STEPS_PER_SECOND } from "../../sim/world.ts";
 import { offerOaths } from "../../sim/oaths.ts";
 import { hitPoints, Tile } from "../../sim/tilemap.ts";
+import { Resource } from "../../sim/resources.ts";
 import { MAP_HEIGHT, MAP_WIDTH, type MissionSetup, startMission } from "../../sim/setup.ts";
 import type { GameMenu } from "../ui/menu.ts";
 import type { Panels } from "../ui/panels.ts";
@@ -94,6 +95,39 @@ function drawOrder(ctx: CanvasRenderingContext2D, sx: number, sy: number, zoom: 
   ctx.fillRect(px + 1 * z, py, 4 * z, z);
   ctx.fillRect(px, py + z, z, z);
   ctx.fillRect(px + 5 * z, py + z, z, z);
+}
+
+/**
+ * Marks an open tile ordered walled, its top-left corner at (sx, sy): a
+ * dashed outline of blocks, filling up as the wall is built. Struck
+ * through while the stone for it is short.
+ */
+function drawWallOrder(ctx: CanvasRenderingContext2D, sx: number, sy: number, zoom: number, done: number, short: boolean): void {
+  const z = zoom;
+  const t = TILE_PX;
+  // How far it is built: blocks rising from the ground up.
+  const h = Math.round((t - 4) * done);
+  if (h > 0) {
+    ctx.fillStyle = "rgba(122, 116, 136, 0.85)";
+    ctx.fillRect(sx + 2 * z, sy + (t - 2 - h) * z, (t - 4) * z, h * z);
+  }
+  // Dashes round the edge: two-pixel strokes with gaps, light on a dark shadow.
+  for (const [colour, o] of [["#1a1018", 1], [short ? "#c87060" : "#a8d8ff", 0]] as const) {
+    ctx.fillStyle = colour;
+    for (let k = 2; k < t - 2; k += 4) {
+      ctx.fillRect(sx + (k + o) * z, sy + (2 + o) * z, 2 * z, z);
+      ctx.fillRect(sx + (k + o) * z, sy + (t - 3 + o) * z, 2 * z, z);
+      ctx.fillRect(sx + (2 + o) * z, sy + (k + o) * z, z, 2 * z);
+      ctx.fillRect(sx + (t - 3 + o) * z, sy + (k + o) * z, z, 2 * z);
+    }
+    // A block in the middle: the wall to come.
+    ctx.fillRect(sx + (5 + o) * z, sy + (6 + o) * z, 6 * z, z);
+    ctx.fillRect(sx + (5 + o) * z, sy + (9 + o) * z, 6 * z, z);
+    ctx.fillRect(sx + (5 + o) * z, sy + (6 + o) * z, z, 4 * z);
+    ctx.fillRect(sx + (10 + o) * z, sy + (6 + o) * z, z, 4 * z);
+    // No stone for it: struck through, so it reads without colour.
+    if (short) for (let k = 0; k < t - 6; k++) ctx.fillRect(sx + (3 + k + o) * z, sy + (3 + k + o) * z, z, z);
+  }
 }
 
 /** What a mission brings back to the town. */
@@ -198,7 +232,8 @@ export function missionScene(
       else if (kind === SimEvent.LairBreached) {
         hud.banner(t("banner.lair"), "danger");
         audio.play("mission.omen");
-      }
+      } else if (kind === SimEvent.LairCleared) hud.banner(t("banner.cleared"));
+      else if (kind === SimEvent.WallBuilt) hud.banner(t("banner.wall"), "text");
     }
     const now = awake(world) > 0 || world.emerging > 0;
     if (now) fightLowest = Math.min(fightLowest, world.campHp / Math.max(1, world.campMaxHp));
@@ -333,20 +368,31 @@ export function missionScene(
       world.enqueue({ kind: "dig", x: tx, y: ty });
       return;
     }
-    // Order the tapped rock dug, or take the order back.
+    // Rock: order it dug (or take the order back). Open ground: order a wall there.
     if (!world.map.inside(tx, ty) || world.over) return;
     const i = world.map.index(tx, ty);
+    if (world.map.isOpen(tx, ty)) {
+      const on = world.walls[i] !== 1;
+      if (on && !canWall(tx, ty)) return audio.play("ui.denied");
+      world.enqueue({ kind: "wall", x: tx, y: ty, on });
+      audio.play(on ? "ui.on" : "ui.off");
+      return;
+    }
     const on = world.marked[i] !== 1;
     if (on && !world.map.isMineable(i)) return;
     world.enqueue({ kind: "mark", x: tx, y: ty, on });
     audio.play(on ? "ui.on" : "ui.off");
   };
+  /** Whether a wall may be ordered on open tile (tx, ty): not in the camp itself. */
+  const canWall = (tx: number, ty: number): boolean => Math.abs(tx - world.campX) > CAMP_CLEAR || Math.abs(ty - world.campY) > CAMP_CLEAR;
 
   /**
    * Hold, then drag: paints dig orders along the way, or takes them back
    * when the stroke began on rock already ordered.
    */
   let strokeOn = true;
+  /** Whether the stroke orders walls (it began on open ground) rather than digging. */
+  let strokeWalls = false;
   let strokeLive = false;
   let strokeX = 0;
   let strokeY = 0;
@@ -357,6 +403,11 @@ export function missionScene(
     const i = map.index(tx, ty);
     if (strokeTouched.has(i)) return;
     strokeTouched.add(i);
+    if (strokeWalls) {
+      if ((world.walls[i] === 1) === strokeOn || (strokeOn && (!map.isOpen(tx, ty) || !canWall(tx, ty)))) return;
+      world.enqueue({ kind: "wall", x: tx, y: ty, on: strokeOn });
+      return;
+    }
     if ((world.marked[i] === 1) === strokeOn || (strokeOn && !map.isMineable(i))) return;
     world.enqueue({ kind: "mark", x: tx, y: ty, on: strokeOn });
   };
@@ -371,7 +422,9 @@ export function missionScene(
     if (phase === "start") {
       if (ui.menu.isOpen || hud.aiming || hud.covers(world, x, y) || world.over) return;
       const { map } = world;
-      strokeOn = !(map.inside(tx, ty) && world.marked[map.index(tx, ty)] === 1);
+      strokeWalls = map.isOpen(tx, ty);
+      const orders = strokeWalls ? world.walls : world.marked;
+      strokeOn = !(map.inside(tx, ty) && orders[map.index(tx, ty)] === 1);
       strokeLive = true;
       strokeX = tx;
       strokeY = ty;
@@ -498,6 +551,10 @@ export function missionScene(
       } else if (kind === Tile.Vault) {
         ctx.globalAlpha = 0.6 + 0.4 * Math.sin(now * 2.3 + tx);
         terrain.drawCell(ctx, camera, TerrainCell.VaultGlow, tx, ty);
+      } else if (kind === Tile.Nest) {
+        // Eggs glimmer, slowly, out of step with each other's nests.
+        ctx.globalAlpha = 0.5 + 0.5 * Math.sin(now * 1.6 + tx * 2.3 + ty);
+        terrain.drawCell(ctx, camera, TerrainCell.NestGlow, tx, ty);
       } else if (kind === Tile.Heartstone) {
         // A slow heartbeat: two quick pulses, then rest.
         const beat = (now * 1.1) % 1;
@@ -565,6 +622,7 @@ export function missionScene(
       const hx = world.heart % world.map.width;
       drawGlow(hx, (world.heart - hx) / world.map.width, now);
     }
+    for (const lair of world.lairs) drawGlow(lair.x, lair.y, now);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
     critters.drawGround(ctx, camera, Math.floor(now * 60));
@@ -692,6 +750,11 @@ export function missionScene(
         lighting.add(vx + 0.5, (v - vx) / world.map.width + 0.4, 2.5, 0.7, LightTint.Cyan);
         lighting.add(vx + 0.5, (v - vx) / world.map.width + 0.5, 1.3, 0.5, false);
       }
+      // Nests glow faintly through the dark, so a lair shows before it is opened.
+      for (const lair of world.lairs) {
+        if (world.map.kind[world.map.index(lair.x, lair.y)] !== Tile.Nest) continue;
+        lighting.add(lair.x + 0.5, lair.y + 0.5, 2.2, 0.45, LightTint.Warm);
+      }
       // The Heartstone glows warmer and further: the goal of the dive.
       const heart = world.heart;
       if (heart >= 0 && world.map.kind[heart] === Tile.Heartstone) {
@@ -774,6 +837,10 @@ export function missionScene(
       for (let ty = y0; ty <= y1; ty++) {
         for (let tx = x0; tx <= x1; tx++) {
           const i = ty * map.width + tx;
+          if (world.walls[i] === 1 && map.kind[i] === Tile.Floor) {
+            const short = (world.stock[Resource.Stone] ?? 0) < WALL_STONE;
+            drawWallOrder(ctx, camera.screenX(tx * TILE_PX), camera.screenY(ty * TILE_PX), zoom, (world.building[i] ?? 0) / hitPoints(Tile.Wall), short);
+          }
           if (world.marked[i] !== 1 || !map.isMineable(i)) continue;
           drawOrder(ctx, camera.screenX(tx * TILE_PX), camera.screenY(ty * TILE_PX), zoom);
         }
