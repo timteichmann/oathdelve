@@ -47,6 +47,7 @@ import { Particles } from "../../fx/particles.ts";
 import { MissionEffects } from "./effects.ts";
 import { MissionSounds, STRIKE, SWING } from "./sounds.ts";
 import { TerrainRenderer } from "./terrain.ts";
+import { MineCritters } from "./critters.ts";
 
 /** Tapping rock digs it open (?dig in the URL): a debug aid. */
 const DEBUG_DIG = typeof location !== "undefined" && new URLSearchParams(location.search).has("dig");
@@ -198,6 +199,7 @@ export function missionScene(
   };
   const particles = new Particles();
   const effects = new MissionEffects(world, particles);
+  const critters = new MineCritters(world);
 
   let ended = false;
   /** Simulation steps per fixed step of the loop (the speed button). */
@@ -465,6 +467,7 @@ export function missionScene(
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
+    critters.drawGround(ctx, camera, Math.floor(now * 60));
 
     const campPx = (world.campX + 0.5) * TILE_PX;
     const campPy = (world.campY + 0.5) * TILE_PX;
@@ -571,6 +574,7 @@ export function missionScene(
     }
 
     particles.draw(ctx, camera, false);
+    critters.drawAir(ctx, camera);
 
     // Light: the camp fire and every dwarf's torch.
     measure("light", () => {
@@ -624,6 +628,7 @@ export function missionScene(
     ctx.globalCompositeOperation = "lighter";
     particles.draw(ctx, camera, true);
     ctx.globalCompositeOperation = "source-over";
+    critters.drawLit(ctx, camera, lighting, campPx + FIRE_AT[0], campPy + FIRE_AT[1], now);
 
     // Eyes and shell spots glow, so enemies can be seen in the dark.
     // Goblins blink now and then.
@@ -689,6 +694,7 @@ export function missionScene(
     // The mission waits while the menu is open.
     update: () => {
       if (ui.menu.isOpen || hud.shopOpen) return;
+      critters.update(camera, world.over || world.offer.length > 0 || world.oathOffer.length > 0 || world.incident >= 0 ? undefined : particles);
       for (let k = 0; k < speed && stepsThisFrame < MAX_STEPS_PER_FRAME; k++, stepsThisFrame++) {
         const before = world.step;
         world.update();

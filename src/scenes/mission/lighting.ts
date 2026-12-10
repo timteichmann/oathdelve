@@ -124,6 +124,12 @@ export class Lighting {
     ctx.globalCompositeOperation = "source-over";
   }
 
+  /** How lit tile (tx, ty) was at the last draw (0 dark .. 1 full). */
+  lightAt(tx: number, ty: number): number {
+    if (!this.map.inside(tx, ty)) return 0;
+    return Math.min(1, this.light[ty * this.map.width + tx] ?? 0);
+  }
+
   /**
    * Spreads each light breadth-first through open tiles and sums a falloff
    * by straight distance. Rock next to lit ground is lit (its faces show)
