@@ -13,6 +13,7 @@
 
 import { BLAST_COAL, blastCost, canBlast, canBuy, rallyWait } from "../src/sim/actions.ts";
 import { Foreboding, Omen } from "../src/sim/forecast.ts";
+import { canDecide, INCIDENTS } from "../src/sim/incidents.ts";
 import { living } from "../src/sim/dwarves.ts";
 import { Resource } from "../src/sim/resources.ts";
 import { Tile } from "../src/sim/tilemap.ts";
@@ -79,6 +80,8 @@ export interface Outcome {
   readonly decisions: number;
   /** Dwarves that fell. */
   readonly fallen: number;
+  /** Incidents decided. */
+  readonly incidents: number;
 }
 
 function pickCard(world: World, strategy: string, rng: () => number): number {
@@ -100,6 +103,33 @@ function pickCard(world: World, strategy: string, rng: () => number): number {
   const pool = strategy === "random" ? [] : plain.length > 0 ? plain : harmless;
   if (pool.length > 0) return pool[Math.floor(rng() * pool.length)] ?? 0;
   return Math.floor(rng() * world.offer.length);
+}
+
+/** Options each build takes at incidents when it can (else the other): the bold ones, or the careful. */
+const BOLD: Readonly<Record<string, string>> = {
+  merchant: "rob", stranger: "free", vein: "blast", mushrooms: "eat", shrine: "pry", echo: "shout", ale: "drink",
+  parley: "insult", armoury: "bolts", ceiling: "ignore", ghost: "treasure", pony: "load", rivals: "raid", geode: "crack",
+};
+const CAREFUL: Readonly<Record<string, string>> = {
+  merchant: "trade", stranger: "map", vein: "shore", mushrooms: "burn", shrine: "offer", echo: "tiptoe", ale: "keep",
+  parley: "pay", armoury: "bolts", ceiling: "prop", ghost: "listen", pony: "stew", rivals: "trade", geode: "listen",
+};
+export const INCIDENT_PICKS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  rush: { ...CAREFUL, stranger: "free", ale: "drink", ghost: "listen", pony: "load" },
+  fortress: CAREFUL,
+  warband: { ...CAREFUL, armoury: "shields", stranger: "free" },
+  greed: BOLD,
+  blitz: { ...BOLD, ceiling: "prop" },
+  random: {},
+};
+
+/** The option a build takes at the current incident. */
+function pickIncident(world: World, strategy: string, rng: () => number): number {
+  const incident = INCIDENTS[world.incident];
+  if (!incident) return 0;
+  const wanted = INCIDENT_PICKS[strategy]?.[incident.id];
+  const preferred = wanted === undefined ? Math.floor(rng() * 2) : Math.max(0, incident.options.findIndex((o) => o.id === wanted));
+  return canDecide(world, preferred) ? preferred : 1 - preferred;
 }
 
 function guardsWanted(world: World, policy: GuardPolicy): number {
@@ -233,8 +263,9 @@ export function play(
   hooks.prepare?.(world);
   let guardSteps = 0;
   while (!world.over && world.step < cap) {
-    while (world.offer.length > 0) {
-      world.enqueue({ kind: "choose", option: pickCard(world, strategy, rng) });
+    while (world.offer.length > 0 || world.incident >= 0) {
+      if (world.offer.length > 0) world.enqueue({ kind: "choose", option: pickCard(world, strategy, rng) });
+      else world.enqueue({ kind: "decide", option: pickIncident(world, strategy, rng) });
       world.update();
     }
     if (world.status === "running") {
@@ -269,7 +300,8 @@ export function play(
     scrolls: world.scrollsEarned(),
     payout: pay,
     kills: world.kills,
-    decisions: world.log.filter((e) => e.command.kind !== "choose" && e.command.kind !== "swear").length,
+    decisions: world.log.filter((e) => e.command.kind !== "choose" && e.command.kind !== "swear" && e.command.kind !== "decide").length,
+    incidents: world.decisions.length,
     guards: world.step > 0 ? guardSteps / world.step : 0,
     fallen: world.fallen.length,
   };
@@ -289,6 +321,7 @@ export function summarise(outs: readonly Outcome[]): string {
     `lvl ${median(outs.map((o) => o.level))}`,
     `value ${String(median(outs.map((o) => o.value))).padStart(5)} (won ${String(median(won.map((o) => o.value))).padStart(5)})`,
     `scrolls ${(outs.reduce((n, o) => n + o.scrolls, 0) / outs.length).toFixed(1)}`,
+    `incidents ${(outs.reduce((n, o) => n + o.incidents, 0) / outs.length).toFixed(1)}`,
     `fallen ${(outs.reduce((n, o) => n + o.fallen, 0) / outs.length).toFixed(1)}`,
     `decisions/30s ${((30 * outs.reduce((n, o) => n + o.decisions, 0)) / Math.max(1, outs.reduce((n, o) => n + o.seconds, 0))).toFixed(1)}`,
   ].join("  ");

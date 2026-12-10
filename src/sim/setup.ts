@@ -37,9 +37,10 @@ export const SMITHY_GUARD = 1;
 export const SMELTER_BOLTS = 1;
 export const SMELTER_BALLISTAS: readonly number[] = [3, 5];
 
-/** Creates the mission's world: mine and depth, dwarves, the town's gear and the runes. */
-export function startMission(setup: MissionSetup, offers = true): { world: World; layout: MineLayout } {
+/** Creates the mission's world: mine and depth, dwarves, the town's gear and the runes; level-up offers and incidents come unless turned off. */
+export function startMission(setup: MissionSetup, offers = true, incidents = offers): { world: World; layout: MineLayout } {
   const world = new World({ width: MAP_WIDTH, height: MAP_HEIGHT, seed: setup.seed, offers });
+  world.incidentsOn = incidents;
   const rules = depthRules(setup.depth);
   world.depth = setup.depth;
   world.biome = biomeOf(setup.depth);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
+import { canDecide } from "./incidents.ts";
 import { RUNES, runeStrength } from "./runes.ts";
 import { HALL_HP, type MissionSetup, SMELTER_BALLISTAS, SMELTER_BOLTS, SMITHY_GUARD, SMITHY_MINING, startMission } from "./setup.ts";
 import { CAMP_HP, STEPS_PER_SECOND } from "./world.ts";
@@ -39,11 +40,12 @@ describe("startMission", () => {
     }
   });
 
-  it("replays from the setup and the log", () => {
+  it("replays from the setup and the log, cards and incidents too", () => {
     const setup: MissionSetup = { seed: 8, depth: 1, dwarves: 6, hall: 2, smithy: 1, smelter: 3, runes: [{ id: "jera", rank: 2 }, { id: "thurisaz", rank: 1 }] };
     const live = startMission(setup).world;
     for (let s = 0; s < 3 * 60 * STEPS_PER_SECOND && live.status === "running"; s++) {
       if (live.offer.length > 0) live.enqueue({ kind: "choose", option: live.step % live.offer.length });
+      if (live.incident >= 0) live.enqueue({ kind: "decide", option: live.step % 2 === 0 && canDecide(live, 0) ? 0 : 1 });
       live.update();
     }
     const replay = startMission(setup).world;
@@ -51,6 +53,7 @@ describe("startMission", () => {
     // Paused steps differ in number (a replay applies a pause's choices at
     // once), so compare at the same simulation step.
     while (replay.step < live.step && replay.status === "running") replay.update();
+    expect(live.decisions.length).toBeGreaterThan(0);
     expect(replay.hash()).toBe(live.hash());
   });
 });

@@ -15,6 +15,7 @@ import { alive, allHome, delversStrike, deposit, Dwarves, DwarfState, guardsStri
 import { Enemies, ENEMY_KINDS } from "./enemies.ts";
 import { caveIns, wading } from "./hazards.ts";
 import { Events, SimEvent } from "./events.ts";
+import { decide, FIRST_INCIDENT, maybeIncident } from "./incidents.ts";
 import { baseMods, type Mods } from "./mods.ts";
 import { type Oath, oathKept } from "./oaths.ts";
 import { Resource } from "./resources.ts";
@@ -188,6 +189,15 @@ export class World {
   heartDistance = HEART_DISTANCE;
   /** The dwarf carrying the Heartstone home, or -1. */
   heartCarrier = -1;
+  /** The incident waiting for a decision (index into INCIDENTS, -1 if none); the dive waits meanwhile. */
+  incident = -1;
+  /** Whether incidents come up at all (off in tests of other systems), and the step the next is due. */
+  incidentsOn = false;
+  nextIncident = FIRST_INCIDENT * STEPS_PER_SECOND;
+  /** Incidents met this dive, and the options taken (incident * 2 + option). */
+  readonly seen: number[] = [];
+  readonly decisions: number[] = [];
+  readonly incidentRng: Rng;
   /** Oath scrolls the Heartstone itself is worth when it comes home, and the gold of the hoard that comes with it. */
   heartScrolls = 1;
   heartGold = 0;
@@ -268,6 +278,7 @@ export class World {
     this.choiceRng = new Rng((options.seed ^ 0x5bd1e995) >>> 0);
     this.offers = options.offers ?? true;
     this.oathRng = new Rng((options.seed ^ 0x27d4eb2f) >>> 0);
+    this.incidentRng = new Rng((options.seed ^ 0x165667b1) >>> 0);
     this.nextVx = new Float64Array(capacity);
     this.nextVy = new Float64Array(capacity);
     this.faces = new Int32Array(options.width * options.height * 4);
@@ -385,8 +396,8 @@ export class World {
     if (this.over) return;
     const { enemies, flow, grid, map, mods } = this;
     this.applyCommands();
-    // An Oath to swear or a level-up to choose: the mission waits meanwhile.
-    if (this.oathOffer.length > 0 || this.offer.length > 0) return;
+    // An Oath to swear, a level-up to choose or an incident to decide: the mission waits meanwhile.
+    if (this.oathOffer.length > 0 || this.offer.length > 0 || this.incident >= 0) return;
     if (this.status === "running") {
       const minutes = this.step / (60 * STEPS_PER_SECOND);
       this.threat += (DEEP_STIRS * this.stirs * (1 + minutes)) / STEPS_PER_SECOND;
@@ -566,6 +577,7 @@ export class World {
     // Offers are made at the end of a step, so they exist before the next
     // step's commands (a replayed choice finds its cards).
     if (this.offers && this.offer.length === 0 && this.pendingLevelUps > 0 && this.status !== "failed") makeOffer(this);
+    maybeIncident(this);
   }
 
   /**
@@ -658,6 +670,8 @@ export class World {
         if (!rally(this)) continue;
       } else if (command.kind === "buy") {
         if (!buy(this, command.item)) continue;
+      } else if (command.kind === "decide") {
+        if (!decide(this, command.option)) continue;
       } else if (command.kind === "swear") {
         const oath = this.oathOffer[command.option];
         if (!oath) continue;
@@ -816,6 +830,7 @@ export class World {
     mix(new Uint8Array(this.dwarves.hp.buffer, 0, d * 4));
     mix(new Uint8Array(new Uint32Array([status, this.guards, this.prospectors, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles, this.rallyUntil, this.rallyReady, this.blasts, this.wakeLeft]).buffer));
     mix(new Uint8Array(this.bought.buffer));
+    mix(new Uint8Array(new Int32Array([this.incident, this.nextIncident, this.incidentRng.state, ...this.seen, ...this.decisions]).buffer));
     return h >>> 0;
   }
 }

@@ -14,6 +14,8 @@ export type Command =
   | { readonly kind: "recall" }
   /** Take card `option` of the current level-up offer. */
   | { readonly kind: "choose"; readonly option: number }
+  /** Take option `option` (0 or 1) of the incident waiting for a decision. */
+  | { readonly kind: "decide"; readonly option: number }
   /** Swear Oath `option` of the offered three. */
   | { readonly kind: "swear"; readonly option: number }
   /** Have `count` dwarves stand guard at the camp; the rest mine. */
