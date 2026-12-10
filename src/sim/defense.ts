@@ -21,6 +21,11 @@ export const BALLISTA_DAMAGE = 6;
 const SHOT_RING = 32;
 const CANDIDATES = 256;
 export const MAX_BALLISTAS = 4;
+/** Ballistas the player may place out in the mine. */
+export const MAX_TOWERS = 8;
+/** Spikes: damage to every enemy on them, every this many steps. */
+export const SPIKE_DAMAGE = 3;
+export const SPIKE_EVERY = 30;
 const SPLASH_RADIUS = 1;
 
 /** Where the ballistas stand, in tiles from the shaft's centre. */
@@ -33,7 +38,7 @@ export const BALLISTA_SPOTS: readonly (readonly [number, number])[] = [
 
 export class Defense {
   /** Steps until each ballista can shoot again. */
-  readonly cooldowns = new Int32Array(MAX_BALLISTAS);
+  readonly cooldowns = new Int32Array(MAX_BALLISTAS + MAX_TOWERS);
   /** Recent shots: from where, at which position, and when; newest at `shotNext - 1`. */
   readonly shotFromX = new Float64Array(SHOT_RING);
   readonly shotFromY = new Float64Array(SHOT_RING);
@@ -55,13 +60,36 @@ export function boltDamage(mods: Mods): number {
   return Math.max(1, BALLISTA_DAMAGE + mods.ballistaDamage);
 }
 
-/** Every reloaded ballista fires at the nearest enemy in range. Call after enemies moved. */
-export function updateDefense(world: World): void {
-  const { mods } = world;
-  const count = Math.min(MAX_BALLISTAS, mods.ballistas);
-  for (let b = 0; b < count; b++) {
+/** Ballistas at the camp, then those placed out in the mine. */
+export function ballistaCount(world: World): number {
+  return Math.min(MAX_BALLISTAS, world.mods.ballistas) + world.towers.length;
+}
+
+/** Where ballista b stands (tiles): a spot at the camp, or the middle of its tile out in the mine. */
+export function ballistaAt(world: World, b: number): [number, number] {
+  const atCamp = Math.min(MAX_BALLISTAS, world.mods.ballistas);
+  if (b < atCamp) {
     const [ox, oy] = BALLISTA_SPOTS[b] ?? [0, 0];
-    fire(world, b, world.campX + 0.5 + ox, world.campY + 0.5 + oy);
+    return [world.campX + 0.5 + ox, world.campY + 0.5 + oy];
+  }
+  const tile = world.towers[b - atCamp] ?? 0;
+  const tx = tile % world.map.width;
+  return [tx + 0.5, (tile - tx) / world.map.width + 0.5];
+}
+
+/** Every reloaded ballista fires at the nearest enemy in range, and spikes bite. Call after enemies moved. */
+export function updateDefense(world: World): void {
+  const count = ballistaCount(world);
+  for (let b = 0; b < count; b++) {
+    const [x, y] = ballistaAt(world, b);
+    fire(world, b, x, y);
+  }
+  if (world.step % SPIKE_EVERY !== 0) return;
+  const { enemies, map } = world;
+  // From the highest index down, so a kill's swap-removal moves only enemies already done.
+  for (let e = enemies.count - 1; e >= 0; e--) {
+    const tile = map.index(Math.floor(enemies.x[e] ?? 0), Math.floor(enemies.y[e] ?? 0));
+    if (world.traps[tile] === 1) damageEnemy(world, e, SPIKE_DAMAGE, Source.Spikes);
   }
 }
 

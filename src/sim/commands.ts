@@ -5,7 +5,7 @@
 // for a particular step. The applied commands form a log; replaying the
 // log from the same seed reproduces the mission exactly.
 
-import type { ShopItem } from "./actions.ts";
+import type { PlacedItem, ShopItem } from "./actions.ts";
 
 export type Command =
   /** Debug: break the tile at (x, y) open. */
@@ -31,7 +31,9 @@ export type Command =
   /** Sound the rally horn: every dwarf to the camp for a while. */
   | { readonly kind: "rally" }
   /** Buy something for the camp with banked loot. */
-  | { readonly kind: "buy"; readonly item: ShopItem };
+  | { readonly kind: "buy"; readonly item: ShopItem }
+  /** Buy a ballista or spikes for open tile (x, y) out in the mine. */
+  | { readonly kind: "place"; readonly item: PlacedItem; readonly x: number; readonly y: number };
 
 export interface LoggedCommand {
   readonly step: number;

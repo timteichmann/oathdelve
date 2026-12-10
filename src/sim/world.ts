@@ -7,7 +7,7 @@
 // seed and the same commands always produce the same mission.
 
 import { Rng } from "../engine/rng.ts";
-import { blast, buy, rally, rallying } from "./actions.ts";
+import { blast, buy, place, rally, rallying, SHOP_ITEMS } from "./actions.ts";
 import type { Command, LoggedCommand } from "./commands.ts";
 import { damageEnemy, Defense, Source, updateDefense } from "./defense.ts";
 import { creatureShares } from "./biomes.ts";
@@ -215,7 +215,10 @@ export class World {
   /** Blasting charges set off so far (each costs more). */
   blasts = 0;
   /** How often each SHOP_ITEMS item was bought (prices rise with it). */
-  readonly bought = new Int32Array(3);
+  readonly bought = new Int32Array(SHOP_ITEMS.length);
+  /** Tiles of the ballistas placed out in the mine, in order; and per tile, 1 where spikes are set. */
+  readonly towers: number[] = [];
+  readonly traps: Uint8Array;
   /** The depth of this mine, and how it scales enemy hit points, wave sizes and the deep's stirring. */
   depth = 1;
   enemyHp = 1;
@@ -309,6 +312,7 @@ export class World {
     this.wet = new Uint8Array(options.width * options.height);
     this.marked = new Uint8Array(options.width * options.height);
     this.walls = new Uint8Array(options.width * options.height);
+    this.traps = new Uint8Array(options.width * options.height);
     this.building = new Float64Array(options.width * options.height);
   }
 
@@ -733,6 +737,8 @@ export class World {
         if (!rally(this)) continue;
       } else if (command.kind === "buy") {
         if (!buy(this, command.item)) continue;
+      } else if (command.kind === "place") {
+        if (!place(this, command.item, command.x, command.y)) continue;
       } else if (command.kind === "decide") {
         if (!decide(this, command.option)) continue;
       } else if (command.kind === "swear") {
@@ -891,6 +897,8 @@ export class World {
     mix(this.map.kind);
     mix(this.marked);
     mix(this.walls);
+    mix(this.traps);
+    mix(new Uint8Array(new Int32Array(this.towers).buffer));
     mix(new Uint8Array(this.building.buffer));
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));
     const status = ["running", "recalling", "won", "retreated", "failed"].indexOf(this.status);

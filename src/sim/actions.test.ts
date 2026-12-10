@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
-import { BLAST_COAL, BLAST_THREAT, canBlast, canBuy, price, RALLY_COOLDOWN, RALLY_SECONDS, rallyWait, REPAIR_HP } from "./actions.ts";
+import { BLAST_COAL, BLAST_THREAT, canBlast, canBuy, canPlace, price, RALLY_COOLDOWN, RALLY_SECONDS, rallyWait, REPAIR_HP } from "./actions.ts";
 import { MAX_BALLISTAS } from "./defense.ts";
+import { SimEvent } from "./events.ts";
 import { DwarfState } from "./dwarves.ts";
 import { generateMine } from "./generate.ts";
 import { Resource } from "./resources.ts";
@@ -162,5 +163,69 @@ describe("replays with actions", () => {
       return world;
     };
     expect(play().hash()).toBe(play().hash());
+  });
+});
+
+describe("placed defences", () => {
+  /** A corridor running east from the camp at (5, 2), under dig orders, with loot banked. */
+  function corridor(): World {
+    const world = new World({ width: 30, height: 5, seed: 3, offers: false });
+    const { map } = world;
+    for (let x = 1; x <= 28; x++) map.set(x, 2, Tile.Floor);
+    world.campX = 5;
+    world.campY = 2;
+    world.flow.setGoals([map.index(5, 2)]);
+    world.orders = true;
+    world.nextWaveThreat = Number.POSITIVE_INFINITY;
+    world.stock[Resource.Stone] = 200;
+    world.stock[Resource.Iron] = 100;
+    world.update();
+    return world;
+  }
+
+  it("a ballista placed out in the mine shoots what comes down the tunnel", () => {
+    const world = corridor();
+    world.enqueue({ kind: "place", item: "tower", x: 20, y: 2 });
+    world.update();
+    expect(world.towers).toEqual([world.map.index(20, 2)]);
+    expect(world.stock[Resource.Iron]).toBeLessThan(100);
+    world.enemies.spawn(25.5, 2.5, 0, 1000);
+    let shots = 0;
+    for (let s = 0; s < 3 * STEPS_PER_SECOND; s++) {
+      world.update();
+      for (let k = 0; k < world.events.count; k++) if (world.events.kind[k] === SimEvent.Shot) shots++;
+    }
+    expect(shots).toBeGreaterThan(0);
+  });
+
+  it("spikes hurt whatever walks over them", () => {
+    const world = corridor();
+    world.enqueue({ kind: "place", item: "spikes", x: 15, y: 2 });
+    world.update();
+    expect(world.traps[world.map.index(15, 2)]).toBe(1);
+    // Walking west over them takes longer than the spikes take to bite again.
+    world.enemies.spawn(20.5, 2.5, 0, 1000);
+    for (let s = 0; s < 6 * STEPS_PER_SECOND; s++) world.update();
+    expect(world.enemies.hp[0]).toBeLessThan(1000);
+  });
+
+  it("go only on open ground the tunnels reach, clear of the shaft, one per tile, never for nothing", () => {
+    const world = corridor();
+    expect(canPlace(world, "tower", 20, 1)).toBe(false);
+    expect(canPlace(world, "tower", 5, 2)).toBe(false);
+    expect(canPlace(world, "spikes", 9, 2)).toBe(true);
+    world.enqueue({ kind: "place", item: "spikes", x: 9, y: 2 });
+    world.update();
+    expect(canPlace(world, "tower", 9, 2)).toBe(false);
+    world.stock.fill(0);
+    expect(canPlace(world, "tower", 12, 2)).toBe(false);
+  });
+
+  it("are not bought through the plain shop", () => {
+    const world = corridor();
+    world.enqueue({ kind: "buy", item: "tower" });
+    world.update();
+    expect(world.towers.length).toBe(0);
+    expect(world.stock[Resource.Iron]).toBe(100);
   });
 });

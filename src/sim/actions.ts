@@ -11,7 +11,7 @@
 //   buy     banked loot buys the camp repairs, a barricade or another
 //           ballista: safer now, less to bring home
 
-import { MAX_BALLISTAS } from "./defense.ts";
+import { MAX_BALLISTAS, MAX_TOWERS } from "./defense.ts";
 import { SimEvent } from "./events.ts";
 import { UNREACHABLE } from "./flow.ts";
 import { afterBreak, breakable } from "./hazards.ts";
@@ -44,8 +44,13 @@ export function blastCost(world: World): number {
 export const RALLY_SECONDS = 25;
 export const RALLY_COOLDOWN = 90;
 
-export type ShopItem = "repair" | "barricade" | "ballista";
-export const SHOP_ITEMS: readonly ShopItem[] = ["repair", "barricade", "ballista"];
+export type ShopItem = "repair" | "barricade" | "ballista" | "tower" | "spikes";
+export const SHOP_ITEMS: readonly ShopItem[] = ["repair", "barricade", "ballista", "tower", "spikes"];
+/** Items bought for a spot in the mine (see place): a ballista on its own, and spikes in the floor. */
+export type PlacedItem = "tower" | "spikes";
+export function isPlaced(item: ShopItem): item is PlacedItem {
+  return item === "tower" || item === "spikes";
+}
 
 /**
  * What each item costs the first time at the first depth (units of banked
@@ -55,6 +60,8 @@ const SHOP_BASE: Readonly<Record<ShopItem, Partial<Record<number, number>>>> = {
   repair: { [Resource.Stone]: 20 },
   barricade: { [Resource.Stone]: 30, [Resource.Iron]: 6 },
   ballista: { [Resource.Iron]: 15, [Resource.Gold]: 4 },
+  tower: { [Resource.Stone]: 15, [Resource.Iron]: 8 },
+  spikes: { [Resource.Stone]: 6, [Resource.Iron]: 2 },
 };
 /** Hit points a repair mends, and the barricade adds (and mends). */
 export const REPAIR_HP = 25;
@@ -140,12 +147,43 @@ export function canBuy(world: World, item: ShopItem): boolean {
   return true;
 }
 
-/** Buys `item` with banked loot. Returns false if it cannot be bought. */
-export function buy(world: World, item: ShopItem): boolean {
+/**
+ * Whether `item` may be placed at tile (x, y): it can be bought, the tile
+ * is open ground the camp's tunnels reach, clear of the shaft, and holds
+ * nothing placed yet (no more ballistas than MAX_TOWERS).
+ */
+export function canPlace(world: World, item: PlacedItem, x: number, y: number): boolean {
   if (!canBuy(world, item)) return false;
+  const { map, flow } = world;
+  if (!map.isOpen(x, y) || flow.at(x, y) === UNREACHABLE) return false;
+  if (Math.abs(x - world.campX) <= 1 && Math.abs(y - world.campY) <= 1) return false;
+  const i = map.index(x, y);
+  if (world.towers.includes(i) || world.traps[i] === 1) return false;
+  return item !== "tower" || world.towers.length < MAX_TOWERS;
+}
+
+/** Buys `item` and puts it at (x, y). Returns false if it may not. */
+export function place(world: World, item: PlacedItem, x: number, y: number): boolean {
+  if (!canPlace(world, item, x, y)) return false;
+  pay(world, item);
+  const i = world.map.index(x, y);
+  if (item === "tower") world.towers.push(i);
+  else world.traps[i] = 1;
+  world.events.push(SimEvent.Bought, x + 0.5, y + 0.5, SHOP_ITEMS.indexOf(item));
+  return true;
+}
+
+function pay(world: World, item: ShopItem): void {
   for (const [r, units] of Object.entries(price(world, item))) world.stock[Number(r)] = (world.stock[Number(r)] ?? 0) - (units ?? 0);
   const k = SHOP_ITEMS.indexOf(item);
   world.bought[k] = (world.bought[k] ?? 0) + 1;
+}
+
+/** Buys `item` with banked loot. Returns false if it cannot be bought (placed items go through place). */
+export function buy(world: World, item: ShopItem): boolean {
+  if (isPlaced(item) || !canBuy(world, item)) return false;
+  pay(world, item);
+  const k = SHOP_ITEMS.indexOf(item);
   if (item === "repair") world.campHp = Math.min(world.campMaxHp, world.campHp + REPAIR_HP);
   if (item === "barricade") {
     world.campMaxHp += BARRICADE_HP;
