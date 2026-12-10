@@ -3,10 +3,14 @@
 
 // The depth ladder: every dive goes to a depth, and winning at the deepest
 // one reached opens the next. Deeper mines hide the Heartstone further
-// out, send tougher and bigger waves sooner, and pay better: richer ore
+// out, send tougher and bigger waves sooner (and a bigger wake when the
+// Heartstone is taken), and pay better: richer ore
 // and more scrolls for the Heartstone. Depth 1 is the plain game.
 
 export const MAX_DEPTH = 10;
+/** The deep's wake (in normal waves) at the first depth, and how much bigger it gets per depth. */
+export const WAKE_BASE = 0.2;
+export const WAKE_PER_DEPTH = 0.01;
 
 export interface DepthRules {
   /** Tiles from the camp to the Heartstone. */
@@ -20,6 +24,8 @@ export interface DepthRules {
   readonly veins: number;
   /** Oath scrolls the Heartstone is worth. */
   readonly heartScrolls: number;
+  /** The deep's wake when the Heartstone is taken, as a multiple of a normal wave: the run home gets harder deeper down. */
+  readonly wake: number;
 }
 
 export function depthRules(depth: number): DepthRules {
@@ -32,5 +38,6 @@ export function depthRules(depth: number): DepthRules {
     yield: 1 + 0.15 * d,
     veins: 80 + 8 * d,
     heartScrolls: 1 + Math.floor(d / 3),
+    wake: WAKE_BASE + WAKE_PER_DEPTH * d,
   };
 }

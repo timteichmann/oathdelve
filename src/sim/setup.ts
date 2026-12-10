@@ -45,6 +45,7 @@ export function startMission(setup: MissionSetup, offers = true): { world: World
   world.enemyHp = rules.enemyHp;
   world.waveScale = rules.waveScale;
   world.stirs = rules.stirs;
+  world.wakeFactor = rules.wake;
   world.mods.yield *= rules.yield;
   const layout = generateMine(world, undefined, rules.veins);
   world.spawnDwarves(setup.dwarves);

@@ -64,6 +64,8 @@ const VAULT_REACH = 16;
 export const HEART_PULL = 40;
 /** Worth of the Heartstone's own face: once in reach, it is the job. */
 const HEART_VALUE = 400;
+/** The Heartstone is heavy: its carrier walks at this share of a dwarf's speed. */
+export const HEART_CARRY_SPEED = 0.6;
 /** Experience and threat for breaking the Heartstone free. */
 const HEART_XP = 30;
 const HEART_THREAT = 20;
@@ -442,7 +444,7 @@ function moveToward(world: World, i: number, tx: number, ty: number): boolean {
   const dx = tx - x;
   const dy = ty - y;
   const length = Math.sqrt(dx * dx + dy * dy);
-  const speed = DWARF_SPEED * world.mods.dwarfSpeed;
+  const speed = DWARF_SPEED * world.mods.dwarfSpeed * (i === world.heartCarrier ? HEART_CARRY_SPEED : 1);
   const step = speed * DT;
   if (length <= step) {
     dwarves.x[i] = tx;

@@ -48,6 +48,8 @@ export const DEEP_STIRS = 0.8;
  */
 export const FURY_AFTER = 4;
 export const FURY = 0.3;
+/** Flow distance beyond the nearest face within which the deep's wake emerges. */
+const WAKE_BAND = 60;
 /** Steps between two enemies of a wave emerging. */
 const EMERGE_INTERVAL = 15;
 /**
@@ -86,8 +88,12 @@ export const FAILURE_KEEP = 0;
 export const RETREAT_KEEP = 0.5;
 /** Default distance of the Heartstone from the camp, in tiles. */
 export const HEART_DISTANCE = 30;
-/** The wave the deep sends when the Heartstone is taken, as a multiple of a normal one. */
-export const DEEP_WAKES_FACTOR = 2;
+/**
+ * The wave the deep sends when the Heartstone is taken, as a multiple of a
+ * normal one, at the first depth (see depthRules().wake). Small, but it
+ * bursts from the rock nearest the camp.
+ */
+export const DEEP_WAKES_FACTOR = 0.2;
 
 /**
  * Damage a blow of `damage` does to the camp: armour shrugs a share off
@@ -185,6 +191,8 @@ export class World {
   enemyHp = 1;
   waveScale = 1;
   stirs = 1;
+  /** The deep's wake as a multiple of a normal wave (grows with depth). */
+  wakeFactor = DEEP_WAKES_FACTOR;
   /** Furthest from the camp a tile was mined, in tiles. */
   maxDepth = 0;
   private regenAccumulator = 0;
@@ -211,6 +219,10 @@ export class World {
   nextWaveThreat = FIRST_WAVE_THREAT;
   /** Enemies of the current wave still to emerge. */
   emerging = 0;
+  /** Of those, how many belong to the deep's wake (they burst out near the camp), and where it woke. */
+  wakeLeft = 0;
+  wakeX = 0;
+  wakeY = 0;
   kills = 0;
   /** Commands applied so far, with their steps: enough to replay the mission. */
   readonly log: LoggedCommand[] = [];
@@ -284,10 +296,18 @@ export class World {
     return Math.round(waveSize(wave) * this.waveScale);
   }
 
-  /** The Heartstone was broken free at (x, y): the deep sends everything it has. */
+  /**
+   * The Heartstone was broken free at (x, y): the deep wakes and bursts
+   * from the rock nearest the camp, so the fight there races the
+   * (slow, heavily laden) carrier home.
+   */
   wakeTheDeep(x: number, y: number): void {
     this.wave++;
-    this.emerging += this.scaledWave(this.wave) * DEEP_WAKES_FACTOR;
+    const wake = Math.round(this.scaledWave(this.wave) * this.wakeFactor);
+    this.emerging += wake;
+    this.wakeLeft = wake;
+    this.wakeX = x;
+    this.wakeY = y;
     this.events.push(SimEvent.DeepWakes, x, y);
   }
 
@@ -520,7 +540,8 @@ export class World {
       this.nextWaveThreat += (WAVE_THREAT_STEP + WAVE_THREAT_GROWTH * this.wave) * this.mods.waveSpacing;
     }
     if (this.emerging === 0 || this.step % EMERGE_INTERVAL !== 0) return;
-    const count = this.findFaces();
+    const fromWake = this.wakeLeft > 0;
+    const count = fromWake ? this.wakeFaces() : this.findFaces();
     if (count === 0) return;
     const face = this.faces[this.rng.int(count)] ?? 0;
     const d = face & 3;
@@ -540,6 +561,26 @@ export class World {
     this.enemies.spawn(ex, ey, kind, Math.round((ENEMY_KINDS[kind]?.hp ?? 1) * this.enemyHp * fury));
     this.events.push(SimEvent.Emerge, ex, ey, beetle ? 1 : 0);
     this.emerging--;
+    if (fromWake) this.wakeLeft--;
+  }
+
+  /**
+   * The faces the deep's wake bursts from: the nearest ones enemies may
+   * use (within WAKE_BAND of the nearest), so the fight at the camp races
+   * the Heartstone's carrier home.
+   */
+  private wakeFaces(): number {
+    const all = this.findFaces();
+    const { faces } = this;
+    const distance = this.flow.distance;
+    let nearest = Number.POSITIVE_INFINITY;
+    for (let k = 0; k < all; k++) nearest = Math.min(nearest, distance[(faces[k] ?? 0) >> 2] ?? UNREACHABLE);
+    let near = 0;
+    for (let k = 0; k < all; k++) {
+      const face = faces[k] ?? 0;
+      if ((distance[face >> 2] ?? UNREACHABLE) <= nearest + WAKE_BAND) faces[near++] = face;
+    }
+    return near;
   }
 
   /**
@@ -605,7 +646,7 @@ export class World {
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));
     const status = ["running", "recalling", "won", "retreated", "failed"].indexOf(this.status);
     mix(this.dwarves.prospecting.subarray(0, d));
-    mix(new Uint8Array(new Uint32Array([status, this.guards, this.prospectors, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles, this.rallyUntil, this.rallyReady, this.blasts]).buffer));
+    mix(new Uint8Array(new Uint32Array([status, this.guards, this.prospectors, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles, this.rallyUntil, this.rallyReady, this.blasts, this.wakeLeft]).buffer));
     mix(new Uint8Array(this.bought.buffer));
     return h >>> 0;
   }
