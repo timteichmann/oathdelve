@@ -302,7 +302,7 @@ export function missionScene(
     if (enemies.count > 300) return false;
     for (let j = 0; j < enemies.count; j++) {
       const dy = (enemies.y[j] ?? 0) - y;
-      if (j === i || dy <= 0 || dy > 1 || enemies.digging[j] === 1) continue;
+      if (j === i || dy <= 0 || dy > 1) continue;
       const foot = (enemies.y[j] ?? 0) * TILE_PX;
       if (Math.abs((enemies.x[j] ?? 0) * TILE_PX - ex) < 5 && ey > foot - 13 && ey < foot) return true;
     }
@@ -396,7 +396,7 @@ export function missionScene(
     terrain.update();
     const rebakes = terrain.draw(ctx, camera);
 
-    // Cracks in rock being dug or worn (diggers leave none: they break through at once).
+    // Cracks in rock being dug.
     for (let i = 0; i < band.count; i++) {
       const target = band.digging[i] ?? -1;
       if (target < 0) continue;
@@ -447,7 +447,7 @@ export function missionScene(
       bucketNext[entry] = bucketHead[row] ?? -1;
       bucketHead[row] = entry;
     };
-    for (let i = 0; i < enemies.count; i++) if (enemies.digging[i] !== 1) bucket(i, lerp(enemies.prevY[i] ?? 0, enemies.y[i] ?? 0, alpha));
+    for (let i = 0; i < enemies.count; i++) bucket(i, lerp(enemies.prevY[i] ?? 0, enemies.y[i] ?? 0, alpha));
     for (let i = 0; i < band.count; i++) if (alive(world, i)) bucket(DWARF_OFFSET + i, lerp(band.prevY[i] ?? 0, band.y[i] ?? 0, alpha));
     camp.parts.forEach((part, k) => bucket(PROP_OFFSET + k, (campPy + part.foot) / TILE_PX));
     bucket(PROP_OFFSET + PROP_FIRE, (campPy + FIRE_AT[1] + 2) / TILE_PX);
@@ -498,6 +498,15 @@ export function missionScene(
           rockInFront(x, lerp(band.prevY[i] ?? 0, band.y[i] ?? 0, alpha), DWARF_HALF);
         }
       }
+    }
+
+    // Cracks in rock being dug above a dwarf once more, over it: a tall dwarf digging upward would hide them.
+    for (let i = 0; i < band.count; i++) {
+      const target = band.digging[i] ?? -1;
+      if (target < 0) continue;
+      const tx = target % world.map.width;
+      const ty = (target - tx) / world.map.width;
+      if (ty < Math.floor(band.y[i] ?? 0)) drawCrack(tx, ty);
     }
 
     // Axe swings: a pale arc round the dwarf, fading.
@@ -583,7 +592,7 @@ export function missionScene(
     ctx.globalCompositeOperation = "source-over";
     critters.drawLit(ctx, camera, lighting, campPx + FIRE_AT[0], campPy + FIRE_AT[1], now);
 
-    // Eyes glow, so enemies can be seen in the dark; diggers' eyes even through the rock they dig.
+    // Eyes glow, so enemies can be seen in the dark.
     ctx.globalCompositeOperation = "lighter";
     for (let i = 0; i < enemies.count; i++) {
       const kind = enemies.kind[i] ?? 0;
@@ -594,7 +603,7 @@ export function missionScene(
       const sx = camera.screenX(x * TILE_PX);
       const sy = camera.screenY(y * TILE_PX);
       const [gx, gy] = GLOW_CENTRE[kind] ?? [0, 0];
-      if (enemies.digging[i] !== 1 && eyesHidden(i, x * TILE_PX + (flip ? -gx : gx), y * TILE_PX + gy, y)) continue;
+      if (eyesHidden(i, x * TILE_PX + (flip ? -gx : gx), y * TILE_PX + gy, y)) continue;
       const image = halos[kind] ?? halos[0];
       if (image) ctx.drawImage(image, sx + (flip ? -gx : gx) * zoom - 5.5 * zoom, sy + gy * zoom - 3.5 * zoom, 11 * zoom, 7 * zoom);
       sprites.draw(ctx, enemyGlow[kind] ?? 0, enemyFrame(i), flip, sx, sy, zoom);

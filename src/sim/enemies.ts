@@ -58,8 +58,6 @@ export class Enemies {
   readonly serial: Int32Array;
   /** Steps a cutpurse has been fleeing with its loot (0 = not fleeing). */
   readonly flee: Int32Array;
-  /** 1 while it digs its way through the rock toward the band (it opens the tiles it passes). */
-  readonly digging: Uint8Array;
   /** Loot a cutpurse carries off, per resource (capacity × RESOURCE_COUNT). */
   readonly loot: Int32Array;
   /** Enemies spawned so far. */
@@ -79,7 +77,6 @@ export class Enemies {
     this.hitStep = new Int32Array(capacity);
     this.serial = new Int32Array(capacity);
     this.flee = new Int32Array(capacity);
-    this.digging = new Uint8Array(capacity);
     this.loot = new Int32Array(capacity * RESOURCE_COUNT);
   }
 
@@ -97,7 +94,6 @@ export class Enemies {
     this.hitStep[i] = -1;
     this.serial[i] = this.spawned++;
     this.flee[i] = 0;
-    this.digging[i] = 0;
     this.loot.fill(0, i * RESOURCE_COUNT, (i + 1) * RESOURCE_COUNT);
     return i;
   }
@@ -118,7 +114,6 @@ export class Enemies {
     this.hitStep[i] = this.hitStep[last] ?? -1;
     this.serial[i] = this.serial[last] ?? 0;
     this.flee[i] = this.flee[last] ?? 0;
-    this.digging[i] = this.digging[last] ?? 0;
     this.loot.copyWithin(i * RESOURCE_COUNT, last * RESOURCE_COUNT, (last + 1) * RESOURCE_COUNT);
   }
 }

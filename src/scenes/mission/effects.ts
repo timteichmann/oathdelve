@@ -4,8 +4,8 @@
 // Turns what happens in the mine into particles: chips flying from the
 // rock at every pick strike and a dusty burst when it breaks, sparks where
 // blows land, goo and smoke when enemies die, rubble where enemies burrow
-// out and dust where diggers work through the rock, a glow when a lost
-// dwarf joins, and embers rising from the fire by the shaft.
+// out, bursts where bombs land, and embers rising from the fire by the
+// shaft.
 
 import { FIRE_AT } from "../../art/camp.ts";
 import { TILE_PX } from "../../art/terrain.ts";
@@ -151,14 +151,8 @@ export class MissionEffects {
       this.footstep(x, y);
     }
     const { enemies } = world;
-    // Diggers in the rock throw up dust where they work.
-    for (let i = 0; i < enemies.count; i++) {
-      if (enemies.digging[i] !== 1 || (step + (enemies.serial[i] ?? 0) * 7) % 12 !== 0) continue;
-      p.burst(2, Mode.Puff, [DUST], (enemies.x[i] ?? 0) * TILE_PX, (enemies.y[i] ?? 0) * TILE_PX, 5, 0.3, 0.05, 40, 3);
-    }
     if (enemies.count < 120) {
       for (let i = 0; i < enemies.count; i++) {
-        if (enemies.digging[i] === 1) continue;
         if ((step + (enemies.serial[i] ?? 0) * 7) % 20 !== 0) continue;
         const x = enemies.x[i] ?? 0;
         const y = enemies.y[i] ?? 0;

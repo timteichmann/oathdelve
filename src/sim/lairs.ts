@@ -90,6 +90,17 @@ export function placeLairs(world: World, count: number): void {
     }
     return true;
   };
+  /** Whether a lair of `radius` fits at (cx, cy) with one tile of rock round it, the Heartstone allowed. */
+  const freeTight = (cx: number, cy: number, radius: number): boolean => {
+    for (let y = cy - radius - 1; y <= cy + radius + 1; y++) {
+      for (let x = cx - radius - 1; x <= cx + radius + 1; x++) {
+        if (x < 2 || y < 2 || x >= map.width - 2 || y >= map.height - 2) return false;
+        const k = map.kind[map.index(x, y)];
+        if (k === Tile.Floor || k === Tile.Bedrock || k === Tile.Nest) return false;
+      }
+    }
+    return true;
+  };
   const carve = (cx: number, cy: number, rx: number, ry: number): void => {
     const tiles: number[] = [];
     for (let y = cy - ry; y <= cy + ry; y++) {
@@ -112,8 +123,8 @@ export function placeLairs(world: World, count: number): void {
   const tryLair = (pick: () => [number, number]): boolean => {
     for (let tries = 0; tries < 300; tries++) {
       const [cx, cy] = pick();
-      const rx = 1 + rng.int(2);
-      const ry = 1 + rng.int(2);
+      const rx = 2 + rng.int(2);
+      const ry = 2 + rng.int(2);
       if (!free(cx, cy, rx, ry)) continue;
       carve(cx, cy, rx, ry);
       return true;
@@ -134,7 +145,8 @@ export function placeLairs(world: World, count: number): void {
         const d = (start + k) % 4;
         const cx = hx + (RING_X[d] ?? 0) * (pass === 0 ? GUARD_OFFSET : 2);
         const cy = hy + (RING_Y[d] ?? 0) * (pass === 0 ? GUARD_OFFSET : 2);
-        const fits = pass < 2 ? free(cx, cy, radius, radius, true) : cx - radius >= 2 && cy - radius >= 2 && cx + radius < map.width - 2 && cy + radius < map.height - 2;
+        // The last try asks for less rock round it, but never touches open ground.
+        const fits = pass < 2 ? free(cx, cy, radius, radius, true) : freeTight(cx, cy, radius);
         if (!fits) continue;
         carve(cx, cy, radius, radius);
         guard = lairs[lairs.length - 1];

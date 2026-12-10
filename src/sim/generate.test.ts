@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
+import { UNREACHABLE } from "./flow.ts";
 import { generateMine, ORE_TIERS } from "./generate.ts";
 import { Tile } from "./tilemap.ts";
 import { World } from "./world.ts";
@@ -17,7 +18,7 @@ describe("generateMine", () => {
     expect(Array.from(mine(8).world.map.kind)).not.toEqual(Array.from(mine(7).world.map.kind));
   });
 
-  it("keeps a bedrock border and an open cave round the shaft, and nothing else open but lairs", () => {
+  it("keeps a bedrock border; all open ground but the lairs joins the shaft's cave, and reaches far out", () => {
     for (let seed = 1; seed <= 10; seed++) {
       const { world, layout } = mine(seed);
       const { map } = world;
@@ -26,11 +27,32 @@ describe("generateMine", () => {
         expect(map.kind[map.index(x, map.height - 1)]).toBe(Tile.Bedrock);
       }
       expect(map.isOpen(layout.campX, layout.campY)).toBe(true);
-      const sealed = new Set(world.lairs.flatMap((l) => l.tiles));
+      const lairs = new Set(world.lairs.flatMap((l) => l.tiles));
+      let far = 0;
       for (let i = 0; i < map.kind.length; i++) {
         if (map.kind[i] !== Tile.Floor) continue;
-        const near = world.campDistance(i % map.width, Math.floor(i / map.width)) <= 6;
-        expect(near || sealed.has(i), `seed ${seed} tile ${i}`).toBe(true);
+        const x = i % map.width;
+        const y = Math.floor(i / map.width);
+        if (lairs.has(i)) {
+          expect(world.flow.distance[i], `seed ${seed}: lair tile ${i} open to the shaft`).toBe(UNREACHABLE);
+          continue;
+        }
+        expect(world.flow.distance[i], `seed ${seed}: tile ${i} cut off`).not.toBe(UNREACHABLE);
+        if (world.campDistance(x, y) > 20) far++;
+      }
+      expect(far, `seed ${seed}`).toBeGreaterThan(30);
+    }
+  });
+
+  it("keeps the caverns and tunnels well clear of the Heartstone", () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const { world } = mine(seed);
+      const w = world.map.width;
+      const hx = world.heart % w;
+      const hy = Math.floor(world.heart / w);
+      for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+        const i = world.map.index(hx + dx, hy + dy);
+        if (world.map.kind[i] === Tile.Floor) expect(world.flow.distance[i], `seed ${seed}`).toBe(UNREACHABLE);
       }
     }
   });

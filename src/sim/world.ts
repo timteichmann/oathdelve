@@ -8,8 +8,8 @@
 //
 // The player steers a band of dwarves (band.ts) from the shaft out into
 // the rock. Digging and time raise the danger, and the danger brings the
-// deep's creatures burrowing out of the rock round the band, faster and
-// faster until it is overrun. Lairs (lairs.ts) release many more when a
+// deep's creatures out of the walls round the band, faster and faster
+// until it is overrun. Lairs (lairs.ts) release many more when a
 // tunnel breaks in. The dive is won by breaking the Heartstone free and
 // bringing it to the shaft; leaving early keeps half the loot, and a band
 // that falls keeps nothing.
@@ -23,7 +23,7 @@ import { Enemies, Enemy, ENEMY_KINDS } from "./enemies.ts";
 import { Events, SimEvent } from "./events.ts";
 import { FLOW_DX, FLOW_DY, FlowField, UNREACHABLE } from "./flow.ts";
 import { SpatialGrid } from "./grid.ts";
-import { breakable, caveIns, wading } from "./hazards.ts";
+import { caveIns, wading } from "./hazards.ts";
 import { decide, FIRST_INCIDENT, maybeIncident } from "./incidents.ts";
 import { asleep, type Lair, updateLairs, wakeLairs } from "./lairs.ts";
 import { baseMods, type Mods } from "./mods.ts";
@@ -57,16 +57,6 @@ export const SPAWN_BASE = 0.4;
 export const SPAWN_THREAT = 150;
 const NEAR_SPAWN = 6;
 const FAR_SPAWN = 13;
-/**
- * Diggers: the share of burrowers that come through the rock instead of
- * out of a tunnel wall: they start BURROW_NEAR to BURROW_FAR tiles from
- * the leader (straight line) and dig toward the band at BURROW_SPEED,
- * opening a tunnel of their own, so the band is beset from all sides.
- */
-export const DIGGERS = 0.6;
-const BURROW_NEAR = 3;
-const BURROW_FAR = 8;
-const BURROW_SPEED = 1.2;
 /** While the Heartstone is struck (and for HEART_RING steps after each blow) and while it is carried, burrowers come SURGE times as fast. */
 export const SURGE = 3;
 const HEART_RING = 60;
@@ -355,7 +345,6 @@ export class World {
     updateBand(this);
     this.burrow();
     this.moveEnemies();
-    this.tunnel();
     this.strike();
     updateWeapons(this);
     this.settle();
@@ -412,11 +401,10 @@ export class World {
     this.spawnDebt = Math.min(8, this.spawnDebt + rate / STEPS_PER_SECOND);
     if (this.spawnDebt < 1) return;
     let awake = 0;
-    for (let e = 0; e < this.enemies.count; e++) if (!asleep(this, e) || this.enemies.digging[e] === 1) awake++;
+    for (let e = 0; e < this.enemies.count; e++) if (!asleep(this, e)) awake++;
     while (this.spawnDebt >= 1 && awake < MAX_AWAKE) {
       this.spawnDebt--;
-      const out = this.leader >= 0 && this.rng.chance(DIGGERS) ? this.dig() || this.burrowOne() : this.burrowOne();
-      if (!out) break;
+      if (!this.burrowOne()) break;
       awake++;
     }
   }
@@ -442,92 +430,20 @@ export class World {
         const along = rng.range(0.25, 0.75);
         const ex = tx + (face === 0 ? 0.8 : face === 1 ? 0.2 : along);
         const ey = ty + (face === 2 ? 0.8 : face === 3 ? 0.2 : along);
-        return this.emerge(ex, ey, false);
+        return this.emerge(ex, ey);
       }
     }
     return false;
   }
 
-  /** A burrower comes out at (x, y), digging its way or walking. Returns false if the pool is full. */
-  private emerge(x: number, y: number, digging: boolean): boolean {
+  /** A burrower comes out of the rock at (x, y). Returns false if the pool is full. */
+  private emerge(x: number, y: number): boolean {
     const kind = this.creature(this.rng);
     const e = this.enemies.spawn(x, y, kind, Math.round((ENEMY_KINDS[kind]?.hp ?? 1) * this.enemyHp * this.fury()));
     if (e < 0) return false;
-    this.enemies.digging[e] = digging ? 1 : 0;
     this.metKinds |= 1 << kind;
     this.events.push(SimEvent.Emerge, x, y, kind);
     return true;
-  }
-
-  /** A digger in the rock round the leader: plain rock or ore, not by a lair, the Heartstone or a vault. */
-  private dig(): boolean {
-    const { band, map, rng } = this;
-    const lead = this.leader;
-    const lx = band.x[lead] ?? 0;
-    const ly = band.y[lead] ?? 0;
-    for (let tries = 0; tries < 16; tries++) {
-      const tx = Math.floor(lx) + rng.int(2 * BURROW_FAR + 1) - BURROW_FAR;
-      const ty = Math.floor(ly) + rng.int(2 * BURROW_FAR + 1) - BURROW_FAR;
-      const dx = tx + 0.5 - lx;
-      const dy = ty + 0.5 - ly;
-      const d2 = dx * dx + dy * dy;
-      if (d2 < BURROW_NEAR * BURROW_NEAR || d2 > BURROW_FAR * BURROW_FAR || !map.inside(tx, ty) || !breakable(map.kind[map.index(tx, ty)] ?? 0)) continue;
-      if (this.nearSpecial(tx, ty)) continue;
-      return this.emerge(tx + 0.5, ty + 0.5, true);
-    }
-    return false;
-  }
-
-  /** Whether tile (x, y) touches a lair, the Heartstone, a vault or a lost dwarf's hollow (diggers keep clear of them). */
-  private nearSpecial(x: number, y: number): boolean {
-    const { map } = this;
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (!map.inside(x + dx, y + dy)) return true;
-        const i = map.index(x + dx, y + dy);
-        const k = map.kind[i];
-        if (k === Tile.Heartstone || k === Tile.Vault || k === Tile.Nest || k === Tile.Bedrock) return true;
-        if (k === Tile.Floor && this.flow.distance[i] === UNREACHABLE) return true;
-      }
-    }
-    return false;
-  }
-
-  /** Diggers work their way straight at the nearest dwarf, opening the rock as they go; once in the open they walk. */
-  private tunnel(): void {
-    const { enemies, map } = this;
-    for (let i = 0; i < enemies.count; i++) {
-      if (enemies.digging[i] !== 1) continue;
-      const x = enemies.x[i] ?? 0;
-      const y = enemies.y[i] ?? 0;
-      const [prey] = this.nearestDwarf(x, y);
-      if (prey < 0) continue;
-      const gx = (this.band.x[prey] ?? 0) - x;
-      const gy = (this.band.y[prey] ?? 0) - y;
-      const len = Math.sqrt(gx * gx + gy * gy);
-      if (len < 1e-9) continue;
-      const step = (BURROW_SPEED * (ENEMY_KINDS[enemies.kind[i] ?? 0]?.speed ?? 1)) / 1.6 / STEPS_PER_SECOND;
-      const nx = x + (gx / len) * step;
-      const ny = y + (gy / len) * step;
-      const tx = Math.floor(nx);
-      const ty = Math.floor(ny);
-      if (!map.isOpen(tx, ty)) {
-        // The way on is rock it can break, or it gives up digging and walks.
-        if (!breakable(map.kind[map.index(tx, ty)] ?? 0) || this.nearSpecial(tx, ty)) {
-          enemies.digging[i] = 0;
-          continue;
-        }
-        map.mine(tx, ty, 0xffff);
-      }
-      enemies.prevX[i] = x;
-      enemies.prevY[i] = y;
-      enemies.x[i] = nx;
-      enemies.y[i] = ny;
-      enemies.vx[i] = (gx / len) * step * STEPS_PER_SECOND;
-      enemies.vy[i] = (gy / len) * step * STEPS_PER_SECOND;
-      // Broken through into the band's tunnels: from here on it walks.
-      if (map.isOpen(tx, ty) && this.flow.at(tx, ty) !== UNREACHABLE && this.flow.at(tx, ty) <= 20) enemies.digging[i] = 0;
-    }
   }
 
   /** The deep's fury now: the multiplier on new enemies' hit points. */
@@ -574,12 +490,6 @@ export class World {
     const lead = this.leader;
     // Pass 1: every velocity from the positions of the previous step, so the order of enemies does not matter.
     for (let i = 0; i < n; i++) {
-      if (enemies.digging[i] === 1) {
-        // Diggers move on their own (see tunnel).
-        this.nextVx[i] = 0;
-        this.nextVy[i] = 0;
-        continue;
-      }
       const x = enemies.x[i] ?? 0;
       const y = enemies.y[i] ?? 0;
       let dvx = 0;
@@ -643,7 +553,6 @@ export class World {
     }
     // Pass 2: move, sliding along rock instead of entering it.
     for (let i = 0; i < n; i++) {
-      if (enemies.digging[i] === 1) continue;
       const vx = this.nextVx[i] ?? 0;
       const vy = this.nextVy[i] ?? 0;
       enemies.vx[i] = vx;

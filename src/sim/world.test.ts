@@ -113,20 +113,28 @@ describe("enemies", () => {
     expect(world.stock[Resource.Gold]).toBe(20);
   });
 
-  it("diggers come through the rock toward the band and open a tunnel", () => {
+  it("come out of walls near the band, never out of open ground or through the rock", () => {
     const { world } = startMission(SETUP, false, false);
     world.enqueue({ kind: "muster", boon: 0 });
     world.threat = 600;
-    const open = (): number => world.map.kind.reduce((n, k) => n + (k === Tile.Floor ? 1 : 0), 0);
     world.update();
-    const before = open();
-    let diggers = 0;
+    const rock = world.map.kind.reduce((n, k) => n + (k === Tile.Floor ? 0 : 1), 0);
+    let emerged = 0;
     for (let s = 0; s < 10 * STEPS_PER_SECOND; s++) {
       world.update();
-      for (let e = 0; e < world.enemies.count; e++) if (world.enemies.digging[e] === 1) diggers++;
+      for (let k = 0; k < world.events.count; k++) {
+        if (world.events.kind[k] !== SimEvent.Emerge) continue;
+        emerged++;
+        const x = Math.floor(world.events.x[k] ?? 0);
+        const y = Math.floor(world.events.y[k] ?? 0);
+        expect(world.map.isOpen(x, y)).toBe(true);
+        const byWall = !world.map.isOpen(x + 1, y) || !world.map.isOpen(x - 1, y) || !world.map.isOpen(x, y + 1) || !world.map.isOpen(x, y - 1);
+        expect(byWall).toBe(true);
+      }
     }
-    expect(diggers).toBeGreaterThan(0);
-    expect(open()).toBeGreaterThan(before);
+    expect(emerged).toBeGreaterThan(5);
+    // Only the band digs: whatever opened, the band broke.
+    expect(world.map.kind.reduce((n, k) => n + (k === Tile.Floor ? 0 : 1), 0)).toBe(rock - world.minedTiles);
   });
 });
 
