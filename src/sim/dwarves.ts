@@ -145,6 +145,14 @@ export class Dwarves {
   readonly maxHp: Int32Array;
   /** Steps until a delver can strike back again. */
   readonly strike: Int32Array;
+  /** Each dwarf's own numbers (trait and rank): multipliers on speed and pick, extra bag units and blow damage. */
+  readonly speed: Float64Array;
+  readonly power: Float64Array;
+  readonly bagBonus: Int32Array;
+  readonly blow: Int32Array;
+  /** What each dwarf did this dive: units put in its bag, and enemies it killed. */
+  readonly units: Int32Array;
+  readonly kills: Int32Array;
 
   constructor(capacity: number) {
     this.capacity = capacity;
@@ -166,6 +174,12 @@ export class Dwarves {
     this.hp = new Int32Array(capacity);
     this.maxHp = new Int32Array(capacity);
     this.strike = new Int32Array(capacity);
+    this.speed = new Float64Array(capacity).fill(1);
+    this.power = new Float64Array(capacity).fill(1);
+    this.bagBonus = new Int32Array(capacity);
+    this.blow = new Int32Array(capacity);
+    this.units = new Int32Array(capacity);
+    this.kills = new Int32Array(capacity);
   }
 
   spawn(x: number, y: number): number {
@@ -352,7 +366,6 @@ function nearCamp(world: World, i: number): boolean {
  */
 export function delversStrike(world: World): void {
   const { dwarves, enemies, mods } = world;
-  const blow = Math.max(1, Math.round(guardBlow(mods) * DELVER_SHARE));
   for (let i = 0; i < dwarves.count; i++) {
     const state = dwarves.state[i];
     if (state === DwarfState.Guard || state === DwarfState.Home || state === DwarfState.Dead) continue;
@@ -380,7 +393,8 @@ export function delversStrike(world: World): void {
     if (best < 0) continue;
     dwarves.strike[i] = DELVER_RELOAD;
     world.events.push(SimEvent.Strike, x, y, i);
-    damageEnemy(world, best, blow);
+    const blow = Math.max(1, Math.round((guardBlow(mods) + (dwarves.blow[i] ?? 0)) * DELVER_SHARE));
+    if (damageEnemy(world, best, blow)) dwarves.kills[i] = (dwarves.kills[i] ?? 0) + 1;
   }
 }
 
@@ -465,7 +479,7 @@ export function guardsStrike(world: World): void {
     dwarves.vx[i] = (enemies.x[best] ?? 0) - x;
     dwarves.cooldown[i] = Math.max(1, Math.round(GUARD_RELOAD * mods.guardReload));
     world.events.push(SimEvent.Strike, x, y, i);
-    damageEnemy(world, best, guardBlow(mods) * surge(world));
+    if (damageEnemy(world, best, Math.max(1, guardBlow(mods) + (dwarves.blow[i] ?? 0)) * surge(world))) dwarves.kills[i] = (dwarves.kills[i] ?? 0) + 1;
   }
 }
 
@@ -489,7 +503,7 @@ export function chooseWork(world: World, i: number): boolean {
   const w = map.width;
   const here = map.index(Math.floor(dwarves.x[i] ?? 0), Math.floor(dwarves.y[i] ?? 0));
   const { mods } = world;
-  const speed = DWARF_SPEED * mods.dwarfSpeed;
+  const speed = DWARF_SPEED * mods.dwarfSpeed * (dwarves.speed[i] ?? 1);
   const prospector = dwarves.prospecting[i] === 1;
   paths.search(here, SEARCH_COST + mods.searchCost);
   let bestScore = 0;
@@ -518,7 +532,7 @@ export function chooseWork(world: World, i: number): boolean {
       const reward = prospector
         ? value + EXPLORE_BONUS * distance + PROSPECT_VAULT * vaultPull(world, rx, ry)
         : value + EXPLORE_BONUS * distance + vaultPull(world, rx, ry) + heartPull(world, rx, ry);
-      const mineSeconds = (map.hp[rock] ?? 0) / minePower(world, map.kind[rock] ?? 0) / 60;
+      const mineSeconds = (map.hp[rock] ?? 0) / minePower(world, map.kind[rock] ?? 0, i) / 60;
       const score = reward / (walkSeconds + mineSeconds + 1);
       // Strictly better only: ties keep the earlier (cheaper) candidate.
       if (score > bestScore) {
@@ -561,10 +575,10 @@ function heartPull(world: World, x: number, y: number): number {
   return closer > 0 ? HEART_PULL * world.mods.heartPull * closer : 0;
 }
 
-/** Damage per step a dwarf deals to a tile of this kind. */
-export function minePower(world: World, kind: number): number {
+/** Damage per step dwarf i (or a plain dwarf, without i) deals to a tile of this kind. */
+export function minePower(world: World, kind: number, i = -1): number {
   const { mods } = world;
-  return MINE_POWER * mods.minePower * (isOre(kind) ? mods.orePower : 1);
+  return MINE_POWER * mods.minePower * (isOre(kind) ? mods.orePower : 1) * (i >= 0 ? (world.dwarves.power[i] ?? 1) : 1);
 }
 
 /** Moves dwarf i toward (tx, ty); returns true on arrival. */
@@ -575,7 +589,7 @@ function moveToward(world: World, i: number, tx: number, ty: number): boolean {
   const dx = tx - x;
   const dy = ty - y;
   const length = Math.sqrt(dx * dx + dy * dy);
-  const speed = DWARF_SPEED * world.mods.dwarfSpeed * (i === world.heartCarrier ? world.mods.carrySpeed : 1) * wading(world, x, y);
+  const speed = DWARF_SPEED * world.mods.dwarfSpeed * (dwarves.speed[i] ?? 1) * (i === world.heartCarrier ? world.mods.carrySpeed : 1) * wading(world, x, y);
   const step = speed * DT;
   if (length <= step) {
     dwarves.x[i] = tx;
@@ -641,7 +655,7 @@ function mine(world: World, i: number): void {
     hurtDwarf(world, i, 1);
     if (dwarves.state[i] !== DwarfState.Mine) return;
   }
-  if (!map.mine(tx, ty, minePower(world, kind))) return;
+  if (!map.mine(tx, ty, minePower(world, kind, i))) return;
   release(world, i);
   world.events.push(SimEvent.Break, tx + 0.5, ty + 0.5, kind);
   world.minedTiles++;
@@ -675,7 +689,7 @@ function mine(world: World, i: number): void {
       break;
     }
   }
-  const capacity = bagCapacity(world.mods);
+  const capacity = Math.max(2, bagCapacity(world.mods) + (dwarves.bagBonus[i] ?? 0));
   dwarves.state[i] = (dwarves.bagCount[i] ?? 0) >= capacity ? DwarfState.Return : DwarfState.Idle;
 }
 
@@ -715,6 +729,7 @@ function collect(world: World, i: number, kind: number, x: number, y: number): v
   if (mods.luckyChance > 0 && kind !== Tile.Vault && rng.chance(mods.luckyChance)) units *= 2;
   dwarves.bag[i * RESOURCE_COUNT + found.resource] = (dwarves.bag[i * RESOURCE_COUNT + found.resource] ?? 0) + units;
   dwarves.bagCount[i] = (dwarves.bagCount[i] ?? 0) + units;
+  dwarves.units[i] = (dwarves.units[i] ?? 0) + units;
   world.unitsMined += units;
   world.gainXp(found.xp * mods.xp);
   if (!mods.stillness) world.threat += found.threat * mods.threat;

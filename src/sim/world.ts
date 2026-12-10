@@ -832,6 +832,8 @@ export class World {
     const status = ["running", "recalling", "won", "retreated", "failed"].indexOf(this.status);
     mix(this.dwarves.prospecting.subarray(0, d));
     mix(new Uint8Array(this.dwarves.hp.buffer, 0, d * 4));
+    mix(new Uint8Array(this.dwarves.speed.buffer, 0, d * 8));
+    mix(new Uint8Array(this.dwarves.power.buffer, 0, d * 8));
     mix(new Uint8Array(new Uint32Array([status, this.guards, this.prospectors, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles, this.rallyUntil, this.rallyReady, this.blasts, this.wakeLeft]).buffer));
     mix(new Uint8Array(this.bought.buffer));
     mix(new Uint8Array(new Int32Array([this.incident, this.nextIncident, this.incidentRng.state, ...this.seen, ...this.decisions]).buffer));

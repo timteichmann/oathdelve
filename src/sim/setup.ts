@@ -6,7 +6,9 @@
 
 import { biomeOf } from "./biomes.ts";
 import { depthRules } from "./depths.ts";
+import { DWARF_HP } from "./dwarves.ts";
 import { sowHazards } from "./hazards.ts";
+import { boostOf, traitById } from "./traits.ts";
 import { generateMine, type MineLayout } from "./generate.ts";
 import { runeById, runeStrength } from "./runes.ts";
 import { World } from "./world.ts";
@@ -22,6 +24,19 @@ export interface MissionSetup {
   readonly smelter: number;
   /** Runes in the loadout, with their ranks. */
   readonly runes: readonly { readonly id: string; readonly rank: number }[];
+  /**
+   * The named dwarves going down, in order (the first `dwarves` of them):
+   * their traits and ranks. Without it, every dwarf is plain. Their look
+   * and name only matter to the screen.
+   */
+  readonly crew?: readonly CrewMember[];
+}
+
+export interface CrewMember {
+  readonly trait: string;
+  readonly rank: number;
+  readonly look?: number;
+  readonly name?: string;
 }
 
 export const MAP_WIDTH = 64;
@@ -55,6 +70,16 @@ export function startMission(setup: MissionSetup, offers = true, incidents = off
   const layout = generateMine(world, undefined, rules.veins);
   sowHazards(world);
   world.spawnDwarves(setup.dwarves);
+  setup.crew?.slice(0, setup.dwarves).forEach((member, i) => {
+    const boost = boostOf(member.trait, member.rank);
+    const { dwarves } = world;
+    dwarves.speed[i] = boost.speed;
+    dwarves.power[i] = boost.power;
+    dwarves.bagBonus[i] = boost.bag;
+    dwarves.blow[i] = boost.blow;
+    dwarves.maxHp[i] = dwarves.hp[i] = Math.max(5, DWARF_HP + boost.hp);
+    traitById(member.trait)?.troop?.(world);
+  });
   world.campMaxHp += HALL_HP * Math.max(0, setup.hall - 1);
   world.mods.minePower *= 1 + SMITHY_MINING * setup.smithy;
   world.mods.orePower *= 1 + SMITHY_ORE * setup.smithy;
