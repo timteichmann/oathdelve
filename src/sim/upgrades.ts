@@ -6,6 +6,10 @@
 // world (mostly on world.mods). Names and texts live in the language files
 // under upgrade.<id>.name / .text.
 //
+// Every card has a tag (UPGRADE_TAGS) naming the build it feeds, shown on
+// the card. Keystones change a rule of the dive instead of a number; they
+// are rare, come once, and each favours a build.
+//
 // Offers come from their own random stream (world.choiceRng), so looking
 // at cards never changes anything else in the simulation.
 
@@ -26,6 +30,8 @@ export interface Upgrade {
   readonly rune?: string;
   /** It makes one thing worse, too (shown as its own line: upgrade.<id>.cost). */
   readonly drawback?: boolean;
+  /** It changes a rule of the dive rather than a number (shown as a keystone). */
+  readonly keystone?: boolean;
   readonly apply: (world: World) => void;
 }
 
@@ -154,6 +160,35 @@ export const UPGRADES: readonly Upgrade[] = [
   }),
   trade("bloodOath", Rarity.Uncommon, 1, (m) => void ((m.xp *= 1.5), (m.campArmor -= 0.25))),
   trade("warPaint", Rarity.Uncommon, 2, (m) => void ((m.trophyBonus += 2), (m.threat *= 1.35))),
+  // Keystones: one rule changed, once a dive.
+  { id: "militia", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.militia = true) },
+  { id: "ricochet", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.ricochet = true) },
+  { id: "lastStand", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.lastStand = true) },
+  {
+    id: "shoulders",
+    rarity: Rarity.Rare,
+    max: 1,
+    keystone: true,
+    apply: (w) => {
+      w.mods.carrySpeed = 1;
+      w.wakeFactor *= 0.7;
+    },
+  },
+  { id: "echoPicks", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.echo = 0.3) },
+  { id: "gildedBolts", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.gildedBolts = 15) },
+  { id: "trophyWalls", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.trophyWalls = 5) },
+  { id: "guild", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.guild = 2) },
+  {
+    id: "stillness",
+    rarity: Rarity.Legendary,
+    max: 1,
+    keystone: true,
+    drawback: true,
+    apply: (w) => {
+      w.mods.stillness = true;
+      w.stirs *= 1.25;
+    },
+  },
   // Cards that only runes bring.
   {
     id: "runicBolts",
@@ -177,6 +212,27 @@ export const UPGRADES: readonly Upgrade[] = [
   { id: "hearthFire", rarity: Rarity.Uncommon, max: 3, rune: "othala", apply: (w) => void (w.mods.coalHeal += 1) },
   { id: "treasureMap", rarity: Rarity.Rare, max: 1, rune: "fehu", apply: (w) => void (w.mods.goldUnits += 3) },
 ];
+
+/** Builds a card can feed; names in the language files under tag.<tag>. */
+export const TAGS = ["mining", "haul", "camp", "bolts", "guards", "loot", "noise", "luck"] as const;
+export type Tag = (typeof TAGS)[number];
+
+/** The tag of every card, by id. */
+export const UPGRADE_TAGS: Readonly<Record<string, Tag>> = {
+  sharpPicks: "mining", oreBreakers: "mining", bigSacks: "haul", sturdyBoots: "haul", oreSense: "mining", prospector: "loot",
+  goldFever: "loot", gemCutter: "loot", luckyStrike: "loot", chainMining: "mining", scholars: "luck", newRecruit: "mining",
+  overtime: "mining", quietPicks: "noise", loudAndProud: "loot", alarmBell: "noise", palisade: "camp", mending: "camp",
+  spikedWalls: "camp", tarPits: "camp", coalStove: "camp", stoneWalls: "camp", secondWind: "camp", heartyMeal: "camp",
+  crankedWinches: "bolts", barbedBolts: "bolts", longerBows: "bolts", anotherBallista: "bolts", boomBolts: "bolts",
+  trophyHunters: "loot", goldenBolts: "loot", shieldWall: "guards", warHorn: "guards", longSpears: "guards", veterans: "guards",
+  heartCompass: "haul", dowsingRod: "loot", fourLeafClover: "luck", quickLearner: "luck", packMules: "haul", lightLoads: "haul",
+  blastingPowder: "mining", quietFeet: "noise", hoarders: "loot", tunnelVision: "haul", deepGreed: "loot", meltedAxes: "bolts",
+  overdrawnWinches: "bolts", fortressMind: "bolts", berserkers: "guards", shieldBearers: "camp", ironRations: "camp",
+  bloodOath: "luck", warPaint: "guards", runicBolts: "bolts", deepDelvers: "mining", stoneskin: "camp", roadSong: "haul",
+  hearthFire: "camp", treasureMap: "loot",
+  militia: "guards", ricochet: "bolts", lastStand: "camp", shoulders: "haul", echoPicks: "mining", gildedBolts: "loot",
+  trophyWalls: "guards", guild: "loot", stillness: "noise",
+};
 
 /** Index of an upgrade by id (throws if unknown). */
 export function upgradeIndex(id: string): number {

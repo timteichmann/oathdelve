@@ -9,6 +9,7 @@ import { ENEMY_KINDS } from "./enemies.ts";
 import { SimEvent } from "./events.ts";
 import type { Mods } from "./mods.ts";
 import { Resource, RESOURCE_COUNT } from "./resources.ts";
+import { surge } from "./dwarves.ts";
 import type { World } from "./world.ts";
 
 /** Range in tiles, steps between shots, damage per hit. */
@@ -97,15 +98,15 @@ function fire(world: World, b: number, x: number, y: number): void {
   defense.shotY[s] = enemies.y[best] ?? 0;
   defense.shotStep[s] = world.step;
   world.events.push(SimEvent.Shot, x, y, b);
-  const damage = boltDamage(mods);
+  const damage = boltNow(world);
+  const tx = enemies.x[best] ?? 0;
+  const ty = enemies.y[best] ?? 0;
   if (mods.splash <= 0) {
-    damageEnemy(world, best, damage);
+    if (damageEnemy(world, best, damage) && mods.ricochet) ricochet(world, tx, ty, damage);
     return;
   }
   // Splash: enemies next to the target take a share. Damage from the
   // highest index down, so removals do not move enemies still to be hit.
-  const tx = enemies.x[best] ?? 0;
-  const ty = enemies.y[best] ?? 0;
   const near = world.grid.query(tx, ty, SPLASH_RADIUS + 0.5, enemies.x, enemies.y, defense.candidates);
   const hits: number[] = [best];
   for (let k = 0; k < near; k++) {
@@ -117,7 +118,58 @@ function fire(world: World, b: number, x: number, y: number): void {
   }
   hits.sort((a, b) => b - a);
   const splashDamage = Math.max(1, Math.floor(damage * mods.splash));
-  for (const j of hits) damageEnemy(world, j, j === best ? damage : splashDamage);
+  let killed = false;
+  for (const j of hits) {
+    const dead = damageEnemy(world, j, j === best ? damage : splashDamage);
+    if (j === best) killed = dead;
+  }
+  if (killed && mods.ricochet) ricochet(world, tx, ty, damage);
+}
+
+/** Damage of a bolt right now: with gilded bolts (gold banked) and a last stand. */
+export function boltNow(world: World): number {
+  const { mods } = world;
+  const gilded = mods.gildedBolts > 0 ? Math.min(GILDED_MAX, Math.floor((world.stock[Resource.Gold] ?? 0) / mods.gildedBolts)) : 0;
+  return (boltDamage(mods) + gilded) * surge(world);
+}
+
+/** Most extra damage gilded bolts give. */
+export const GILDED_MAX = 8;
+/** How far (tiles) a ricochet flies, and the share of the bolt's damage it keeps. */
+export const RICOCHET_RANGE = 2.5;
+export const RICOCHET_SHARE = 0.75;
+/** Most times one bolt flies on. */
+export const RICOCHET_HOPS = 4;
+
+/** A bolt that killed flies on from (x, y) to the nearest enemy in reach, and on again while it kills. */
+function ricochet(world: World, x: number, y: number, damage: number, hop = 1): void {
+  const { defense, enemies } = world;
+  const found = world.grid.query(x, y, RICOCHET_RANGE + 1, enemies.x, enemies.y, defense.candidates);
+  let best = -1;
+  let bestDistance = RICOCHET_RANGE * RICOCHET_RANGE;
+  for (let k = 0; k < found; k++) {
+    const i = defense.candidates[k] ?? 0;
+    if (i >= enemies.count) continue;
+    const dx = (enemies.x[i] ?? 0) - x;
+    const dy = (enemies.y[i] ?? 0) - y;
+    const d = dx * dx + dy * dy;
+    if (d < bestDistance || (d === bestDistance && i < best)) {
+      bestDistance = d;
+      best = i;
+    }
+  }
+  if (best < 0) return;
+  const s = defense.shotNext;
+  defense.shotNext = (s + 1) % SHOT_RING;
+  defense.shotFromX[s] = x;
+  defense.shotFromY[s] = y;
+  defense.shotX[s] = enemies.x[best] ?? 0;
+  defense.shotY[s] = enemies.y[best] ?? 0;
+  defense.shotStep[s] = world.step;
+  const nx = enemies.x[best] ?? 0;
+  const ny = enemies.y[best] ?? 0;
+  const left = Math.max(1, Math.floor(damage * RICOCHET_SHARE));
+  if (damageEnemy(world, best, left) && hop < RICOCHET_HOPS) ricochet(world, nx, ny, left, hop + 1);
 }
 
 /** Hurts enemy i; a kill drops its trophies and removes it. Returns true on a kill. */
@@ -136,6 +188,15 @@ export function damageEnemy(world: World, i: number, damage: number): boolean {
   world.events.push(SimEvent.Kill, enemies.x[i] ?? 0, enemies.y[i] ?? 0, kind);
   const trophies = (ENEMY_KINDS[kind]?.trophies ?? 0) + world.mods.trophyBonus;
   world.stock[Resource.Trophy] = (world.stock[Resource.Trophy] ?? 0) + trophies;
+  if (world.mods.trophyWalls > 0) {
+    // Trophy Walls: skulls on the palisade.
+    world.trophiesForWalls += trophies;
+    while (world.trophiesForWalls >= world.mods.trophyWalls) {
+      world.trophiesForWalls -= world.mods.trophyWalls;
+      world.campMaxHp++;
+      world.campHp++;
+    }
+  }
   if (world.mods.killGold > 0) world.stock[Resource.Gold] = (world.stock[Resource.Gold] ?? 0) + world.mods.killGold;
   // A cutpurse caught drops what it stole; it finds its way to the camp.
   for (let r = 0; r < RESOURCE_COUNT; r++) world.stock[r] = (world.stock[r] ?? 0) + (enemies.loot[i * RESOURCE_COUNT + r] ?? 0);

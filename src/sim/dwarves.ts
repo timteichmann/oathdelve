@@ -29,7 +29,7 @@ import { SimEvent } from "./events.ts";
 import { FLOW_DX, FLOW_DY } from "./flow.ts";
 import type { Mods } from "./mods.ts";
 import { isOre, Resource, RESOURCE_COUNT, unitsAt, yieldOf } from "./resources.ts";
-import { Tile } from "./tilemap.ts";
+import { hitPoints, Tile } from "./tilemap.ts";
 import type { World } from "./world.ts";
 
 export const DwarfState = {
@@ -85,7 +85,7 @@ const VAULT_REACH = 16;
 export const HEART_PULL = 40;
 /** Worth of the Heartstone's own face: once in reach, it is the job. */
 const HEART_VALUE = 400;
-/** The Heartstone is heavy: its carrier walks at this share of a dwarf's speed. */
+/** The Heartstone is heavy: its carrier walks at this share of a dwarf's speed (mods.carrySpeed). */
 export const HEART_CARRY_SPEED = 0.6;
 /** Experience and threat for breaking the Heartstone free. */
 const HEART_XP = 30;
@@ -420,6 +420,12 @@ export function guardBlow(mods: Mods): number {
   return Math.max(1, GUARD_DAMAGE + mods.guardDamage);
 }
 
+/** Last Stand: blows and bolts count double while the camp is low. */
+export const LAST_STAND = 0.5;
+export function surge(world: World): number {
+  return world.mods.lastStand && world.campHp < LAST_STAND * world.campMaxHp ? 2 : 1;
+}
+
 /** Units a dwarf's bag holds with the upgrades (never below 2). */
 export function bagCapacity(mods: Mods): number {
   return Math.max(2, BAG_CAPACITY + mods.bagCapacity);
@@ -459,7 +465,7 @@ export function guardsStrike(world: World): void {
     dwarves.vx[i] = (enemies.x[best] ?? 0) - x;
     dwarves.cooldown[i] = Math.max(1, Math.round(GUARD_RELOAD * mods.guardReload));
     world.events.push(SimEvent.Strike, x, y, i);
-    damageEnemy(world, best, guardBlow(mods));
+    damageEnemy(world, best, guardBlow(mods) * surge(world));
   }
 }
 
@@ -569,7 +575,7 @@ function moveToward(world: World, i: number, tx: number, ty: number): boolean {
   const dx = tx - x;
   const dy = ty - y;
   const length = Math.sqrt(dx * dx + dy * dy);
-  const speed = DWARF_SPEED * world.mods.dwarfSpeed * (i === world.heartCarrier ? HEART_CARRY_SPEED : 1) * wading(world, x, y);
+  const speed = DWARF_SPEED * world.mods.dwarfSpeed * (i === world.heartCarrier ? world.mods.carrySpeed : 1) * wading(world, x, y);
   const step = speed * DT;
   if (length <= step) {
     dwarves.x[i] = tx;
@@ -650,6 +656,7 @@ function mine(world: World, i: number): void {
   }
   collect(world, i, kind, tx, ty);
   afterBreak(world, kind, tx, ty);
+  if (world.mods.echo > 0) echo(world, tx, ty);
   if (dwarves.state[i] !== DwarfState.Mine) return;
   // Chain mining: the break may run on into a neighbour of the same kind.
   if (world.mods.chainChance > 0) {
@@ -672,6 +679,21 @@ function mine(world: World, i: number): void {
   dwarves.state[i] = (dwarves.bagCount[i] ?? 0) >= capacity ? DwarfState.Return : DwarfState.Idle;
 }
 
+/** Echoing Picks: a break cracks the rock round it (never vaults or the Heartstone). */
+function echo(world: World, x: number, y: number): void {
+  const { map } = world;
+  for (let f = 0; f < 4; f++) {
+    const nx = x + (FACE_X[f] ?? 0);
+    const ny = y + (FACE_Y[f] ?? 0);
+    if (!map.inside(nx, ny)) continue;
+    const kind = map.kind[map.index(nx, ny)] ?? 0;
+    if (kind === Tile.Vault || kind === Tile.Heartstone || !map.isMineable(map.index(nx, ny))) continue;
+    // Cracked, never broken: some hit points always remain.
+    const hp = map.hp[map.index(nx, ny)] ?? 0;
+    map.mine(nx, ny, Math.min(hp - 1, hitPoints(kind) * world.mods.echo));
+  }
+}
+
 /** Puts the yield of a broken tile of `kind` at (x, y) into dwarf i's bag. */
 function collect(world: World, i: number, kind: number, x: number, y: number): void {
   const found = yieldOf(kind);
@@ -684,6 +706,7 @@ function collect(world: World, i: number, kind: number, x: number, y: number): v
   if (isOre(kind) && kind !== Tile.Vault) units += mods.oreUnits;
   if (kind === Tile.Gold) units += mods.goldUnits;
   if (kind === Tile.Gem) units += mods.gemUnits;
+  if (mods.guild > 0 && dwarves.prospecting[i] && isOre(kind) && kind !== Tile.Vault) units += mods.guild;
   if (mods.yield !== 1 && kind !== Tile.Vault) {
     const exact = units * mods.yield;
     units = Math.floor(exact);
@@ -694,7 +717,7 @@ function collect(world: World, i: number, kind: number, x: number, y: number): v
   dwarves.bagCount[i] = (dwarves.bagCount[i] ?? 0) + units;
   world.unitsMined += units;
   world.gainXp(found.xp * mods.xp);
-  world.threat += found.threat * mods.threat;
+  if (!mods.stillness) world.threat += found.threat * mods.threat;
 }
 
 /** Banks dwarf i's bag at the camp, with the camp upgrades that feed on it. */

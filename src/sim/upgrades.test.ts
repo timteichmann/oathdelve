@@ -28,6 +28,8 @@ const BETTER: Readonly<Record<string, 1 | -1>> = {
   guardReload: -1,
   campMaxHp: 1,
   campHp: 1,
+  stirs: -1,
+  wakeFactor: -1,
 };
 
 /** Which of the world's numbers an upgrade made better and which worse. */
@@ -38,6 +40,8 @@ function effects(id: string): { better: string[]; worse: string[] } {
     campMaxHp: world.campMaxHp,
     campHp: world.campHp,
     dwarves: world.dwarves.count,
+    stirs: world.stirs,
+    wakeFactor: world.wakeFactor,
   });
   world.campHp = world.campMaxHp - 50;
   const before = flat();

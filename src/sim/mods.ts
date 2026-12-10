@@ -59,6 +59,21 @@ export interface Mods {
   vaultPull: number;
   /** Delvers strike any enemy in reach, not only the creature hunting them. */
   militia: boolean;
+  /** Keystones: a bolt that kills flies on to the next enemy; double blows while the camp is low; */
+  ricochet: boolean;
+  lastStand: boolean;
+  /** the Heartstone's carrier walks at this share of a dwarf's speed; */
+  carrySpeed: number;
+  /** a broken tile cracks the rock round it (share of each neighbour's hit points); */
+  echo: number;
+  /** bolts hit 1 harder per this much banked gold (0 = off); */
+  gildedBolts: number;
+  /** every this many trophies banked add a camp hit point (0 = off); */
+  trophyWalls: number;
+  /** extra ore units for prospectors; */
+  guild: number;
+  /** mining makes no noise (the deep stirs faster instead). */
+  stillness: boolean;
 }
 
 export function baseMods(): Mods {
@@ -99,5 +114,13 @@ export function baseMods(): Mods {
     heartPull: 1,
     vaultPull: 1,
     militia: false,
+    ricochet: false,
+    lastStand: false,
+    carrySpeed: 0.6,
+    echo: 0,
+    gildedBolts: 0,
+    trophyWalls: 0,
+    guild: 0,
+    stillness: false,
   };
 }

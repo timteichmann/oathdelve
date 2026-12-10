@@ -228,8 +228,9 @@ export class World {
   readonly fallen: number[] = [];
   private regenAccumulator = 0;
   private readonly offers: boolean;
-  /** Stone banked toward the next wall point (stone walls upgrade). */
+  /** Stone banked toward the next wall point (stone walls upgrade), and trophies toward the next (trophy walls). */
   stoneForWalls = 0;
+  trophiesForWalls = 0;
   /** Rises with mining noise; thresholds bring waves of enemies. */
   threat = 0;
   minedTiles = 0;

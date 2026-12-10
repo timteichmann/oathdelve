@@ -23,11 +23,11 @@ import { STEPS_PER_SECOND, type World } from "../src/sim/world.ts";
 
 /** Cards each strategy wants, best first; anything else is taken only if nothing wanted is offered. */
 export const STRATEGIES: Readonly<Record<string, readonly string[]>> = {
-  rush: ["heartCompass", "tunnelVision", "lightLoads", "newRecruit", "sharpPicks", "blastingPowder", "sturdyBoots", "overtime", "roadSong", "bigSacks", "scholars", "quietPicks", "alarmBell", "palisade"],
-  fortress: ["anotherBallista", "fortressMind", "boomBolts", "meltedAxes", "barbedBolts", "crankedWinches", "secondWind", "stoneskin", "shieldBearers", "runicBolts", "longerBows", "spikedWalls", "mending", "palisade", "tarPits", "quietFeet", "alarmBell", "quietPicks"],
-  warband: ["berserkers", "warHorn", "shieldWall", "veterans", "longSpears", "newRecruit", "warPaint", "trophyHunters", "goldenBolts", "bloodOath", "spikedWalls", "palisade", "mending", "alarmBell"],
-  greed: ["goldFever", "gemCutter", "anotherBallista", "deepDelvers", "treasureMap", "sturdyBoots", "meltedAxes", "prospector", "barbedBolts", "palisade", "ironRations", "luckyStrike", "chainMining", "dowsingRod", "mending", "crankedWinches", "oreBreakers", "alarmBell"],
-  blitz: ["bloodOath", "blastingPowder", "lightLoads", "heartCompass", "meltedAxes", "overdrawnWinches", "anotherBallista", "quickLearner", "scholars", "barbedBolts", "sharpPicks", "sturdyBoots", "palisade", "mending"],
+  rush: ["heartCompass", "tunnelVision", "lightLoads", "shoulders", "stillness", "echoPicks", "newRecruit", "sharpPicks", "blastingPowder", "sturdyBoots", "overtime", "roadSong", "bigSacks", "scholars", "quietPicks", "alarmBell", "palisade"],
+  fortress: ["anotherBallista", "fortressMind", "boomBolts", "ricochet", "lastStand", "meltedAxes", "barbedBolts", "crankedWinches", "secondWind", "stoneskin", "shieldBearers", "runicBolts", "longerBows", "spikedWalls", "mending", "palisade", "tarPits", "quietFeet", "alarmBell", "quietPicks"],
+  warband: ["berserkers", "warHorn", "shieldWall", "militia", "trophyWalls", "lastStand", "veterans", "longSpears", "newRecruit", "warPaint", "trophyHunters", "goldenBolts", "bloodOath", "spikedWalls", "palisade", "mending", "alarmBell"],
+  greed: ["goldFever", "gemCutter", "anotherBallista", "guild", "gildedBolts", "deepDelvers", "treasureMap", "sturdyBoots", "meltedAxes", "prospector", "barbedBolts", "palisade", "ironRations", "luckyStrike", "chainMining", "dowsingRod", "mending", "crankedWinches", "oreBreakers", "alarmBell"],
+  blitz: ["bloodOath", "blastingPowder", "lightLoads", "echoPicks", "shoulders", "heartCompass", "meltedAxes", "overdrawnWinches", "anotherBallista", "quickLearner", "scholars", "barbedBolts", "sharpPicks", "sturdyBoots", "palisade", "mending"],
   random: [],
 };
 
@@ -80,8 +80,9 @@ export interface Outcome {
   readonly decisions: number;
   /** Dwarves that fell. */
   readonly fallen: number;
-  /** Incidents decided. */
+  /** Incidents decided, and keystones taken. */
   readonly incidents: number;
+  readonly keystones: number;
 }
 
 function pickCard(world: World, strategy: string, rng: () => number): number {
@@ -302,6 +303,7 @@ export function play(
     kills: world.kills,
     decisions: world.log.filter((e) => e.command.kind !== "choose" && e.command.kind !== "swear" && e.command.kind !== "decide").length,
     incidents: world.decisions.length,
+    keystones: world.picks.filter((i) => UPGRADES[i]?.keystone).length,
     guards: world.step > 0 ? guardSteps / world.step : 0,
     fallen: world.fallen.length,
   };
@@ -321,6 +323,7 @@ export function summarise(outs: readonly Outcome[]): string {
     `lvl ${median(outs.map((o) => o.level))}`,
     `value ${String(median(outs.map((o) => o.value))).padStart(5)} (won ${String(median(won.map((o) => o.value))).padStart(5)})`,
     `scrolls ${(outs.reduce((n, o) => n + o.scrolls, 0) / outs.length).toFixed(1)}`,
+    `keys ${Math.round((100 * outs.filter((o) => o.keystones > 0).length) / outs.length)}%`,
     `incidents ${(outs.reduce((n, o) => n + o.incidents, 0) / outs.length).toFixed(1)}`,
     `fallen ${(outs.reduce((n, o) => n + o.fallen, 0) / outs.length).toFixed(1)}`,
     `decisions/30s ${((30 * outs.reduce((n, o) => n + o.decisions, 0)) / Math.max(1, outs.reduce((n, o) => n + o.seconds, 0))).toFixed(1)}`,
