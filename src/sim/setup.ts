@@ -42,6 +42,7 @@ export function startMission(setup: MissionSetup, offers = true): { world: World
   world.depth = setup.depth;
   world.heartDistance = rules.heartDistance;
   world.heartScrolls = rules.heartScrolls;
+  world.heartGold = rules.heartGold;
   world.enemyHp = rules.enemyHp;
   world.waveScale = rules.waveScale;
   world.stirs = rules.stirs;

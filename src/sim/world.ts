@@ -174,8 +174,9 @@ export class World {
   heartDistance = HEART_DISTANCE;
   /** The dwarf carrying the Heartstone home, or -1. */
   heartCarrier = -1;
-  /** Oath scrolls the Heartstone itself is worth when it comes home. */
+  /** Oath scrolls the Heartstone itself is worth when it comes home, and the gold of the hoard that comes with it. */
   heartScrolls = 1;
+  heartGold = 0;
   /** Dwarves to stand guard at the camp instead of mining, and to prospect instead of delving (the player's choices). */
   guards = 0;
   prospectors = 0;
@@ -317,6 +318,8 @@ export class World {
       deposit(this, i);
       this.dwarves.state[i] = DwarfState.Home;
     }
+    // The hoard that lay with the Heartstone comes up with it.
+    this.stock[Resource.Gold] = (this.stock[Resource.Gold] ?? 0) + this.heartGold;
     this.status = "won";
   }
 
