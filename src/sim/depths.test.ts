@@ -9,7 +9,7 @@ import { HEART_DISTANCE } from "./world.ts";
 describe("depths", () => {
   it("start with the plain game and only get harder and richer", () => {
     const first = depthRules(1);
-    expect(first).toMatchObject({ heartDistance: HEART_DISTANCE, enemyHp: 1, waveScale: 1, stirs: 1, yield: 1, heartScrolls: 1 });
+    expect(first).toMatchObject({ heartDistance: HEART_DISTANCE, enemyHp: 1, spawnScale: 1, stirs: 1, yield: 1, heartScrolls: 1 });
     for (let d = 2; d <= MAX_DEPTH; d++) {
       const a = depthRules(d - 1);
       const b = depthRules(d);

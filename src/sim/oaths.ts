@@ -2,30 +2,29 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Oaths: before a mission the troop swears one of three offered Oaths. An
-// Oath kept (its goal reached and everyone home by recall) is worth Oath
-// scrolls, the more the harder it was. A fallen camp breaks it.
+// Oath kept (its goal reached and the Heartstone brought up) is worth Oath
+// scrolls, the more the harder it was. A fallen band breaks it.
 
 import { Resource } from "./resources.ts";
 import type { World } from "./world.ts";
 
-export type OathGoal = "gold" | "gems" | "iron" | "waves" | "tier" | "depth" | "kills" | "tiles" | "trophies" | "nests";
+export type OathGoal = "gold" | "gems" | "iron" | "nests" | "tier" | "depth" | "kills" | "tiles" | "trophies" | "rescue" | "vaults";
 
 /** Targets per difficulty: easy, bold, reckless. Scrolls are difficulty + 1. */
 export const OATH_TARGETS: Readonly<Record<OathGoal, readonly [number, number, number]>> = {
   gold: [10, 25, 50],
   gems: [3, 8, 16],
   iron: [20, 45, 80],
-  waves: [3, 5, 8],
   tier: [2, 4, 6],
   depth: [25, 35, 45],
   kills: [25, 60, 120],
   tiles: [120, 250, 400],
   trophies: [30, 70, 140],
   nests: [1, 2, 4],
+  rescue: [1, 2, 3],
+  vaults: [1, 1, 2],
 };
-/** Goals without dig orders; with them, no waves come, so digging out nests takes that place. */
-const GOALS: readonly OathGoal[] = ["gold", "gems", "iron", "waves", "tier", "depth", "kills", "tiles", "trophies"];
-const ORDER_GOALS: readonly OathGoal[] = GOALS.map((goal) => (goal === "waves" ? "nests" : goal));
+const GOALS = Object.keys(OATH_TARGETS) as OathGoal[];
 
 export interface Oath {
   readonly goal: OathGoal;
@@ -38,7 +37,7 @@ export interface Oath {
 /** Offers three Oaths with different goals and random difficulties. */
 export function offerOaths(world: World): void {
   const rng = world.oathRng;
-  const goals = (world.orders ? ORDER_GOALS : GOALS).slice();
+  const goals = GOALS.slice();
   const offer: Oath[] = [];
   for (let k = 0; k < 3 && goals.length > 0; k++) {
     const goal = goals.splice(rng.int(goals.length), 1)[0] ?? "gold";
@@ -59,10 +58,12 @@ export function oathProgress(world: World, oath: Oath): number {
       return world.stock[Resource.Iron] ?? 0;
     case "trophies":
       return world.stock[Resource.Trophy] ?? 0;
-    case "waves":
-      return world.wave;
     case "nests":
       return world.nestsCleared;
+    case "rescue":
+      return world.rescued;
+    case "vaults":
+      return world.stock[Resource.Scroll] ?? 0;
     case "tier":
       return world.tier;
     case "depth":

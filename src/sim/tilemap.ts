@@ -44,7 +44,7 @@ const HIT_POINTS: Record<TileKind, number> = {
   [Tile.Gold]: 240,
   [Tile.Gem]: 320,
   [Tile.Vault]: 400,
-  [Tile.Heartstone]: 600,
+  [Tile.Heartstone]: 1500,
   [Tile.Spore]: 80,
   [Tile.Spring]: 120,
   [Tile.Ember]: 200,

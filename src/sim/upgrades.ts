@@ -13,6 +13,7 @@
 // Offers come from their own random stream (world.choiceRng), so looking
 // at cards never changes anything else in the simulation.
 
+import { healBand, toughen } from "./band.ts";
 import type { World } from "./world.ts";
 
 export const Rarity = { Common: 0, Uncommon: 1, Rare: 2, Legendary: 3 } as const;
@@ -35,11 +36,7 @@ export interface Upgrade {
   readonly apply: (world: World) => void;
 }
 
-const heal = (world: World, hp: number): void => {
-  world.campHp = Math.min(world.campMaxHp, world.campHp + hp);
-};
-
-/** A card with a drawback: `apply` gets the mods (and the world for the camp). */
+/** A card with a drawback: `apply` gets the mods (and the world for the band). */
 const trade = (id: string, rarity: RarityLevel, max: number, apply: (mods: World["mods"], world: World) => void): Upgrade => ({
   id,
   rarity,
@@ -49,119 +46,62 @@ const trade = (id: string, rarity: RarityLevel, max: number, apply: (mods: World
 });
 
 export const UPGRADES: readonly Upgrade[] = [
-  // Mining.
-  { id: "sharpPicks", rarity: Rarity.Common, max: 5, apply: (w) => void (w.mods.minePower *= 1.25) },
-  { id: "oreBreakers", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.orePower *= 1.5) },
-  { id: "bigSacks", rarity: Rarity.Common, max: 4, apply: (w) => void (w.mods.bagCapacity += 2) },
-  { id: "sturdyBoots", rarity: Rarity.Common, max: 4, apply: (w) => void (w.mods.dwarfSpeed *= 1.15) },
-  { id: "oreSense", rarity: Rarity.Common, max: 2, apply: (w) => void (w.mods.searchCost += 400) },
-  { id: "prospector", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.oreUnits += 1) },
-  { id: "goldFever", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.goldUnits += 3) },
-  { id: "gemCutter", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.gemUnits += 3) },
-  { id: "luckyStrike", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.luckyChance += 0.2) },
-  { id: "chainMining", rarity: Rarity.Rare, max: 2, apply: (w) => void (w.mods.chainChance += 0.25) },
-  { id: "scholars", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.xp *= 1.2) },
+  // Weapons, all of them.
+  { id: "sharpEdges", rarity: Rarity.Common, max: 5, apply: (w) => void (w.mods.damage *= 1.15) },
+  { id: "quickHands", rarity: Rarity.Common, max: 5, apply: (w) => void (w.mods.reload *= 0.88) },
+  // Blades: round the dwarf.
+  { id: "heavyBlows", rarity: Rarity.Common, max: 4, apply: (w) => void (w.mods.meleeDamage += 3) },
+  { id: "wideSwings", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.meleeReach += 0.3) },
+  // Bolts: from afar.
+  { id: "barbedBolts", rarity: Rarity.Common, max: 4, apply: (w) => void (w.mods.rangedDamage += 3) },
+  { id: "longerBows", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.rangedReach += 1) },
+  { id: "piercingBolts", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.pierce += 1) },
+  // The band: hit points, armour, mending, the march.
+  { id: "thickHide", rarity: Rarity.Common, max: 4, apply: (w) => toughen(w, 8) },
+  { id: "chainmail", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.armor += 1) },
+  { id: "mending", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.regen += 0.3) },
+  { id: "heartyMeal", rarity: Rarity.Common, max: 99, apply: (w) => healBand(w, 15) },
+  { id: "sturdyBoots", rarity: Rarity.Common, max: 4, apply: (w) => void (w.mods.speed *= 1.1) },
+  { id: "spikedArmour", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.thorns += 3) },
   {
     id: "newRecruit",
     rarity: Rarity.Uncommon,
     max: 4,
-    requires: (w) => w.dwarves.count < w.dwarves.capacity,
-    apply: (w) => w.spawnDwarves(1),
+    requires: (w) => w.band.count < w.bandMax,
+    apply: (w) => void w.reinforce(),
   },
-  {
-    id: "overtime",
-    rarity: Rarity.Common,
-    max: 3,
-    drawback: true,
-    apply: (w) => {
-      w.mods.minePower *= 1.1;
-      w.mods.dwarfSpeed *= 1.1;
-      w.mods.threat *= 1.1;
-    },
-  },
-  // Noise and danger: trade safety for loot or the other way round.
-  { id: "quietPicks", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.threat *= 0.85) },
-  {
-    id: "loudAndProud",
-    rarity: Rarity.Uncommon,
-    max: 2,
-    drawback: true,
-    apply: (w) => {
-      w.mods.threat *= 1.3;
-      w.mods.yield *= 1.3;
-    },
-  },
-  { id: "alarmBell", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.waveSpacing *= 1.12) },
-  // Camp.
-  {
-    id: "palisade",
-    rarity: Rarity.Common,
-    max: 4,
-    apply: (w) => {
-      w.campMaxHp += 25;
-      heal(w, 25);
-    },
-  },
-  { id: "mending", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.campRegen += 0.25) },
-  { id: "spikedWalls", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.spikes += 2) },
-  { id: "tarPits", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.tarSlow = Math.min(0.6, w.mods.tarSlow + 0.3)) },
-  { id: "coalStove", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.coalHeal += 1) },
-  { id: "stoneWalls", rarity: Rarity.Rare, max: 1, apply: (w) => void (w.mods.stoneWalls = true) },
-  { id: "secondWind", rarity: Rarity.Legendary, max: 1, apply: (w) => void (w.mods.secondWind += 1) },
-  { id: "heartyMeal", rarity: Rarity.Common, max: 99, apply: (w) => heal(w, 30) },
-  // Ballistas.
-  { id: "crankedWinches", rarity: Rarity.Common, max: 5, apply: (w) => void (w.mods.ballistaReload *= 0.85) },
-  { id: "barbedBolts", rarity: Rarity.Common, max: 5, apply: (w) => void (w.mods.ballistaDamage += 3) },
-  { id: "longerBows", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.ballistaRange += 1) },
-  { id: "anotherBallista", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.ballistas += 1) },
-  { id: "boomBolts", rarity: Rarity.Rare, max: 2, apply: (w) => void (w.mods.splash += 0.5) },
+  // Mining.
+  { id: "sharpPicks", rarity: Rarity.Common, max: 5, apply: (w) => void (w.mods.minePower *= 1.25) },
+  { id: "oreBreakers", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.orePower *= 1.5) },
+  { id: "chainMining", rarity: Rarity.Rare, max: 2, apply: (w) => void (w.mods.chainChance += 0.25) },
+  // Loot.
+  { id: "prospector", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.oreUnits += 1) },
+  { id: "goldFever", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.goldUnits += 3) },
+  { id: "gemCutter", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.gemUnits += 3) },
+  { id: "luckyStrike", rarity: Rarity.Uncommon, max: 3, apply: (w) => void (w.mods.luckyChance += 0.2) },
   { id: "trophyHunters", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.trophyBonus += 1) },
-  { id: "goldenBolts", rarity: Rarity.Legendary, max: 1, apply: (w) => void (w.mods.killGold += 1) },
-  // Guards.
-  { id: "shieldWall", rarity: Rarity.Common, max: 4, apply: (w) => void (w.mods.guardDamage += 3) },
-  { id: "warHorn", rarity: Rarity.Common, max: 4, apply: (w) => void (w.mods.guardReload *= 0.85) },
-  { id: "longSpears", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.guardRange += 1) },
-  {
-    id: "veterans",
-    rarity: Rarity.Rare,
-    max: 2,
-    apply: (w) => {
-      w.mods.guardDamage += 4;
-      w.mods.guardReload *= 0.8;
-    },
-  },
-  // The goal and the detours.
-  { id: "heartCompass", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.heartPull *= 1.5) },
-  { id: "dowsingRod", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.vaultPull *= 2.5) },
+  { id: "goldenTeeth", rarity: Rarity.Legendary, max: 1, apply: (w) => void (w.mods.killGold += 1) },
+  // Noise: fewer or more of the deep's creatures.
+  { id: "quietPicks", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.threat *= 0.85) },
+  { id: "alarmBell", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.broodSpacing *= 1.12) },
+  { id: "deepSleep", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.spawnSpacing *= 1.12) },
   // Luck.
+  { id: "scholars", rarity: Rarity.Common, max: 3, apply: (w) => void (w.mods.xp *= 1.2) },
   { id: "fourLeafClover", rarity: Rarity.Uncommon, max: 2, apply: (w) => void (w.mods.luck += 0.5) },
   { id: "quickLearner", rarity: Rarity.Rare, max: 1, apply: (w) => void (w.mods.extraChoices += 3) },
   // Trade-offs: one thing better, another worse. They make builds differ.
-  trade("packMules", Rarity.Common, 2, (m) => void ((m.bagCapacity += 4), (m.dwarfSpeed *= 0.75))),
-  trade("lightLoads", Rarity.Common, 2, (m) => void ((m.dwarfSpeed *= 1.3), (m.bagCapacity -= 2))),
+  trade("berserkers", Rarity.Uncommon, 2, (m, w) => void ((m.damage *= 1.4), toughen(w, -6))),
+  trade("ironRations", Rarity.Common, 2, (m, w) => void (toughen(w, 12), (m.speed *= 0.9))),
+  trade("lightLoads", Rarity.Common, 2, (m) => void ((m.speed *= 1.25), (m.armor -= 1))),
+  trade("greatAxes", Rarity.Uncommon, 2, (m) => void ((m.meleeDamage += 6), (m.reload *= 1.15))),
+  trade("overdrawnBows", Rarity.Common, 3, (m) => void ((m.reload *= 0.75), (m.rangedDamage -= 2))),
   trade("blastingPowder", Rarity.Uncommon, 2, (m) => void ((m.minePower *= 1.6), (m.threat *= 1.3))),
   trade("quietFeet", Rarity.Common, 2, (m) => void ((m.threat *= 0.7), (m.minePower *= 0.8))),
-  trade("hoarders", Rarity.Common, 2, (m) => void ((m.oreUnits += 2), (m.ballistaReload *= 1.25))),
-  trade("tunnelVision", Rarity.Uncommon, 1, (m) => void ((m.heartPull *= 2.5), (m.yield *= 0.75))),
-  trade("deepGreed", Rarity.Uncommon, 2, (m) => void ((m.goldUnits += 3), (m.gemUnits += 3), (m.waveSpacing *= 0.85))),
-  trade("meltedAxes", Rarity.Uncommon, 2, (m) => void ((m.ballistaDamage += 6), (m.guardDamage -= 6))),
-  trade("overdrawnWinches", Rarity.Common, 3, (m) => void ((m.ballistaReload *= 0.7), (m.ballistaDamage -= 3))),
-  trade("fortressMind", Rarity.Uncommon, 1, (m) => void ((m.ballistas += 1), (m.dwarfSpeed *= 0.85))),
-  trade("berserkers", Rarity.Uncommon, 2, (m, w) => {
-    m.guardDamage += 6;
-    w.campMaxHp = Math.max(10, Math.round(w.campMaxHp * 0.65));
-    w.campHp = Math.min(w.campHp, w.campMaxHp);
-  }),
-  trade("shieldBearers", Rarity.Common, 2, (m) => void ((m.campArmor = Math.min(0.6, m.campArmor + 0.2)), (m.guardReload *= 1.3))),
-  trade("ironRations", Rarity.Common, 2, (m, w) => {
-    w.campMaxHp += 40;
-    heal(w, 40);
-    m.minePower *= 0.75;
-  }),
-  trade("bloodOath", Rarity.Uncommon, 1, (m) => void ((m.xp *= 1.5), (m.campArmor -= 0.25))),
+  trade("loudAndProud", Rarity.Uncommon, 2, (m) => void ((m.threat *= 1.3), (m.yield *= 1.3))),
+  trade("deepGreed", Rarity.Uncommon, 2, (m) => void ((m.goldUnits += 3), (m.gemUnits += 3), (m.spawnSpacing *= 0.87))),
+  trade("bloodOath", Rarity.Uncommon, 1, (m) => void ((m.xp *= 1.5), (m.armor -= 1))),
   trade("warPaint", Rarity.Uncommon, 2, (m) => void ((m.trophyBonus += 2), (m.threat *= 1.35))),
   // Keystones: one rule changed, once a dive.
-  { id: "militia", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.militia = true) },
   { id: "ricochet", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.ricochet = true) },
   { id: "lastStand", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.lastStand = true) },
   {
@@ -171,13 +111,13 @@ export const UPGRADES: readonly Upgrade[] = [
     keystone: true,
     apply: (w) => {
       w.mods.carrySpeed = 1;
-      w.wakeFactor *= 0.7;
+      w.wake = Math.round(w.wake * 0.7);
     },
   },
   { id: "echoPicks", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.echo = 0.3) },
-  { id: "gildedBolts", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.gildedBolts = 15) },
-  { id: "trophyWalls", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.trophyWalls = 5) },
-  { id: "guild", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.guild = 2) },
+  { id: "gildedBlades", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.gildedBolts = 15) },
+  { id: "vampire", rarity: Rarity.Rare, max: 1, keystone: true, apply: (w) => void (w.mods.vampire = 1) },
+  { id: "secondWind", rarity: Rarity.Legendary, max: 1, keystone: true, apply: (w) => void (w.mods.secondWind += 1) },
   {
     id: "stillness",
     rarity: Rarity.Legendary,
@@ -191,68 +131,36 @@ export const UPGRADES: readonly Upgrade[] = [
   },
   // Late cards: the town opens them at its highest levels.
   { id: "mithrilPicks", rarity: Rarity.Legendary, max: 1, apply: (w) => void ((w.mods.minePower *= 1.4), (w.mods.orePower *= 1.2)) },
-  trade("greatBallista", Rarity.Rare, 1, (m) => void ((m.ballistaDamage += 8), (m.ballistaReload *= 1.2))),
-  {
-    id: "ancestorsHall",
-    rarity: Rarity.Rare,
-    max: 1,
-    apply: (w) => {
-      w.campMaxHp += 60;
-      heal(w, 60);
-      w.mods.campArmor = Math.min(0.6, w.mods.campArmor + 0.1);
-    },
-  },
-  { id: "deepMaps", rarity: Rarity.Rare, max: 1, apply: (w) => void ((w.mods.heartPull *= 1.5), (w.mods.vaultPull *= 1.5), (w.mods.searchCost += 300)) },
-  { id: "kingsAle", rarity: Rarity.Rare, max: 1, apply: (w) => void ((w.mods.dwarfSpeed *= 1.15), (w.mods.xp *= 1.2)) },
-  { id: "tunnelRails", rarity: Rarity.Rare, max: 1, apply: (w) => void ((w.mods.dwarfSpeed *= 1.1), (w.mods.bagCapacity += 2)) },
+  { id: "kingsAle", rarity: Rarity.Rare, max: 1, apply: (w) => void ((w.mods.speed *= 1.15), (w.mods.xp *= 1.2)) },
+  { id: "ancestorsShield", rarity: Rarity.Rare, max: 1, apply: (w) => void (toughen(w, 15), (w.mods.armor += 1)) },
   { id: "heartforge", rarity: Rarity.Legendary, max: 1, apply: (w) => void (w.heartScrolls += 1) },
-  { id: "dwarvenSteel", rarity: Rarity.Legendary, max: 1, apply: (w) => void ((w.mods.guardDamage += 6), (w.mods.ballistaDamage += 3)) },
+  { id: "dwarvenSteel", rarity: Rarity.Legendary, max: 1, apply: (w) => void (w.mods.damage *= 1.3) },
   { id: "oathbound", rarity: Rarity.Legendary, max: 1, apply: (w) => void ((w.mods.extraChoices += 2), (w.mods.luck += 1)) },
   // Cards that only runes bring.
-  {
-    id: "runicBolts",
-    rarity: Rarity.Rare,
-    max: 2,
-    rune: "thurisaz",
-    apply: (w) => {
-      w.mods.ballistaDamage += 6;
-      w.mods.ballistaReload *= 0.9;
-    },
-  },
+  { id: "runicEdge", rarity: Rarity.Rare, max: 2, rune: "thurisaz", apply: (w) => void ((w.mods.damage *= 1.2), (w.mods.reload *= 0.9)) },
   { id: "deepDelvers", rarity: Rarity.Legendary, max: 1, rune: "uruz", apply: (w) => void (w.mods.oreUnits += 2) },
-  {
-    id: "stoneskin",
-    rarity: Rarity.Rare,
-    max: 2,
-    rune: "berkano",
-    apply: (w) => void (w.mods.campArmor = Math.min(0.6, w.mods.campArmor + 0.25)),
-  },
-  { id: "roadSong", rarity: Rarity.Uncommon, max: 3, rune: "raido", apply: (w) => void ((w.mods.dwarfSpeed *= 1.1), (w.mods.bagCapacity += 1)) },
-  { id: "hearthFire", rarity: Rarity.Uncommon, max: 3, rune: "othala", apply: (w) => void (w.mods.coalHeal += 1) },
+  { id: "stoneskin", rarity: Rarity.Rare, max: 2, rune: "berkano", apply: (w) => void (w.mods.armor += 1) },
+  { id: "roadSong", rarity: Rarity.Uncommon, max: 3, rune: "raido", apply: (w) => void (w.mods.speed *= 1.1) },
+  { id: "hearthFire", rarity: Rarity.Uncommon, max: 3, rune: "othala", apply: (w) => void (w.mods.regen += 0.3) },
   { id: "treasureMap", rarity: Rarity.Rare, max: 1, rune: "fehu", apply: (w) => void (w.mods.goldUnits += 3) },
 ];
 
 /** Builds a card can feed; names in the language files under tag.<tag>. */
-export const TAGS = ["mining", "haul", "camp", "bolts", "guards", "loot", "noise", "luck"] as const;
+export const TAGS = ["blades", "bolts", "band", "mining", "loot", "noise", "luck"] as const;
 export type Tag = (typeof TAGS)[number];
 
 /** The tag of every card, by id. */
 export const UPGRADE_TAGS: Readonly<Record<string, Tag>> = {
-  sharpPicks: "mining", oreBreakers: "mining", bigSacks: "haul", sturdyBoots: "haul", oreSense: "mining", prospector: "loot",
-  goldFever: "loot", gemCutter: "loot", luckyStrike: "loot", chainMining: "mining", scholars: "luck", newRecruit: "mining",
-  overtime: "mining", quietPicks: "noise", loudAndProud: "loot", alarmBell: "noise", palisade: "camp", mending: "camp",
-  spikedWalls: "camp", tarPits: "camp", coalStove: "camp", stoneWalls: "camp", secondWind: "camp", heartyMeal: "camp",
-  crankedWinches: "bolts", barbedBolts: "bolts", longerBows: "bolts", anotherBallista: "bolts", boomBolts: "bolts",
-  trophyHunters: "loot", goldenBolts: "loot", shieldWall: "guards", warHorn: "guards", longSpears: "guards", veterans: "guards",
-  heartCompass: "haul", dowsingRod: "loot", fourLeafClover: "luck", quickLearner: "luck", packMules: "haul", lightLoads: "haul",
-  blastingPowder: "mining", quietFeet: "noise", hoarders: "loot", tunnelVision: "haul", deepGreed: "loot", meltedAxes: "bolts",
-  overdrawnWinches: "bolts", fortressMind: "bolts", berserkers: "guards", shieldBearers: "camp", ironRations: "camp",
-  bloodOath: "luck", warPaint: "guards", runicBolts: "bolts", deepDelvers: "mining", stoneskin: "camp", roadSong: "haul",
-  hearthFire: "camp", treasureMap: "loot",
-  militia: "guards", ricochet: "bolts", lastStand: "camp", shoulders: "haul", echoPicks: "mining", gildedBolts: "loot",
-  trophyWalls: "guards", guild: "loot", stillness: "noise",
-  tunnelRails: "haul", heartforge: "luck", mithrilPicks: "mining", greatBallista: "bolts", ancestorsHall: "camp", deepMaps: "haul", kingsAle: "haul", dwarvenSteel: "guards",
-  oathbound: "luck",
+  sharpEdges: "blades", quickHands: "blades", heavyBlows: "blades", wideSwings: "blades", greatAxes: "blades", berserkers: "blades",
+  barbedBolts: "bolts", longerBows: "bolts", piercingBolts: "bolts", overdrawnBows: "bolts", ricochet: "bolts", runicEdge: "bolts",
+  thickHide: "band", chainmail: "band", mending: "band", heartyMeal: "band", sturdyBoots: "band", spikedArmour: "band", newRecruit: "band",
+  ironRations: "band", lightLoads: "band", lastStand: "band", shoulders: "band", vampire: "band", secondWind: "band", kingsAle: "band",
+  ancestorsShield: "band", stoneskin: "band", roadSong: "band", hearthFire: "band", dwarvenSteel: "blades",
+  sharpPicks: "mining", oreBreakers: "mining", chainMining: "mining", blastingPowder: "mining", echoPicks: "mining", mithrilPicks: "mining", deepDelvers: "mining",
+  prospector: "loot", goldFever: "loot", gemCutter: "loot", luckyStrike: "loot", trophyHunters: "loot", goldenTeeth: "loot", loudAndProud: "loot",
+  deepGreed: "loot", warPaint: "loot", gildedBlades: "loot", treasureMap: "loot",
+  quietPicks: "noise", alarmBell: "noise", deepSleep: "noise", quietFeet: "noise", stillness: "noise",
+  scholars: "luck", fourLeafClover: "luck", quickLearner: "luck", bloodOath: "luck", heartforge: "luck", oathbound: "luck",
 };
 
 /** Index of an upgrade by id (throws if unknown). */

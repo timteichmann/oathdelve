@@ -138,14 +138,15 @@ export function toggleLoadout(progress: Progress, id: string): boolean {
   return true;
 }
 
-/** The next mission's setup from the town's state: the troop is the first of the roster. */
+/** The next dive's setup from the town's state: the leader is the first of the roster, the next ones wait in the rock. */
 export function missionSetup(progress: Progress): MissionSetup {
   const size = troopSize(progress);
   fillRoster(progress, size);
   return {
     seed: progress.nextSeed,
     depth: progress.dive,
-    dwarves: size,
+    dwarves: 1,
+    tavern: progress.buildings.tavern,
     crew: progress.roster.slice(0, size).map((d) => ({ trait: d.trait, rank: rankOf(d.renown), look: d.look, name: d.name })),
     locked: lockedKeys(progress).filter((k) => !k.startsWith("trait:")),
     hall: progress.buildings.hall,

@@ -41,7 +41,7 @@ describe("unlocks", () => {
     const after = freshProgress();
     after.buildings.smelter = 2;
     after.depth = 2;
-    expect(newlyOpen(snapshot(young), after).map(keyOf).sort()).toEqual(["card:ricochet", "incident:shrine"]);
+    expect(newlyOpen(snapshot(young), after).map(keyOf).sort()).toEqual(["card:piercingBolts", "card:ricochet", "incident:shrine"]);
     expect(openedBy("smelter", 2).map((u) => u.id)).toEqual(["ricochet"]);
   });
 

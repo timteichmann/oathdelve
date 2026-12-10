@@ -61,40 +61,39 @@ describe("GestureTracker", () => {
   });
 });
 
-describe("GestureTracker strokes", () => {
-  function strokes() {
+describe("GestureTracker stick", () => {
+  function sticky(where: (x: number, y: number) => boolean) {
     const events: string[] = [];
     const tracker = new GestureTracker({
       tap: (x, y) => events.push(`tap ${x},${y}`),
       pan: (dx, dy) => events.push(`pan ${dx},${dy}`),
-      stroke: (phase, x, y) => events.push(`${phase} ${x},${y}`),
+      stick: (phase, x, y) => events.push(`${phase} ${x},${y}`),
+      sticks: where,
       zoom: () => 1,
     });
     return { events, tracker };
   }
 
-  it("strokes from where the finger was held once it is dragged", () => {
-    const { events, tracker } = strokes();
+  it("steers from where the finger came down, without taps or pans", () => {
+    const { events, tracker } = sticky(() => true);
     tracker.down(1, 10, 10, 0);
-    tracker.move(1, 20, 10, 300);
-    tracker.move(1, 30, 10, 320);
-    tracker.up(1, 30, 10, 400);
-    expect(events).toEqual(["start 10,10", "move 20,10", "move 30,10", "end 30,10"]);
+    tracker.move(1, 20, 10);
+    tracker.up(1, 20, 10, 50);
+    expect(events).toEqual(["start 10,10", "move 20,10", "end 20,10"]);
   });
 
-  it("pans when dragged at once", () => {
-    const { events, tracker } = strokes();
+  it("leaves fingers elsewhere to tap and pan", () => {
+    const { events, tracker } = sticky((_, y) => y > 50);
     tracker.down(1, 10, 10, 0);
-    tracker.move(1, 20, 10, 50);
-    tracker.move(1, 30, 10, 400);
-    expect(events).toEqual(["pan 10,0", "pan 10,0"]);
+    tracker.up(1, 10, 10, 50);
+    expect(events).toEqual(["tap 10,10"]);
   });
 
-  it("ends the stroke when a second finger comes", () => {
-    const { events, tracker } = strokes();
+  it("ends the stick when a second finger comes", () => {
+    const { events, tracker } = sticky(() => true);
     tracker.down(1, 10, 10, 0);
-    tracker.move(1, 20, 10, 300);
-    tracker.down(2, 50, 50, 350);
+    tracker.move(1, 20, 10);
+    tracker.down(2, 50, 50, 30);
     expect(events).toEqual(["start 10,10", "move 20,10", "end 20,10"]);
   });
 });

@@ -14,7 +14,6 @@ import { TILE_PX } from "../../art/terrain.ts";
 import type { Camera } from "../../engine/camera.ts";
 import { FLIP, SpriteSheet } from "../../engine/sprites.ts";
 import { Mode, type Particles } from "../../fx/particles.ts";
-import { DwarfState } from "../../sim/dwarves.ts";
 import type { World } from "../../sim/world.ts";
 import type { Lighting } from "./lighting.ts";
 
@@ -86,14 +85,14 @@ export class MineCritters {
 
   /** The squared distance (pixels) from (px, py) to the nearest dwarf or enemy, who is then at nearX, nearY. */
   private nearest(px: number, py: number): number {
-    const { dwarves, enemies } = this.world;
+    const { band, enemies } = this.world;
     let best = 1e9;
-    for (let i = 0; i < dwarves.count + enemies.count; i++) {
-      const dwarf = i < dwarves.count;
-      const j = dwarf ? i : i - dwarves.count;
-      if (dwarf && (dwarves.state[j] === DwarfState.Dead || dwarves.state[j] === DwarfState.Home)) continue;
-      const x = ((dwarf ? dwarves.x[j] : enemies.x[j]) ?? 0) * TILE_PX;
-      const y = ((dwarf ? dwarves.y[j] : enemies.y[j]) ?? 0) * TILE_PX;
+    for (let i = 0; i < band.count + enemies.count; i++) {
+      const dwarf = i < band.count;
+      const j = dwarf ? i : i - band.count;
+      if (dwarf && band.living[j] !== 1) continue;
+      const x = ((dwarf ? band.x[j] : enemies.x[j]) ?? 0) * TILE_PX;
+      const y = ((dwarf ? band.y[j] : enemies.y[j]) ?? 0) * TILE_PX;
       const d = (x - px) * (x - px) + (y - py) * (y - py);
       if (d < best) {
         best = d;

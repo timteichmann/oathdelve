@@ -3,180 +3,212 @@
 
 import { describe, expect, it } from "vitest";
 import { timed } from "../../tools/warn-if-slow.ts";
-import { Tile } from "./tilemap.ts";
+import { Autopilot, autoplay } from "./autopilot.ts";
+import { alive, joinBand } from "./band.ts";
+import { Enemy } from "./enemies.ts";
 import { SimEvent } from "./events.ts";
-import { generateMine } from "./generate.ts";
-import { ATTACK_DISTANCE, CAMP_HP, EMERGE_MIN_DISTANCE, STEPS_PER_SECOND, waveSize, World } from "./world.ts";
+import { asleep } from "./lairs.ts";
+import { Resource } from "./resources.ts";
+import { type MissionSetup, startMission } from "./setup.ts";
+import { Tile } from "./tilemap.ts";
+import { DANGER_TIERS, dangerTier, payoutMultiplier, spawnRate, STEPS_PER_SECOND, World, xpForLevel } from "./world.ts";
 
-const W = 48;
-const H = 80;
-const CAMP_X = 24;
-const CAMP_Y = 40;
+const SETUP: MissionSetup = { seed: 5, depth: 1, dwarves: 1, hall: 1, smithy: 0, smelter: 0, runes: [] };
 
-/** A cavern around the camp with four tunnels to the edges, swarmed by n enemies. */
-function scenario(seed: number, n: number): World {
-  const world = new World({ width: W, height: H, seed });
-  const { map, rng } = world;
-  for (let y = 1; y < H - 1; y++) {
-    for (let x = 1; x < W - 1; x++) {
-      const dx = x - CAMP_X;
-      const dy = y - CAMP_Y;
-      const cavern = dx * dx + dy * dy < 64;
-      const tunnel = (Math.abs(dx) <= 1 && y > 2) || (Math.abs(dy) <= 1 && x > 2);
-      if (cavern || tunnel) map.set(x, y, Tile.Floor);
-    }
-  }
-  world.flow.setGoals([map.index(CAMP_X, CAMP_Y)]);
-  // No waves unless a test asks for them.
-  world.nextWaveThreat = Number.POSITIVE_INFINITY;
-  for (let k = 0; k < n; k++) {
-    // Start near one of the four tunnel ends.
-    const end = rng.int(4);
-    const along = rng.range(0, 10);
-    const across = rng.range(-1, 2);
-    const x = end === 0 ? 3 + along : end === 1 ? W - 4 - along : CAMP_X + across;
-    const y = end === 2 ? 3 + along : end === 3 ? H - 4 - along : CAMP_Y + across;
-    world.enemies.spawn(x, y, 0, 10);
-  }
+/** An open hall with one dwarf at its middle; burrowers kept out unless asked for. */
+function hall(): World {
+  const world = new World({ width: 30, height: 20, seed: 9, offers: false });
+  for (let y = 1; y < 19; y++) for (let x = 1; x < 29; x++) world.map.set(x, y, Tile.Floor);
+  world.campX = 15;
+  world.campY = 10;
+  joinBand(world, 15.5, 10.5);
+  world.mods.spawnSpacing = 1e9;
   return world;
 }
 
-function runSteps(world: World, steps: number): void {
-  for (let s = 0; s < steps; s++) world.update();
+function run(world: World, seconds: number): void {
+  for (let s = 0; s < seconds * STEPS_PER_SECOND && !world.over; s++) world.update();
 }
 
-describe("World", () => {
-  it("is deterministic: the same seed gives the same state, step by step", () => {
-    const a = scenario(42, 300);
-    const b = scenario(42, 300);
-    for (let s = 0; s < 600; s++) {
-      a.update();
-      b.update();
-      if (s % 50 === 0) expect(a.hash()).toBe(b.hash());
-    }
-    expect(a.hash()).toBe(b.hash());
-    expect(scenario(43, 300).hash()).not.toBe(scenario(42, 300).hash());
+describe("the danger", () => {
+  it("counts its tiers and pays more for each", () => {
+    expect(dangerTier(0)).toBe(0);
+    expect(dangerTier(DANGER_TIERS[0] ?? 0)).toBe(1);
+    expect(dangerTier(1e9)).toBe(DANGER_TIERS.length);
+    expect(payoutMultiplier(4)).toBe(2);
   });
 
-  it("brings a crowd through the tunnels to the camp without entering rock", () => {
-    const world = scenario(1, 300);
-    world.campHp = 1e9; // this test is about walking, not about the camp falling
-    for (let s = 0; s < 120 * STEPS_PER_SECOND; s++) {
+  it("brings more burrowers the higher it gets", () => {
+    expect(spawnRate(300)).toBeGreaterThan(spawnRate(0));
+    const calm = startMission(SETUP, false, false).world;
+    const grim = startMission(SETUP, false, false).world;
+    grim.threat = 1500;
+    for (const w of [calm, grim]) {
+      w.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+      run(w, 10);
+    }
+    expect(grim.enemies.spawned - grim.lairs.length).toBeGreaterThan(calm.enemies.spawned + 20);
+  });
+
+  it("rises with time and with digging", () => {
+    const { world } = startMission(SETUP, false, false);
+    world.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+    run(world, 30);
+    const idle = world.threat;
+    expect(idle).toBeGreaterThan(0);
+    const digger = startMission(SETUP, false, false).world;
+    digger.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+    digger.enqueue({ kind: "move", x: 64, y: 0 });
+    run(digger, 30);
+    expect(digger.minedTiles).toBeGreaterThan(5);
+    expect(digger.threat).toBeGreaterThan(idle);
+  });
+});
+
+describe("enemies", () => {
+  it("hunt the band and strike a dwarf in reach once a second", () => {
+    const world = hall();
+    world.enemies.spawn(25.5, 10.5, Enemy.Goblin, 1000);
+    run(world, 8);
+    expect(world.band.hp[0]).toBeLessThan(world.band.maxHp[0] ?? 0);
+  });
+
+  it("sleep where the band's tunnels do not reach", () => {
+    const world = hall();
+    for (let y = 1; y < 19; y++) world.map.set(24, y, Tile.Rock);
+    const e = world.enemies.spawn(26.5, 10.5, Enemy.Goblin, 1000);
+    run(world, 3);
+    expect(asleep(world, e)).toBe(true);
+    expect(world.enemies.x[e]).toBeCloseTo(26.5, 0);
+  });
+
+  it("sappers burst among the band and die doing it", () => {
+    const world = hall();
+    world.enemies.spawn(18.5, 10.5, Enemy.Sapper, 1000);
+    const hp = world.band.hp[0] ?? 0;
+    let burst = false;
+    for (let s = 0; s < 5 * STEPS_PER_SECOND && !burst; s++) {
       world.update();
-      const { enemies, map } = world;
-      for (let i = 0; i < enemies.count; i++) {
-        expect(map.isOpen(Math.floor(enemies.x[i] ?? 0), Math.floor(enemies.y[i] ?? 0))).toBe(true);
-      }
+      for (let k = 0; k < world.events.count; k++) if (world.events.kind[k] === SimEvent.SapperBurst) burst = true;
     }
-    // The whole crowd has gathered around the camp (within the cavern).
-    const { enemies, flow } = world;
-    let attacking = 0;
-    for (let i = 0; i < enemies.count; i++) {
-      const d = flow.at(Math.floor(enemies.x[i] ?? 0), Math.floor(enemies.y[i] ?? 0));
-      expect(d).toBeLessThan(110);
-      if (d <= ATTACK_DISTANCE) attacking++;
+    expect(burst).toBe(true);
+    expect(world.band.hp[0]).toBeLessThan(hp);
+  });
+
+  it("cutpurses snatch loot and run, and drop it when caught", () => {
+    const world = hall();
+    world.band.weapon[0] = 0;
+    world.band.cooldown[0] = 1e9;
+    world.stock[Resource.Gold] = 20;
+    const e = world.enemies.spawn(16.2, 10.5, Enemy.Cutpurse, 1000);
+    run(world, 2);
+    expect(world.stock[Resource.Gold]).toBeLessThan(20);
+    expect(world.enemies.flee[e]).toBeGreaterThan(0);
+    world.band.cooldown[0] = 0;
+    world.enemies.hp[e] = 1;
+    world.enemies.x[e] = 16;
+    world.enemies.y[e] = 10.5;
+    world.grid.build(world.enemies.count, world.enemies.x, world.enemies.y);
+    world.update();
+    expect(world.stock[Resource.Gold]).toBe(20);
+  });
+
+  it("diggers come through the rock toward the band and open a tunnel", () => {
+    const { world } = startMission(SETUP, false, false);
+    world.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+    world.threat = 600;
+    const open = (): number => world.map.kind.reduce((n, k) => n + (k === Tile.Floor ? 1 : 0), 0);
+    world.update();
+    const before = open();
+    let diggers = 0;
+    for (let s = 0; s < 10 * STEPS_PER_SECOND; s++) {
+      world.update();
+      for (let e = 0; e < world.enemies.count; e++) if (world.enemies.digging[e] === 1) diggers++;
     }
-    expect(enemies.count).toBe(300);
-    expect(attacking).toBeGreaterThan(20);
-    expect(world.campHp).toBeLessThan(1e9);
+    expect(diggers).toBeGreaterThan(0);
+    expect(open()).toBeGreaterThan(before);
+  });
+});
+
+describe("a dive", () => {
+  it("waits for the boon and the weapon, then the Oath", () => {
+    const { world } = startMission({ ...SETUP, smelter: 1 }, false, false);
+    expect(world.boonOffer).toHaveLength(3);
+    expect(world.weapons).toEqual(["axe", "crossbow"]);
+    world.update();
+    expect(world.step).toBe(0);
+    world.enqueue({ kind: "muster", boon: 1, weapon: "crossbow" });
+    world.update();
+    expect(world.boonOffer).toEqual([]);
+    expect(world.weapon).toBe("crossbow");
+    expect(world.band.weapon[0]).toBe(1);
   });
 
-  it("lets enemies through once mining opens a tunnel to them", () => {
-    const world = scenario(2, 0);
-    const { map } = world;
-    // A sealed pocket two tiles to the right of the cavern's edge.
-    for (let x = 36; x < 40; x++) for (let y = 30; y < 34; y++) map.set(x, y, Tile.Floor);
-    for (let k = 0; k < 10; k++) world.enemies.spawn(37 + (k % 3) * 0.5, 31 + Math.floor(k / 3) * 0.5, 0, 10);
-    runSteps(world, 5 * STEPS_PER_SECOND);
-    expect(world.campHp).toBe(CAMP_HP);
-    // Dig from the pocket down to the eastern tunnel (row 40, x > 2).
-    for (let y = 34; y < 39; y++) map.mine(37, y, 1000);
-    runSteps(world, 30 * STEPS_PER_SECOND);
-    expect(world.campHp).toBeLessThan(CAMP_HP);
+  it("refuses a weapon the town has not made", () => {
+    const { world } = startMission(SETUP, false, false);
+    world.enqueue({ kind: "muster", boon: 0, weapon: "crossbow" });
+    world.update();
+    expect(world.boonOffer).toHaveLength(3);
   });
 
-  it("starts a wave when the threat crosses a threshold, enemies emerging one by one", () => {
-    const world = scenario(5, 0);
-    world.nextWaveThreat = 60;
-    runSteps(world, 60);
-    expect(world.wave).toBe(0);
-    world.threat = 60;
-    runSteps(world, 1);
-    expect(world.wave).toBe(1);
-    expect(world.enemies.count + world.emerging).toBe(waveSize(1));
-    runSteps(world, 15 * waveSize(1));
-    expect(world.enemies.count).toBe(waveSize(1));
-    expect(world.emerging).toBe(0);
-    world.threat = world.nextWaveThreat;
-    runSteps(world, 1);
-    expect(world.wave).toBe(2);
+  it("is won by bringing the Heartstone to the shaft, with the tier bonus and the hoard", () => {
+    const { world } = startMission(SETUP, false, false);
+    world.enqueue({ kind: "muster", boon: 0, weapon: "axe" });
+    world.update();
+    world.heartTaken = true;
+    world.threat = DANGER_TIERS[1] ?? 0;
+    world.stock[Resource.Iron] = 10;
+    world.update();
+    expect(world.status).toBe("won");
+    expect(world.payout()[Resource.Iron]).toBe(Math.floor(10 * payoutMultiplier(world.tier)));
+    expect(world.stock[Resource.Gold]).toBe(world.heartGold);
+    expect(world.scrollsEarned()).toBeGreaterThanOrEqual(world.heartScrolls);
   });
 
-  it("lets enemies emerge only from stone faces far from the shaft", () => {
-    const stone = (world: World, x: number, y: number): boolean => {
-      const k = world.map.kind[world.map.index(x, y)];
-      return k !== Tile.Floor && k !== Tile.Bedrock && k !== Tile.Vault;
-    };
-    for (let seed = 1; seed <= 20; seed++) {
-      const world = new World({ width: 64, height: 96, seed, offers: false });
-      generateMine(world);
-      world.threat = 60;
-      let emerged = 0;
-      for (let s = 0; s < 15 * waveSize(1) + 1; s++) {
-        world.update();
-        const { events } = world;
-        for (let e = 0; e < events.count; e++) {
-          if (events.kind[e] !== SimEvent.Emerge) continue;
-          emerged++;
-          const x = events.x[e] ?? 0;
-          const y = events.y[e] ?? 0;
-          const tx = Math.floor(x);
-          const ty = Math.floor(y);
-          expect(world.map.isOpen(tx, ty)).toBe(true);
-          expect(world.flow.at(tx, ty)).toBeGreaterThanOrEqual(EMERGE_MIN_DISTANCE);
-          // Within a few tenths of a tile of the stone it came out of.
-          const touching =
-            (x - tx > 0.75 && stone(world, tx + 1, ty)) ||
-            (x - tx < 0.25 && stone(world, tx - 1, ty)) ||
-            (y - ty > 0.75 && stone(world, tx, ty + 1)) ||
-            (y - ty < 0.25 && stone(world, tx, ty - 1));
-          expect(touching).toBe(true);
-        }
-      }
-      expect(emerged).toBe(waveSize(1));
+  it("brings nothing home when the band falls", () => {
+    const { world } = startMission(SETUP, false, false);
+    world.stock[Resource.Gold] = 50;
+    world.status = "failed";
+    expect(world.payout()[Resource.Gold]).toBe(0);
+    expect(world.scrollsEarned()).toBe(0);
+  });
+
+  it("levels up ever more slowly", () => {
+    expect(xpForLevel(1)).toBe(0);
+    expect(xpForLevel(3) - xpForLevel(2)).toBeLessThan(xpForLevel(10) - xpForLevel(9));
+  });
+
+  it("can be played to the end: the Heartstone comes up and the dive is won", () => {
+    let won = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const { world } = startMission({ ...SETUP, seed }, true, true);
+      autoplay(world, 300, { avoidLairs: true });
+      if (world.status === "won") won++;
+      expect(world.over).toBe(true);
     }
+    expect(won).toBeGreaterThan(0);
   });
 
-  it("uses the farthest stone faces when none are far enough", () => {
-    const world = new World({ width: 16, height: 16, seed: 1, offers: false });
-    // A short corridor from the shaft at (3, 8) to (8, 8), in solid rock.
-    for (let x = 3; x <= 8; x++) world.map.set(x, 8, Tile.Floor);
-    world.flow.setGoals([world.map.index(3, 8)]);
-    world.threat = 60;
-    runSteps(world, 15 * waveSize(1) + 1);
-    expect(world.enemies.count).toBe(waveSize(1));
-    for (let i = 0; i < world.enemies.count; i++) {
-      // Born at the dead end (the walking may have moved them a little since).
-      expect(world.enemies.x[i] ?? 0).toBeGreaterThan(5);
+  it("replays exactly from the setup and the log", () => {
+    const live = startMission({ ...SETUP, seed: 11 }).world;
+    const pilot = new Autopilot(live, { avoidLairs: true, warmup: 30 });
+    for (let s = 0; s < 90 * STEPS_PER_SECOND && !live.over; s++) {
+      pilot.play();
+      live.update();
     }
+    const replay = startMission({ ...SETUP, seed: 11 }).world;
+    for (const entry of live.log) replay.schedule(entry.step, entry.command);
+    // Paused steps differ in number, so compare at the same simulation step.
+    while (replay.step < live.step && !replay.over) replay.update();
+    expect(live.picks.length).toBeGreaterThan(0);
+    expect(replay.hash()).toBe(live.hash());
   });
 
-  it("fails the mission when the camp falls, and then stops", () => {
-    const world = scenario(6, 200);
-    runSteps(world, 120 * STEPS_PER_SECOND);
-    expect(world.status).toBe("failed");
-    expect(world.campHp).toBe(0);
-    const step = world.step;
-    const hash = world.hash();
-    runSteps(world, 10);
-    expect(world.step).toBe(step);
-    expect(world.hash()).toBe(hash);
-  });
-
-  it("steps 1000 enemies within budget (warns only)", () => {
-    const world = scenario(3, 1000);
-    runSteps(world, 60);
-    timed("world step with 1000 enemies (x60)", 60, () => runSteps(world, 60));
-    expect(world.step).toBe(120);
+  it("steps a crowd of 500 enemies round the band within budget (warns only)", () => {
+    const world = hall();
+    world.band.hp[0] = world.band.maxHp[0] = 1e9;
+    for (let k = 0; k < 500; k++) world.enemies.spawn(2 + (k % 26), 2 + Math.floor(k / 26) * 0.8, Enemy.Goblin, 1e6);
+    timed("500 enemies, 60 steps", 60, () => run(world, 1));
+    expect(alive(world, 0)).toBe(true);
   });
 });

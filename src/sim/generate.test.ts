@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
-import { UNREACHABLE } from "./flow.ts";
 import { generateMine, ORE_TIERS } from "./generate.ts";
 import { Tile } from "./tilemap.ts";
-import { STEPS_PER_SECOND, World } from "./world.ts";
+import { World } from "./world.ts";
 
 function mine(seed: number): { world: World; layout: ReturnType<typeof generateMine> } {
   const world = new World({ width: 64, height: 96, seed });
-  return { world, layout: generateMine(world) };
+  return { world, layout: generateMine(world, { lairs: 7, lost: 3 }) };
 }
 
 describe("generateMine", () => {
@@ -18,8 +17,8 @@ describe("generateMine", () => {
     expect(Array.from(mine(8).world.map.kind)).not.toEqual(Array.from(mine(7).world.map.kind));
   });
 
-  it("keeps a bedrock border and connects every tunnel end to the camp", () => {
-    for (let seed = 1; seed <= 20; seed++) {
+  it("keeps a bedrock border and an open cave round the shaft, and nothing else open but lairs and hollows", () => {
+    for (let seed = 1; seed <= 10; seed++) {
       const { world, layout } = mine(seed);
       const { map } = world;
       for (let x = 0; x < map.width; x++) {
@@ -27,13 +26,28 @@ describe("generateMine", () => {
         expect(map.kind[map.index(x, map.height - 1)]).toBe(Tile.Bedrock);
       }
       expect(map.isOpen(layout.campX, layout.campY)).toBe(true);
-      for (const point of layout.tunnelEnds) expect(world.flow.distance[point]).not.toBe(UNREACHABLE);
+      const sealed = new Set([...world.lairs.flatMap((l) => l.tiles), ...world.lost]);
+      for (let i = 0; i < map.kind.length; i++) {
+        if (map.kind[i] !== Tile.Floor) continue;
+        const near = world.campDistance(i % map.width, Math.floor(i / map.width)) <= 6;
+        expect(near || sealed.has(i), `seed ${seed} tile ${i}`).toBe(true);
+      }
+    }
+  });
+
+  it("places the Heartstone about its distance out, and the vaults", () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const { world } = mine(seed);
+      const w = world.map.width;
+      expect(world.map.kind[world.heart]).toBe(Tile.Heartstone);
+      expect(Math.abs(world.campDistance(world.heart % w, Math.floor(world.heart / w)) - world.heartDistance)).toBeLessThan(4);
+      for (const v of world.vaults) expect(world.map.kind[v]).toBe(Tile.Vault);
     }
   });
 });
 
 describe("ore", () => {
-  it("only lies as close to the camp as its tier allows, and every tier appears", () => {
+  it("only lies as close to the shaft as its tier allows (round lairs a tier richer), and every tier appears", () => {
     const seen = new Set<number>();
     for (let seed = 1; seed <= 10; seed++) {
       const { world, layout } = mine(seed);
@@ -45,35 +59,10 @@ describe("ore", () => {
           if (!tier) continue;
           seen.add(tier.kind);
           const d = Math.sqrt((x - layout.campX) ** 2 + (y - layout.campY) ** 2);
-          expect(d).toBeGreaterThanOrEqual(tier.minDistance);
+          expect(d).toBeGreaterThanOrEqual(tier.minDistance - 10);
         }
       }
     }
     expect([...seen].sort()).toEqual(ORE_TIERS.map((t) => t.kind).sort());
-  });
-});
-
-describe("commands", () => {
-  it("replaying the log from the same seed reproduces the mission", () => {
-    const play = (dig: (world: World) => void): World => {
-      const { world } = mine(3);
-      world.spawnDwarves(4);
-      world.threat = 55; // the first wave comes during the run
-      for (let s = 0; s < 20 * STEPS_PER_SECOND; s++) {
-        dig(world);
-        world.update();
-      }
-      return world;
-    };
-    // Live: dig a tunnel from the camp eastwards, one tile every 30 steps.
-    const live = play((world) => {
-      if (world.step % 30 === 0) world.enqueue({ kind: "dig", x: 32 + 6 + world.step / 30, y: 48 });
-    });
-    expect(live.log.length).toBeGreaterThan(10);
-    const replay = play((world) => {
-      if (world.step === 0) for (const entry of live.log) world.schedule(entry.step, entry.command);
-    });
-    expect(replay.hash()).toBe(live.hash());
-    expect(replay.log).toEqual(live.log);
   });
 });

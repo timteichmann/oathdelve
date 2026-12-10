@@ -8,17 +8,16 @@
 //                  bang stirs the deep
 //   springs        flood the tunnels round them when broken: everyone
 //                  wades slower there for the rest of the dive
-//   ember veins    rich coal that scorches whoever mines it (dwarves.ts)
-//   cave-ins       now and then a stretch of tunnel far from the camp falls
+//   ember veins    rich coal that scorches whoever mines it (band.ts)
+//   cave-ins       now and then a stretch of tunnel far from the shaft falls
 //                  in and fills with rubble
 //
 // Hazards are sown into solid rock when the mine is made, from the
 // world's own random stream, after everything else.
 
 import { BIOMES, biomeOf, hasHazard } from "./biomes.ts";
-import { DwarfState, hurtDwarf } from "./dwarves.ts";
+import { alive, hurtDwarf } from "./band.ts";
 import { SimEvent } from "./events.ts";
-import { UNREACHABLE } from "./flow.ts";
 import { Tile, type TileKind } from "./tilemap.ts";
 import { STEPS_PER_SECOND, type World } from "./world.ts";
 
@@ -32,7 +31,7 @@ export const FLOOD_TILES = 30;
 export const FLOOD_REACH = 5;
 /** Speed in flooded tunnels, as a share. */
 export const WADE = 0.6;
-/** Cave-ins: the first after this many seconds, then one every CAVE_IN_EVERY; never closer to the camp than CAVE_IN_MIN tiles. */
+/** Cave-ins: the first after this many seconds, then one every CAVE_IN_EVERY; never closer to the shaft than CAVE_IN_MIN tiles. */
 export const CAVE_IN_FIRST = 60;
 export const CAVE_IN_EVERY = 40;
 export const CAVE_IN_MIN = 12;
@@ -99,7 +98,7 @@ export function afterBreak(world: World, kind: number, x: number, y: number): vo
 
 /** A spore pocket bursts at (x, y). */
 function burst(world: World, x: number, y: number): void {
-  const { map, dwarves } = world;
+  const { map, band } = world;
   world.events.push(SimEvent.SporeBurst, x + 0.5, y + 0.5);
   world.threat += SPORE_THREAT * world.mods.threat;
   const chained: number[] = [];
@@ -110,16 +109,16 @@ function burst(world: World, x: number, y: number): void {
       if (!map.inside(nx, ny)) continue;
       const i = map.index(nx, ny);
       const k = map.kind[i] ?? 0;
-      if (!breakable(k) || (world.reserved[i] ?? -1) >= 0) continue;
+      if (!breakable(k)) continue;
       map.mine(nx, ny, 0xffff);
       world.minedTiles++;
       if (k === Tile.Spore || k === Tile.Spring) chained.push(k, nx, ny);
     }
   }
-  for (let i = 0; i < dwarves.count; i++) {
-    const dx = (dwarves.x[i] ?? 0) - (x + 0.5);
-    const dy = (dwarves.y[i] ?? 0) - (y + 0.5);
-    if (dx * dx + dy * dy <= SPORE_REACH * SPORE_REACH) hurtDwarf(world, i, SPORE_HURT);
+  for (let i = 0; i < band.count; i++) {
+    const dx = (band.x[i] ?? 0) - (x + 0.5);
+    const dy = (band.y[i] ?? 0) - (y + 0.5);
+    if (alive(world, i) && dx * dx + dy * dy <= SPORE_REACH * SPORE_REACH) hurtDwarf(world, i, SPORE_HURT);
   }
   // Pockets next to it go off too.
   for (let k = 0; k < chained.length; k += 3) afterBreak(world, chained[k] ?? 0, chained[k + 1] ?? 0, chained[k + 2] ?? 0);
@@ -159,8 +158,8 @@ export function wading(world: World, x: number, y: number): number {
 
 /**
  * Cave-ins (in biomes that have them), checked every step: when one is
- * due, a 3x3 stretch of open tunnel far from the camp with nobody in it
- * fills with rubble, unless that would cut anyone off from the camp.
+ * due, a 3x3 stretch of open tunnel far from the shaft with nobody in it
+ * fills with rubble.
  */
 export function caveIns(world: World): void {
   if (world.status !== "running" || !hasHazard(biomeOf(world.depth), "caveIns")) return;
@@ -180,13 +179,13 @@ export function caveIns(world: World): void {
   }
 }
 
-/** Fills the open tiles round (x, y) with rubble; undoes it and returns false if anyone is in the way or would be cut off. */
+/** Fills the open tiles round (x, y) with rubble; false if too few are free of dwarves and enemies. */
 function collapse(world: World, x: number, y: number): boolean {
-  const { map, dwarves, enemies } = world;
+  const { map, band, enemies } = world;
   const occupied = (tx: number, ty: number): boolean => {
-    for (let i = 0; i < dwarves.count; i++) {
-      if (dwarves.state[i] === DwarfState.Dead) continue;
-      if (Math.abs(Math.floor(dwarves.x[i] ?? 0) - tx) <= 1 && Math.abs(Math.floor(dwarves.y[i] ?? 0) - ty) <= 1) return true;
+    for (let i = 0; i < band.count; i++) {
+      if (!alive(world, i)) continue;
+      if (Math.abs(Math.floor(band.x[i] ?? 0) - tx) <= 1 && Math.abs(Math.floor(band.y[i] ?? 0) - ty) <= 1) return true;
     }
     for (let i = 0; i < enemies.count; i++) {
       if (Math.abs(Math.floor(enemies.x[i] ?? 0) - tx) <= 1 && Math.abs(Math.floor(enemies.y[i] ?? 0) - ty) <= 1) return true;
@@ -203,20 +202,10 @@ function collapse(world: World, x: number, y: number): boolean {
     }
   }
   if (filled.length < 3) return false;
+  // Rubble is quick to dig through: it may shut a tunnel, never for long.
   for (const i of filled) {
     map.set(i % map.width, Math.floor(i / map.width), Tile.Rubble);
     world.wet[i] = 0;
-  }
-  world.flow.update();
-  // Nobody may be shut off from the camp.
-  const cutOff = (px: number, py: number): boolean => world.flow.at(Math.floor(px), Math.floor(py)) === UNREACHABLE;
-  let bad = false;
-  for (let i = 0; i < dwarves.count && !bad; i++) if (dwarves.state[i] !== DwarfState.Dead && cutOff(dwarves.x[i] ?? 0, dwarves.y[i] ?? 0)) bad = true;
-  for (let i = 0; i < enemies.count && !bad; i++) if (cutOff(enemies.x[i] ?? 0, enemies.y[i] ?? 0)) bad = true;
-  if (bad) {
-    for (const i of filled) map.set(i % map.width, Math.floor(i / map.width), Tile.Floor);
-    world.flow.update();
-    return false;
   }
   world.events.push(SimEvent.CaveIn, x + 0.5, y + 0.5);
   return true;

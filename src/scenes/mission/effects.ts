@@ -3,15 +3,13 @@
 
 // Turns what happens in the mine into particles: chips flying from the
 // rock at every pick strike and a dusty burst when it breaks, sparks where
-// bolts hit, goo and smoke when enemies die, golden glints when a bag is
-// banked, splinters when the camp is struck, rubble where enemies burrow
-// out, rubble and dust where a charge goes off, glints when the camp buys
-// something, and embers rising from the campfire.
+// blows land, goo and smoke when enemies die, rubble where enemies burrow
+// out and dust where diggers work through the rock, a glow when a lost
+// dwarf joins, and embers rising from the fire by the shaft.
 
 import { FIRE_AT } from "../../art/camp.ts";
 import { TILE_PX } from "../../art/terrain.ts";
 import { Mode, type Particles } from "../../fx/particles.ts";
-import { DwarfState } from "../../sim/dwarves.ts";
 import { SimEvent } from "../../sim/events.ts";
 import { Tile } from "../../sim/tilemap.ts";
 import type { World } from "../../sim/world.ts";
@@ -85,26 +83,14 @@ export class MissionEffects {
           p.burst(6, Mode.Puff, ["#4a4250", "#5a5060"], x, y, 4, 0.4, 0.25, 45, 3);
           p.burst(4, Mode.Glow, ["#fff1a8", "#ffd860"], x, y, 8, 0.5, 0.6, 30, 1);
           break;
-        case SimEvent.Deposit:
-          for (let n = 0; n < Math.min(6, 2 + arg); n++) {
-            p.add(Mode.Glow, n % 2 ? "#ffd860" : "#fff1a8", x + (Math.random() - 0.5) * 8, y, 8 + Math.random() * 4, 0, 0, 0.35 + Math.random() * 0.2, 35);
-          }
-          break;
-        case SimEvent.CampHit:
-          p.burst(3, Mode.Chip, ["#8a6238", "#c09060"], x, y, 6, 0.9, 1.2, 60, 1);
+        case SimEvent.Joined:
+          p.burst(14, Mode.Glow, ["#ffd860", "#fff1a8", "#ffffff"], x, y - 8, 8, 0.6, -0.05, 60, 1);
           break;
         case SimEvent.Emerge:
           p.burst(12, Mode.Chip, ROCK_CHIPS, x, y, 3, 1.2, 1.8, 90, 1);
           p.burst(6, Mode.Puff, [DUST], x, y, 2, 0.5, 0.2, 50, 4);
           break;
-        case SimEvent.Blast:
-          // Rubble over the whole patch and a slow cloud of dust (no flash).
-          p.burst(48, Mode.Chip, ROCK_CHIPS, x, y, 20, 2.2, 2, 110, 1);
-          p.burst(24, Mode.Puff, [DUST, "#5a5060"], x, y, 18, 0.6, 0.1, 110, 5);
-          break;
-        case SimEvent.Bought:
-          p.burst(8, Mode.Glow, ["#ffd860", "#fff1a8"], x, y, 10, 0.5, 0.5, 35, 1);
-          break;
+
         case SimEvent.DwarfHurt:
           p.burst(4, Mode.Chip, ["#c0402e", "#8a2a1e"], x, y - 8, 4, 0.8, 1.2, 40, 1);
           break;
@@ -139,14 +125,14 @@ export class MissionEffects {
     }
 
     // Chips fly where a pick strikes the rock.
-    const { dwarves, step, map } = world;
-    for (let i = 0; i < dwarves.count; i++) {
-      const target = dwarves.target[i] ?? -1;
-      if (dwarves.state[i] !== DwarfState.Mine || target < 0 || (step + i * 5) % SWING !== STRIKE) continue;
+    const { band, step, map } = world;
+    for (let i = 0; i < band.count; i++) {
+      const target = band.digging[i] ?? -1;
+      if (target < 0 || (step + i * 5) % SWING !== STRIKE) continue;
       const tx = (target % map.width) + 0.5;
       const ty = Math.floor(target / map.width) + 0.5;
-      const dx = (dwarves.x[i] ?? 0) - tx;
-      const dy = (dwarves.y[i] ?? 0) - ty;
+      const dx = (band.x[i] ?? 0) - tx;
+      const dy = (band.y[i] ?? 0) - ty;
       // On the rock's side facing the dwarf.
       const hx = (tx + Math.sign(dx) * 0.45 * (Math.abs(dx) > Math.abs(dy) ? 1 : 0)) * TILE_PX;
       const hy = (ty + Math.sign(dy) * 0.45 * (Math.abs(dy) >= Math.abs(dx) ? 1 : 0)) * TILE_PX;
@@ -156,16 +142,22 @@ export class MissionEffects {
     }
 
     // Dust kicked up underfoot (splashes on flooded ground), now and then.
-    for (let i = 0; i < dwarves.count; i++) {
-      if ((step + i * 5) % 16 !== 0) continue;
-      const x = dwarves.x[i] ?? 0;
-      const y = dwarves.y[i] ?? 0;
-      if (x === dwarves.prevX[i] && y === dwarves.prevY[i]) continue;
+    for (let i = 0; i < band.count; i++) {
+      if ((step + i * 5) % 16 !== 0 || band.living[i] !== 1) continue;
+      const x = band.x[i] ?? 0;
+      const y = band.y[i] ?? 0;
+      if (x === band.prevX[i] && y === band.prevY[i]) continue;
       this.footstep(x, y);
     }
     const { enemies } = world;
+    // Diggers in the rock throw up dust where they work.
+    for (let i = 0; i < enemies.count; i++) {
+      if (enemies.digging[i] !== 1 || (step + (enemies.serial[i] ?? 0) * 7) % 12 !== 0) continue;
+      p.burst(2, Mode.Puff, [DUST], (enemies.x[i] ?? 0) * TILE_PX, (enemies.y[i] ?? 0) * TILE_PX, 5, 0.3, 0.05, 40, 3);
+    }
     if (enemies.count < 120) {
       for (let i = 0; i < enemies.count; i++) {
+        if (enemies.digging[i] === 1) continue;
         if ((step + (enemies.serial[i] ?? 0) * 7) % 20 !== 0) continue;
         const x = enemies.x[i] ?? 0;
         const y = enemies.y[i] ?? 0;

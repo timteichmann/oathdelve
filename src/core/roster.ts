@@ -8,6 +8,7 @@
 // recruit (rank 0, free) takes its place, so losing one costs experience,
 // not the next dive.
 
+import { bandLimit } from "../sim/setup.ts";
 import { MAX_DWARF_RANK, TRAITS } from "../sim/traits.ts";
 import type { Progress } from "./progress.ts";
 import { isOpen } from "./unlocks.ts";
@@ -32,12 +33,9 @@ export interface FallenRecord {
   readonly dive: number;
 }
 
-/** Dwarves in a troop without a tavern; each tavern level adds one. */
-export const BASE_DWARVES = 5;
-
-/** How many dwarves go down: the troop the tavern can feed. */
+/** How many dwarves the roster readies for a dive: as many as the band may grow to (the leader and those waiting in the rock). */
 export function troopSize(progress: Progress): number {
-  return BASE_DWARVES + progress.buildings.tavern;
+  return bandLimit(progress.buildings.tavern);
 }
 
 /** Renown each rank needs, from rank 0 up. */
@@ -112,8 +110,8 @@ export interface RosterNews {
 }
 
 /**
- * Updates the crew that went down (the first `crew` of the roster) after a
- * dive: the fallen leave for the memorial, the rest gain renown (more for
+ * Updates the crew that went down (the first `crew` of the roster: the
+ * leader and those who joined the band) after a dive: the fallen leave for the memorial, the rest gain renown (more for
  * a win, more for the dive's hero), and recruits fill the gaps up to `size`.
  */
 export function afterDive(progress: Progress, crew: number, report: DiveReport, size: number): RosterNews {

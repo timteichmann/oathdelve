@@ -18,7 +18,7 @@ import { SimEvent } from "./events.ts";
 import { UNREACHABLE } from "./flow.ts";
 import { ORE_TIERS } from "./generate.ts";
 import { Tile, type TileKind } from "./tilemap.ts";
-import { FURY, FURY_AFTER, STEPS_PER_SECOND, type World } from "./world.ts";
+import { STEPS_PER_SECOND, type World } from "./world.ts";
 
 export interface Lair {
   /** The lair's middle (tile), where its nest is. */
@@ -47,7 +47,7 @@ const LAIR_MARGIN = 2;
 /** The Heartstone's guard: its middle this far from the Heartstone (so the Heartstone is in its wall), its size, and how many more sleep in it. */
 const GUARD_OFFSET = 2;
 const GUARD_RADIUS = 2;
-const GUARD_SLEEPERS = 1.5;
+const GUARD_SLEEPERS = 3;
 /** Sleepers per lair: a few, and one more every SLEEPERS_PER tiles out. */
 const SLEEPERS = 2;
 const SLEEPERS_PER = 8;
@@ -57,6 +57,8 @@ export const BROOD_SECONDS = 10;
 /** Chance per rock tile in the ring round a lair to be ore, and how much further out it counts (richer). */
 const RING_ORE = 0.4;
 const RING_RICHER = 10;
+/** Threat a breach raises: the deep hears it. */
+const BREACH_THREAT = 20;
 /** Steps between looks for breaches. */
 const CHECK_EVERY = 6;
 
@@ -149,7 +151,7 @@ export function placeLairs(world: World, count: number): void {
   for (const lair of lairs) {
     ringOre(world, lair);
     const distance = world.campDistance(lair.x, lair.y);
-    const sleepers = Math.round((SLEEPERS + distance / SLEEPERS_PER) * world.waveScale * (lair === guard ? GUARD_SLEEPERS : 1));
+    const sleepers = Math.round((SLEEPERS + distance / SLEEPERS_PER) * world.spawnScale * (lair === guard ? GUARD_SLEEPERS : 1));
     for (let s = 0; s < sleepers; s++) {
       const tile = lair.tiles[rng.int(lair.tiles.length)] ?? 0;
       const tx = tile % map.width;
@@ -191,23 +193,20 @@ function ringOre(world: World, lair: Lair): void {
   }
 }
 
-/** A creature for a lair `distance` tiles out: goblins, beetles further out, and the biome's own (never hunters, they need prey). */
+/** A creature for a lair `distance` tiles out: goblins, beetles further out, and the biome's own. */
 function hatch(world: World, x: number, y: number, distance: number): number {
   const { rng } = world;
   let kind: number = rng.chance(Math.min(0.5, distance / 60)) ? Enemy.Beetle : Enemy.Goblin;
   let roll = rng.next();
   for (const [creature, share] of creatureShares(world.biome)) {
-    const k = ENEMY_KINDS[creature];
-    if (roll < share && !k?.bite && !k?.thief) {
+    if (roll < share) {
       kind = creature;
       break;
     }
     roll -= share;
   }
-  const minutes = world.step / (60 * STEPS_PER_SECOND);
-  const fury = 1 + FURY * Math.max(0, minutes - FURY_AFTER);
   world.metKinds |= 1 << kind;
-  return world.enemies.spawn(x, y, kind, Math.round((ENEMY_KINDS[kind]?.hp ?? 1) * world.enemyHp * fury));
+  return world.enemies.spawn(x, y, kind, Math.round((ENEMY_KINDS[kind]?.hp ?? 1) * world.enemyHp * world.fury()));
 }
 
 /** Whether lair tile index `i` has been reached from the camp. */
@@ -227,13 +226,14 @@ export function updateLairs(world: World): void {
       lair.open = open;
       if (!open) continue;
       lair.brood = world.step + BROOD_FIRST * STEPS_PER_SECOND;
+      world.threat += BREACH_THREAT * world.mods.threat;
       world.events.push(SimEvent.LairBreached, lair.x + 0.5, lair.y + 0.5);
     }
   }
-  if (world.status !== "running" && world.status !== "recalling") return;
+  if (world.status !== "running") return;
   for (const lair of lairs) {
     if (!lair.open || world.step < lair.brood || !nestStands(world, lair)) continue;
-    lair.brood = world.step + Math.max(1, Math.round((BROOD_SECONDS * STEPS_PER_SECOND * world.mods.waveSpacing) / world.waveScale));
+    lair.brood = world.step + Math.max(1, Math.round((BROOD_SECONDS * STEPS_PER_SECOND * world.mods.broodSpacing) / world.spawnScale));
     // Out of the nest onto a tile beside it.
     const tile = lair.tiles[rng.int(lair.tiles.length)] ?? 0;
     const tx = tile % map.width;

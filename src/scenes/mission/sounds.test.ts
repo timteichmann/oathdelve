@@ -6,6 +6,7 @@ import type { SoundId } from "../../art/sounds.ts";
 import { TILE_PX } from "../../art/terrain.ts";
 import { Camera } from "../../engine/camera.ts";
 import { MAP_HEIGHT, MAP_WIDTH, startMission } from "../../sim/setup.ts";
+import { Autopilot } from "../../sim/autopilot.ts";
 import { STEPS_PER_SECOND } from "../../sim/world.ts";
 import { MissionSounds, placement } from "./sounds.ts";
 
@@ -20,8 +21,8 @@ describe("placement", () => {
 });
 
 describe("mission sounds", () => {
-  it("make a mission heard: picks, breaks, deposits, waves, the ballista, the end", () => {
-    const { world, layout } = startMission({ seed: 5, depth: 1, dwarves: 6, hall: 1, smithy: 0, smelter: 0, runes: [] }, false);
+  it("make a dive heard: picks, breaks, swings, kills, the Heartstone's wake, the end", () => {
+    const { world, layout } = startMission({ seed: 5, depth: 1, dwarves: 1, hall: 1, smithy: 0, smelter: 0, runes: [] }, true, false);
     const camera = new Camera(MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, 1, 4);
     camera.centreOn((layout.campX + 0.5) * TILE_PX, (layout.campY + 0.5) * TILE_PX);
     const played = new Map<SoundId, number>();
@@ -31,14 +32,14 @@ describe("mission sounds", () => {
         played.set(id, (played.get(id) ?? 0) + 1);
       },
     });
-    for (let s = 0; s < 20 * 60 * STEPS_PER_SECOND && world.status !== "failed"; s++) {
+    const pilot = new Autopilot(world, { avoidLairs: true });
+    for (let s = 0; s < 10 * 60 * STEPS_PER_SECOND && !world.over; s++) {
+      pilot.play();
       world.update();
       sounds.afterStep();
     }
-    for (const id of ["mine.pick", "mine.break", "camp.deposit", "mission.wave", "def.shot", "enemy.goblin", "mission.lost"] as const) {
-      expect(played.get(id) ?? 0, id).toBeGreaterThan(0);
-    }
-    expect(played.get("mission.wave")).toBe(world.wave);
-    expect(played.get("mission.lost")).toBe(1);
+    for (const id of ["mine.pick", "mine.break", "enemy.goblin", "mission.levelUp"] as const) expect(played.get(id) ?? 0, id).toBeGreaterThan(0);
+    if (world.heartTaken) expect(played.get("mission.wave")).toBe(1);
+    expect((played.get("mission.won") ?? 0) + (played.get("mission.lost") ?? 0)).toBe(1);
   });
 });

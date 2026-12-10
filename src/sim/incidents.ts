@@ -13,7 +13,7 @@
 // live in the language files under incident.<id>.title/.text and
 // incident.<id>.<option>.
 
-import { hurtDwarf, living, DwarfState } from "./dwarves.ts";
+import { alive, healBand, living, toughen } from "./band.ts";
 import { Resource } from "./resources.ts";
 import { STEPS_PER_SECOND, type World } from "./world.ts";
 
@@ -42,7 +42,10 @@ export const INCIDENT_SPREAD = 20;
 const has = (r: number, units: number) => (w: World): boolean => (w.stock[r] ?? 0) >= units;
 const pay = (w: World, r: number, units: number): void => void (w.stock[r] = (w.stock[r] ?? 0) - units);
 const gain = (w: World, r: number, units: number): void => void (w.stock[r] = (w.stock[r] ?? 0) + units);
-const heal = (w: World, hp: number): void => void (w.campHp = Math.min(w.campMaxHp, w.campHp + hp));
+/** Hurts every dwarf of the band, never below 1 hit point. */
+const bruise = (w: World, hp: number): void => {
+  for (let i = 0; i < w.band.count; i++) if (alive(w, i)) w.band.hp[i] = Math.max(1, (w.band.hp[i] ?? 0) - hp);
+};
 /** Prices and gifts grow with depth, as loot does. */
 const deep = (w: World, units: number): number => Math.round(units * (1 + 0.25 * (w.depth - 1)));
 
@@ -61,10 +64,10 @@ export const INCIDENTS: readonly Incident[] = [
   },
   {
     id: "stranger",
-    when: (w) => w.dwarves.count < w.dwarves.capacity,
+    when: (w) => w.band.count < w.bandMax,
     options: [
-      { id: "free", apply: (w) => (w.spawnDwarves(1), (w.threat += 50 * w.mods.threat)) },
-      { id: "map", apply: (w) => void (w.mods.vaultPull *= 2) },
+      { id: "free", apply: (w) => (w.reinforce(), (w.threat += 50 * w.mods.threat)) },
+      { id: "map", apply: (w) => w.gainXp(30 * w.mods.xp) },
     ],
   },
   {
@@ -75,21 +78,21 @@ export const INCIDENTS: readonly Incident[] = [
         apply: (w) => (gain(w, Resource.Iron, deep(w, 15)), gain(w, Resource.Gold, deep(w, 6)), (w.threat += 60 * w.mods.threat)),
         values: (w) => ({ iron: deep(w, 15), gold: deep(w, 6) }),
       },
-      { id: "shore", apply: (w) => ((w.campMaxHp += 20), heal(w, 20)) },
+      { id: "shore", apply: (w) => toughen(w, 6) },
     ],
   },
   {
     id: "mushrooms",
     options: [
-      { id: "eat", apply: (w) => (w.gainXp(40 * w.mods.xp), (w.campHp = Math.max(1, w.campHp - 15))) },
-      { id: "burn", apply: (w) => void (w.threat = Math.max(0, w.threat - 30)) },
+      { id: "eat", apply: (w) => (w.gainXp(40 * w.mods.xp), bruise(w, 6)) },
+      { id: "burn", apply: (w) => void (w.threat = Math.max(0, w.threat - 40)) },
     ],
   },
   {
     id: "shrine",
     options: [
       { id: "offer", can: has(Resource.Gold, 10), apply: (w) => (pay(w, Resource.Gold, 10), (w.mods.extraChoices += 2), (w.mods.luck += 0.5)) },
-      { id: "pry", apply: (w) => (gain(w, Resource.Gem, deep(w, 5)), (w.mods.waveSpacing *= 0.9)), values: (w) => ({ gems: deep(w, 5) }) },
+      { id: "pry", apply: (w) => (gain(w, Resource.Gem, deep(w, 5)), (w.mods.broodSpacing *= 0.9)), values: (w) => ({ gems: deep(w, 5) }) },
     ],
   },
   {
@@ -102,28 +105,28 @@ export const INCIDENTS: readonly Incident[] = [
   {
     id: "ale",
     options: [
-      { id: "drink", apply: (w) => ((w.mods.dwarfSpeed *= 1.2), (w.mods.minePower *= 0.9)) },
-      { id: "keep", apply: (w) => void (w.mods.campRegen += 0.3) },
+      { id: "drink", apply: (w) => ((w.mods.speed *= 1.15), (w.mods.minePower *= 0.9)) },
+      { id: "keep", apply: (w) => void (w.mods.regen += 0.3) },
     ],
   },
   {
     id: "parley",
-    when: (w) => w.wave >= 1,
+    when: (w) => w.threat >= 200,
     options: [
       {
         id: "pay",
         can: (w) => has(Resource.Trophy, deep(w, 15))(w),
-        apply: (w) => (pay(w, Resource.Trophy, deep(w, 15)), (w.nextWaveThreat += 150)),
+        apply: (w) => (pay(w, Resource.Trophy, deep(w, 15)), (w.threat = Math.max(0, w.threat - 150))),
         values: (w) => ({ trophies: deep(w, 15) }),
       },
-      { id: "insult", apply: (w) => ((w.mods.trophyBonus += 1), (w.waveScale *= 1.15)) },
+      { id: "insult", apply: (w) => ((w.mods.trophyBonus += 1), (w.spawnScale *= 1.15)) },
     ],
   },
   {
     id: "armoury",
     options: [
-      { id: "bolts", apply: (w) => void (w.mods.ballistaDamage += 3) },
-      { id: "shields", apply: (w) => ((w.mods.guardDamage += 3), (w.mods.campArmor = Math.min(0.6, w.mods.campArmor + 0.1))) },
+      { id: "blades", apply: (w) => void (w.mods.damage *= 1.15) },
+      { id: "shields", apply: (w) => void (w.mods.armor += 1) },
     ],
   },
   {
@@ -136,15 +139,15 @@ export const INCIDENTS: readonly Incident[] = [
   {
     id: "ghost",
     options: [
-      { id: "listen", apply: (w) => void (w.mods.heartPull *= 1.5) },
+      { id: "listen", apply: (w) => void (w.mods.luck += 0.5) },
       { id: "treasure", apply: (w) => (gain(w, Resource.Gold, deep(w, 12)), (w.threat += 40 * w.mods.threat)), values: (w) => ({ gold: deep(w, 12) }) },
     ],
   },
   {
     id: "pony",
     options: [
-      { id: "load", apply: (w) => ((w.mods.bagCapacity += 3), (w.mods.dwarfSpeed *= 0.95)) },
-      { id: "stew", apply: (w) => heal(w, 40) },
+      { id: "load", apply: (w) => ((w.mods.yield *= 1.15), (w.mods.speed *= 0.95)) },
+      { id: "stew", apply: (w) => healBand(w, 15) },
     ],
   },
   {
@@ -159,7 +162,7 @@ export const INCIDENTS: readonly Incident[] = [
       },
       {
         id: "raid",
-        apply: (w) => (gain(w, Resource.Iron, deep(w, 20)), gain(w, Resource.Gold, deep(w, 5)), (w.campHp = Math.max(1, w.campHp - 20))),
+        apply: (w) => (gain(w, Resource.Iron, deep(w, 20)), gain(w, Resource.Gold, deep(w, 5)), bruise(w, 8)),
         values: (w) => ({ iron: deep(w, 20), gold: deep(w, 5) }),
       },
     ],
@@ -173,16 +176,13 @@ export const INCIDENTS: readonly Incident[] = [
   },
 ];
 
-/** A falling stone hurts one dwarf out at work (the incident's own dice pick which). */
+/** A falling stone hurts one dwarf of the band (the incident's own dice pick which); never to death. */
 function hurtOne(world: World, damage: number): void {
-  const { dwarves } = world;
-  const working: number[] = [];
-  for (let i = 0; i < dwarves.count; i++) {
-    const s = dwarves.state[i];
-    if ((s === DwarfState.Walk || s === DwarfState.Mine || s === DwarfState.Idle) && i !== world.heartCarrier) working.push(i);
-  }
-  const i = working[world.incidentRng.int(Math.max(1, working.length))];
-  if (i !== undefined) hurtDwarf(world, i, damage);
+  const { band } = world;
+  const standing: number[] = [];
+  for (let i = 0; i < band.count; i++) if (alive(world, i)) standing.push(i);
+  const i = standing[world.incidentRng.int(Math.max(1, standing.length))];
+  if (i !== undefined) band.hp[i] = Math.max(1, (band.hp[i] ?? 0) - damage);
 }
 
 /** Whether option `k` of the current incident can be taken. */
@@ -204,12 +204,12 @@ export function decide(world: World, k: number): boolean {
 
 /**
  * Brings up an incident when one is due (call at the end of a step, after
- * offers): the dive is on, nothing else waits for the player, nobody
- * carries the Heartstone, and an incident not yet seen may come.
+ * offers): the dive is on, nothing else waits for the player, the band
+ * does not carry the Heartstone, and an incident not yet seen may come.
  */
 export function maybeIncident(world: World): void {
   if (!world.incidentsOn || world.incident >= 0 || world.status !== "running") return;
-  if (world.step < world.nextIncident || world.offer.length > 0 || world.oathOffer.length > 0 || world.heartCarrier >= 0 || living(world) === 0) return;
+  if (world.step < world.nextIncident || world.waiting || world.heartTaken || living(world) === 0) return;
   const rng = world.incidentRng;
   const open: number[] = [];
   INCIDENTS.forEach((incident, i) => {

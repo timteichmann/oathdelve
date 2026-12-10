@@ -3,8 +3,8 @@
 
 // The camp around the mine shaft, in parts so creatures can walk in front
 // of and behind them: the flat ground (the shaft opening, a fire ring,
-// scuffed earth), the headframe over the shaft, the ballista's platform,
-// supplies, the ballista itself in 16 directions, and campfire flames.
+// scuffed earth), the headframe over the shaft, supplies, and campfire
+// flames.
 //
 // Positions are in art pixels relative to the camp's centre; each part
 // knows the row its foot stands on, for depth sorting.
@@ -106,29 +106,6 @@ export function bakeCamp(): { ground: CampPart; parts: CampPart[] } {
   return { ground, parts: [headframe, supplies(wood)] };
 }
 
-/** A ballista's platform, relative to the ballista's pivot. */
-export function bakePlatform(): CampPart {
-  const wood = ramp(WOOD);
-  const stone = ramp(STONE);
-  return part(-11, -6, 22, 20, 12, (p, cx, cy) => {
-    // A squat stone block, its top in light, the front face in shade.
-    p.rect(cx - 10, cy - 5, 20, 18, "#140e18");
-    p.rect(cx - 9, cy - 4, 18, 9, stone[2]);
-    p.rect(cx - 9, cy - 4, 18, 1, stone[4]);
-    p.rect(cx - 9, cy - 4, 1, 9, stone[3]);
-    p.rect(cx - 9, cy + 5, 18, 7, stone[1]);
-    p.rect(cx - 9, cy + 5, 18, 1, stone[3]);
-    // Mortar lines on the face.
-    for (let x = -6; x < 9; x += 6) p.rect(cx + x, cy + 6, 1, 3, stone[0]);
-    p.rect(cx - 9, cy + 9, 18, 1, stone[0]);
-    for (let x = -9; x < 9; x += 6) p.rect(cx + x, cy + 10, 1, 2, stone[0]);
-    p.rect(cx - 9, cy + 11, 18, 1, stone[0]);
-    // The turntable.
-    p.ellipse(cx, cy, 5, 3, wood[1]);
-    p.ellipse(cx, cy - 1, 4, 2, wood[2]);
-  });
-}
-
 function supplies(wood: ReturnType<typeof ramp>): CampPart {
   return part(10, -4, 18, 18, 13, (p, cx, cy) => {
     // A crate and a barrel.
@@ -148,60 +125,6 @@ function supplies(wood: ReturnType<typeof ramp>): CampPart {
     p.rect(bx - 2, by + 4, 5, 1, "#6a6e78");
     p.rect(bx + 2, by, 1, 6, wood[1]);
   });
-}
-
-export const BALLISTA_DIRECTIONS = 16;
-export const BALLISTA_SIZE = 24;
-
-/**
- * The ballista, turned to each of 16 directions (0 = right, counting
- * clockwise), loaded and unloaded: index = direction * 2 + (loaded ? 1 : 0).
- */
-export function bakeBallista(): ImageBitmap[] {
-  const images: ImageBitmap[] = [];
-  const wood = ramp(WOOD);
-  const c = BALLISTA_SIZE / 2;
-  for (let d = 0; d < BALLISTA_DIRECTIONS; d++) {
-    const angle = (d / BALLISTA_DIRECTIONS) * Math.PI * 2;
-    const dx = Math.cos(angle);
-    // Seen from above at an angle, depth is squashed a little.
-    const dy = Math.sin(angle) * 0.75;
-    for (const loaded of [false, true]) {
-      images.push(
-        bake(BALLISTA_SIZE, BALLISTA_SIZE, (ctx) => {
-          const p = new Painter(ctx);
-          const at = (along: number, across: number): [number, number] => [c + dx * along - dy * across, c + dy * along + dx * across];
-          // The stock with its outline.
-          const [bx, by] = at(-5, 0);
-          const [fx, fy] = at(6, 0);
-          for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) p.line(bx + ox, by + oy, fx + ox, fy + oy, "#1e130c");
-          p.line(bx, by, fx, fy, wood[2]);
-          // The bow arms, swept back.
-          const [l1x, l1y] = at(3, -7);
-          const [r1x, r1y] = at(3, 7);
-          const [mx, my] = at(5, 0);
-          for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
-            p.line(mx + ox, my + oy, l1x + ox, l1y + oy, "#1e130c");
-            p.line(mx + ox, my + oy, r1x + ox, r1y + oy, "#1e130c");
-          }
-          p.line(mx, my, l1x, l1y, wood[3]);
-          p.line(mx, my, r1x, r1y, wood[3]);
-          // The string, drawn back when loaded.
-          const [sx, sy] = at(loaded ? -3 : 2, 0);
-          p.line(l1x, l1y, sx, sy, "#e8dcc0");
-          p.line(r1x, r1y, sx, sy, "#e8dcc0");
-          if (loaded) {
-            const [tx, ty] = at(8, 0);
-            p.line(sx, sy, tx, ty, "#c9ccd4");
-            p.px(Math.round(tx), Math.round(ty), "#ffffff");
-          }
-          // The pivot.
-          p.rect(c - 1, c - 1, 2, 2, "#3a3a44");
-        }),
-      );
-    }
-  }
-  return images;
 }
 
 export const FIRE_FRAMES = 4;

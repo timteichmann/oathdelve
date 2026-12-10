@@ -2,27 +2,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Generates a mine from the world's seed: solid rock inside a bedrock
-// border, an open cavern for the camp in the middle, and winding tunnels
-// leading away from it (none under dig orders), and lairs sealed in the
-// rock (see lairs.ts). Without lairs, enemies burrow out of the tunnels'
-// far stone faces (see World.waves).
+// border, an open cave round the shaft in the middle, ore veins richer
+// further out, the Heartstone, sealed vaults, lairs (see lairs.ts) and the
+// hollows lost dwarves wait in (see lost.ts). Everything else the band
+// digs itself.
 
 import { Tile, type TileKind } from "./tilemap.ts";
 import { placeLairs } from "./lairs.ts";
+import { placeLost } from "./lost.ts";
 import type { World } from "./world.ts";
 
 /** Neighbour steps, straight first. */
 const STEP_X = [1, -1, 0, 0, 1, -1, 1, -1] as const;
 const STEP_Y = [0, 0, 1, -1, 1, 1, -1, -1] as const;
-/** The eight directions around the compass, so a turn by one is 45 degrees. */
-const RING_X = [1, 1, 0, -1, -1, -1, 0, 1] as const;
-const RING_Y = [0, 1, 1, 1, 0, -1, -1, -1] as const;
 
 export interface MineLayout {
   readonly campX: number;
   readonly campY: number;
-  /** Tile indices at the far ends of the tunnels. */
-  readonly tunnelEnds: readonly number[];
+}
+
+export interface MineOptions {
+  /** Ore veins, lairs (not counting the Heartstone's guard) and lost dwarves. */
+  readonly veins?: number;
+  readonly lairs?: number;
+  readonly lost?: number;
 }
 
 /** Ores by how far from the camp (tiles) they may appear, and how common. */
@@ -42,7 +45,8 @@ const HEART_CLEARANCE = 6;
 /** Tiles kept free between the Heartstone and a vault, so they are two different trips. */
 const VAULT_HEART_GAP = 14;
 
-export function generateMine(world: World, tunnels = 5, veins = 80, lairs = 0): MineLayout {
+export function generateMine(world: World, options: MineOptions = {}): MineLayout {
+  const veins = options.veins ?? 80;
   const { map, rng } = world;
   const w = map.width;
   const h = map.height;
@@ -56,35 +60,11 @@ export function generateMine(world: World, tunnels = 5, veins = 80, lairs = 0): 
   const open = (x: number, y: number): void => {
     if (x > 0 && y > 0 && x < w - 1 && y < h - 1) map.set(x, y, Tile.Floor);
   };
-  // The camp cavern: a slightly squashed circle.
+  // The shaft's cave: a slightly squashed circle.
   for (let dy = -4; dy <= 4; dy++) {
     for (let dx = -5; dx <= 5; dx++) {
       if (dx * dx * 16 + dy * dy * 25 <= 400) open(campX + dx, campY + dy);
     }
-  }
-  const tunnelEnds: number[] = [];
-  for (let t = 0; t < tunnels; t++) {
-    // Spread the tunnels' general headings around the camp; a tunnel winds
-    // but never turns more than 45 degrees off its own, so it leads away.
-    const general = Math.floor((t * 8) / tunnels) + rng.int(2);
-    let turn = 0;
-    let x = campX;
-    let y = campY;
-    const length = 18 + rng.int(14);
-    for (let s = 0; s < length; s++) {
-      if (rng.chance(0.3)) turn = Math.max(-1, Math.min(1, turn + (rng.chance(0.5) ? 1 : -1)));
-      const heading = (general + turn + 8) % 8;
-      const nx = x + (RING_X[heading] ?? 0);
-      const ny = y + (RING_Y[heading] ?? 0);
-      if (nx < 3 || ny < 3 || nx > w - 4 || ny > h - 4) break;
-      x = nx;
-      y = ny;
-      open(x, y);
-      // Tunnels are two tiles wide, so crowds can pass each other.
-      open(x + 1, y);
-      open(x, y + 1);
-    }
-    tunnelEnds.push(map.index(x, y));
   }
   // Ore veins: short random walks through rock, richer further out.
   for (let v = 0; v < veins; v++) {
@@ -162,7 +142,8 @@ export function generateMine(world: World, tunnels = 5, veins = 80, lairs = 0): 
   world.vaults = vaults;
   world.campX = campX;
   world.campY = campY;
-  if (lairs > 0) placeLairs(world, lairs);
+  placeLairs(world, options.lairs ?? 0);
+  placeLost(world, options.lost ?? 0);
   world.flow.setGoals([map.index(campX, campY)]);
-  return { campX, campY, tunnelEnds };
+  return { campX, campY };
 }

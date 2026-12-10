@@ -16,8 +16,9 @@ export interface Scene {
   render(ctx: CanvasRenderingContext2D, width: number, height: number, alpha: number): void;
   tap?(x: number, y: number): void;
   pan?(dx: number, dy: number): void;
-  /** Hold a finger, then drag (see GestureHandlers.stroke); scenes without it pan instead. */
-  stroke?(phase: "start" | "move" | "end", x: number, y: number): void;
+  /** A thumb stick (see GestureHandlers.stick), for fingers put down where `sticks` says. */
+  stick?(phase: "start" | "move" | "end", x: number, y: number): void;
+  sticks?(x: number, y: number): boolean;
   pinch?(zoom: number, x: number, y: number): void;
   zoomStep?(direction: 1 | -1, x: number, y: number): void;
   zoom?(): number;
@@ -43,8 +44,8 @@ export class SceneManager {
         if (this.fadeStart < 0) this.scene?.tap?.(x, y);
       },
       pan: (dx, dy) => this.scene?.pan?.(dx, dy),
-      stroke: (phase, x, y) => this.scene?.stroke?.(phase, x, y),
-      strokes: () => this.fadeStart < 0 && this.scene?.stroke !== undefined,
+      stick: (phase, x, y) => this.scene?.stick?.(phase, x, y),
+      sticks: (x, y) => this.fadeStart < 0 && (this.scene?.sticks?.(x, y) ?? false),
       pinch: (zoom, x, y) => this.scene?.pinch?.(zoom, x, y),
       zoomStep: (direction, x, y) => this.scene?.zoomStep?.(direction, x, y),
     });

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Tim Teichmann
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Turns pointer events into taps, one-finger pans, strokes (hold a finger
-// still, then drag) and two-finger pinches (which also pan with the
+// Turns pointer events into taps, one-finger pans or a thumb stick (where
+// the scene wants one), and two-finger pinches (which also pan with the
 // fingers' midpoint), plus mouse-wheel and keyboard zoom and pan on
 // desktop. All positions are logical pixels.
 
@@ -10,13 +10,13 @@ export interface GestureHandlers {
   /** A short touch or click that did not move. */
   tap?(x: number, y: number): void;
   /**
-   * A finger held still for a moment, then dragged: "start" where it was
-   * held, "move" as it goes, "end" when it lifts or a second finger comes.
-   * Without this handler, holding then dragging pans like any drag.
+   * A thumb stick: a finger put down where `sticks` allows steers from
+   * there ("start"), as it moves ("move"), until it lifts or a second
+   * finger comes ("end"). It neither taps nor pans.
    */
-  stroke?(phase: "start" | "move" | "end", x: number, y: number): void;
-  /** Whether strokes are wanted right now (default: whenever `stroke` is there). */
-  strokes?(): boolean;
+  stick?(phase: "start" | "move" | "end", x: number, y: number): void;
+  /** Whether a finger put down at (x, y) becomes the stick (default: never). */
+  sticks?(x: number, y: number): boolean;
   /** The view should move by (dx, dy) screen pixels. */
   pan?(dx: number, dy: number): void;
   /** Pinch: the zoom should become `zoom` (unrounded) around (x, y). */
@@ -30,8 +30,6 @@ export interface GestureHandlers {
 /** Movement (logical px) before a touch stops being a tap. */
 const TAP_SLOP = 2;
 const TAP_MAX_MS = 400;
-/** How long a finger must rest before dragging it strokes instead of panning. */
-export const HOLD_MS = 250;
 
 interface Pointer {
   x: number;
@@ -47,8 +45,8 @@ export class GestureTracker {
   private startTime = 0;
   /** The current touch sequence can still become a tap. */
   private tapCandidate = false;
-  /** The current touch is a stroke (held, then dragged). */
-  private stroking = false;
+  /** The pointer steering the stick, or -1. */
+  private stickId = -1;
   private pinchDistance = 0;
   private pinchZoom = 1;
   private midX = 0;
@@ -61,41 +59,36 @@ export class GestureTracker {
   down(id: number, x: number, y: number, time: number): void {
     this.pointers.set(id, { x, y });
     if (this.pointers.size === 1) {
+      if (this.handlers.stick && this.handlers.sticks?.(x, y)) {
+        this.stickId = id;
+        this.tapCandidate = false;
+        this.handlers.stick("start", x, y);
+        return;
+      }
       this.startX = x;
       this.startY = y;
       this.startTime = time;
       this.tapCandidate = true;
     } else {
       this.tapCandidate = false;
-      const [first] = this.firstTwo();
-      this.endStroke(first?.x ?? x, first?.y ?? y);
+      this.endStick();
       this.beginPinch();
     }
   }
 
-  move(id: number, x: number, y: number, time = 0): void {
+  move(id: number, x: number, y: number): void {
     const p = this.pointers.get(id);
     if (!p) return;
+    if (id === this.stickId) {
+      p.x = x;
+      p.y = y;
+      this.handlers.stick?.("move", x, y);
+      return;
+    }
     if (this.pointers.size === 1) {
-      if (this.stroking) {
-        p.x = x;
-        p.y = y;
-        this.handlers.stroke?.("move", x, y);
-        return;
-      }
       if (this.tapCandidate && Math.abs(x - this.startX) <= TAP_SLOP && Math.abs(y - this.startY) <= TAP_SLOP) {
         p.x = x;
         p.y = y;
-        return;
-      }
-      if (this.tapCandidate && this.handlers.stroke && (this.handlers.strokes?.() ?? true) && time - this.startTime >= HOLD_MS) {
-        // Held still long enough, now dragged: a stroke from where it was held.
-        this.tapCandidate = false;
-        this.stroking = true;
-        p.x = x;
-        p.y = y;
-        this.handlers.stroke("start", this.startX, this.startY);
-        this.handlers.stroke("move", x, y);
         return;
       }
       // Moved beyond the slop: pan, starting from where the touch began.
@@ -121,8 +114,8 @@ export class GestureTracker {
   }
 
   up(id: number, x: number, y: number, time: number): void {
+    if (id === this.stickId) this.endStick();
     if (!this.pointers.delete(id)) return;
-    this.endStroke(x, y);
     if (this.pointers.size === 0) {
       if (this.tapCandidate && time - this.startTime <= TAP_MAX_MS) this.handlers.tap?.(x, y);
       this.tapCandidate = false;
@@ -133,17 +126,17 @@ export class GestureTracker {
   }
 
   cancel(id: number): void {
-    const p = this.pointers.get(id);
-    if (p) this.endStroke(p.x, p.y);
+    if (id === this.stickId) this.endStick();
     this.pointers.delete(id);
     this.tapCandidate = false;
     if (this.pointers.size >= 2) this.beginPinch();
   }
 
-  private endStroke(x: number, y: number): void {
-    if (!this.stroking) return;
-    this.stroking = false;
-    this.handlers.stroke?.("end", x, y);
+  private endStick(): void {
+    if (this.stickId < 0) return;
+    const p = this.pointers.get(this.stickId);
+    this.stickId = -1;
+    this.handlers.stick?.("end", p?.x ?? 0, p?.y ?? 0);
   }
 
   private firstTwo(): (Pointer | undefined)[] {
@@ -180,7 +173,7 @@ export function attachGestures(
   };
   const move = (e: PointerEvent): void => {
     const p = at(e);
-    tracker.move(e.pointerId, p.x, p.y, e.timeStamp);
+    tracker.move(e.pointerId, p.x, p.y);
   };
   const up = (e: PointerEvent): void => {
     const p = at(e);

@@ -8,8 +8,8 @@ import { t } from "./index.ts";
 
 describe("t", () => {
   it("fills in placeholders and leaves unknown ones visible", () => {
-    expect(t("hud.camp", { hp: 72, max: 100 })).toBe("Camp 72/100");
-    expect(t("hud.camp", { hp: 72 })).toBe("Camp 72/{max}");
+    expect(t("hud.band", { n: 2, max: 3 })).toBe("Band 2/3");
+    expect(t("hud.band", { n: 2 })).toBe("Band 2/{max}");
   });
 
   it("only uses characters the pixel font can draw", () => {

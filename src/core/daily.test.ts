@@ -52,9 +52,9 @@ describe("the daily dive", () => {
   });
 
   it("modifiers each change the dive and have texts", () => {
-    const plain = { seed: 5, depth: 2, dwarves: 5, hall: 1, smithy: 0, smelter: 0, runes: [] };
+    const plain = { seed: 5, depth: 2, dwarves: 1, hall: 1, smithy: 0, smelter: 0, runes: [] };
     const base = startMission(plain, false).world;
-    const look = (w: typeof base): string => JSON.stringify({ mods: w.mods, camp: w.campMaxHp, waves: w.waveScale, stirs: w.stirs });
+    const look = (w: typeof base): string => JSON.stringify({ mods: w.mods, spawn: w.spawnScale, stirs: w.stirs });
     const keys = new Set(Object.keys(EN));
     for (const m of MODIFIERS) {
       expect(look(startMission({ ...plain, modifier: m.id }, false).world), m.id).not.toBe(look(base));

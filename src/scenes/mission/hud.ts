@@ -1,49 +1,42 @@
 // SPDX-FileCopyrightText: 2026 Tim Teichmann
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The mission's HUD and its screens on stone tablets: camp, wave, level,
-// danger meter, Oath and omen at the top (and the alarm when it turns grim);
-// the actions (horn, blasting, the camp's shop) above the stock; the banked stock and the recall button
-// at the bottom; the speed button under the menu button; level-up cards;
-// and the result when it is over. The Oaths
-// to swear are shown on parchment, since Oath scrolls are scrolls. All
-// positions are logical pixels.
+// The dive's HUD and its screens on stone tablets: level and experience,
+// the band's health, the danger meter, the Oath and the run home at the
+// top; the loot at the bottom, with the button to climb out while the
+// band stands at the shaft; the speed button under the menu button; the
+// muster before the dive (weapon and boon), level-up cards, incidents,
+// and the result when it is over. The Oaths to swear are shown on
+// parchment, since Oath scrolls are scrolls. All positions are logical
+// pixels.
 
 import type { PixelFont } from "../../engine/font.ts";
 import { type StringKey, t } from "../../lang/index.ts";
 import type { Motion } from "../../core/settings.ts";
-import { blastCost, canBuy, type PlacedItem, price, rallying, rallyWait, SHOP_ITEMS, type ShopItem } from "../../sim/actions.ts";
+import { alive, atShaft } from "../../sim/band.ts";
 import { BIOMES } from "../../sim/biomes.ts";
-import { Omen } from "../../sim/forecast.ts";
+import { BOONS } from "../../sim/boons.ts";
+import { ENEMY_KINDS } from "../../sim/enemies.ts";
 import { canDecide, INCIDENTS } from "../../sim/incidents.ts";
 import { type Oath, oathKept, oathProgress } from "../../sim/oaths.ts";
 import { Resource, RESOURCE_COUNT } from "../../sim/resources.ts";
-import { ENEMY_KINDS } from "../../sim/enemies.ts";
 import { Rarity, UPGRADE_TAGS, UPGRADES } from "../../sim/upgrades.ts";
-import { DANGER_TIERS, payoutMultiplier, type World } from "../../sim/world.ts";
+import { DANGER_TIERS, payoutMultiplier, type World, xpForLevel } from "../../sim/world.ts";
 import { MENU_BUTTON, MENU_RESERVE } from "../ui/menu.ts";
 import { type Material, type Panels, THEMES } from "../ui/panels.ts";
 
 export type HudAction =
-  | "recall"
+  | "leave"
   | "arm"
   | "again"
   | "speed"
-  | "fewerGuards"
-  | "moreGuards"
-  | "fewerProspectors"
-  | "moreProspectors"
-  | "rally"
-  | "aim"
-  | "shop"
-  | "stopPlacing"
-  | "closeShop"
-  | "armBuy"
+  | "handled"
   | "denied"
   | { readonly choose: number }
   | { readonly decide: number }
   | { readonly swear: number }
-  | { readonly buy: ShopItem };
+  | { readonly muster: number }
+  | { readonly weapon: string };
 
 type Tone = "text" | "faded" | "accent" | "danger";
 
@@ -63,17 +56,18 @@ interface Rect {
   h: number;
 }
 
+const NOWHERE: Rect = { x: 0, y: 0, w: 0, h: 0 };
 const ARM_MS = 3000;
 /** How long a banner shows (ms), and how long it takes to slide in. */
 const BANNER_MS = 2600;
 const BANNER_IN_MS = 250;
-/** Seconds of the dive the biome's notice shows for, once the Oath is sworn. */
-const BIOME_NOTICE_SECONDS = 6;
-/** How long the alarm's tablet shows. */
-const ALARM_MS = 4000;
+/** Seconds of the dive the biome's notice shows for. */
+const NOTICE_SECONDS = 6;
+/** How far (tiles) the leader must walk before the hint on how to steer goes. */
+const HINT_WALK = 3;
 
 /** Game speeds the speed button cycles through. */
-export const SPEEDS = [1, 2, 4, 8] as const;
+export const SPEEDS = [1, 2, 4] as const;
 
 /** The speed after `speed` when the button is tapped (back to 1 after the fastest). */
 export function nextSpeed(speed: number): number {
@@ -81,9 +75,6 @@ export function nextSpeed(speed: number): number {
 }
 const LINE = 11;
 const STONE = THEMES.stone;
-
-/** Whether the next blasting charge is paid for (coal banked) while the dive is on. */
-const canAfford = (world: World): boolean => world.status === "running" && (world.stock[Resource.Coal] ?? 0) >= blastCost(world);
 
 const inside = (r: Rect, x: number, y: number): boolean => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 
@@ -106,59 +97,54 @@ export function clock(steps: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+/** A number shown with its sign, as a percentage if asked ("+5%", "-3"). */
+function signed(n: number, percent = false): string {
+  const v = percent ? Math.round(n * 100) : n;
+  return `${v >= 0 ? "+" : ""}${v}${percent ? "%" : ""}`;
+}
+
 export class Hud {
   private readonly font: PixelFont;
   private readonly panels: Panels;
-  private recallButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
-  private speedButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
-  private guardsButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
-  private prospectButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  private leaveButton: Rect = NOWHERE;
+  private speedButton: Rect = NOWHERE;
   private againButton: Rect | undefined;
   private cards: Rect[] = [];
-  /** Time until which a tap on Recall confirms it. */
+  private weaponButtons: { rect: Rect; id: string }[] = [];
+  /** Time until which a tap on Climb out confirms it. */
   private armedUntil = 0;
-  /** The action tablets above the stock: the horn, blasting and the camp's shop. */
-  private hornButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
-  private blastButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
-  private shopButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
-  /** Waiting for a tap on the rock to blast (set by the scene through aim()). */
-  aiming = false;
-  /** A ballista or spikes bought and waiting for a spot: the next tap on the mine places it. */
-  placing: PlacedItem | undefined = undefined;
-  /** The shop is open (the dive waits), its rows, its close button, and the item armed to buy until when (ms). */
-  shopOpen = false;
-  private shopRows: Rect[] = [];
-  private shopClose: Rect = { x: 0, y: 0, w: 0, h: 0 };
-  private shopArmed: ShopItem | undefined;
-  private shopArmedUntil = 0;
-
+  /** The weapon picked on the muster tablet (the first on offer until one is tapped). */
+  weapon: string | undefined;
   /** Banners for big moments, shown one after another: text, tone, and when each started (ms; 0 = waiting). */
   private banners: { text: string; tone: Tone; at: number }[] = [];
   /** The dive's modifier, if any (the daily dive's; set by the scene). */
   modifier: string | undefined;
-  /** The crew's names, by dwarf index (set by the scene; hired hands have none). */
+  /** The crew's names, by band index (set by the scene; hired hands have none). */
   names: readonly string[] = [];
-
-  /** The camp's foreboding (set by the scene), when the alarm last sounded (ms), and how much may move. */
-  omen: Omen = Omen.Calm;
-  alarmAt = Number.NEGATIVE_INFINITY;
   motion: Motion = "full";
+  /** Whether the player has steered the band away from the shaft yet (the hint on how to steer goes then). */
+  steered = false;
 
   constructor(font: PixelFont, panels: Panels) {
     this.font = font;
     this.panels = panels;
   }
 
-  /** Whether (x, y) lies on the HUD (a button, or anything while a choice, the shop or the end tablet is up). */
+  /** Whether (x, y) lies on the HUD: a button, or anything while a screen is up. */
   covers(world: World, x: number, y: number): boolean {
-    if (this.againButton || world.oathOffer.length > 0 || world.offer.length > 0 || world.incident >= 0 || this.shopOpen || this.placing) return true;
-    const buttons = [this.speedButton, this.hornButton, this.blastButton, this.shopButton, this.guardsButton, this.prospectButton, this.recallButton];
-    return buttons.some((b) => inside(b, x, y));
+    if (this.againButton || world.waiting) return true;
+    return inside(this.speedButton, x, y) || inside(this.leaveButton, x, y);
   }
 
-  /** Handles a tap; returns the action it triggers, "handled", or undefined if it missed the HUD. */
-  tap(world: World, x: number, y: number, now: number): HudAction | "handled" | undefined {
+  /** Handles a tap; returns the action it triggers, or undefined if it missed the HUD. */
+  tap(world: World, x: number, y: number, now: number): HudAction | undefined {
     if (this.againButton) return inside(this.againButton, x, y) ? "again" : "handled";
+    if (world.boonOffer.length > 0) {
+      const weapon = this.weaponButtons.find((b) => inside(b.rect, x, y));
+      if (weapon) return { weapon: weapon.id };
+      const k = this.cards.findIndex((card) => inside(card, x, y));
+      return k >= 0 && k < world.boonOffer.length ? { muster: k } : "handled";
+    }
     if (world.oathOffer.length > 0) {
       const k = this.cards.findIndex((card) => inside(card, x, y));
       return k >= 0 && k < world.oathOffer.length ? { swear: k } : "handled";
@@ -172,47 +158,14 @@ export class Hud {
       if (k < 0) return "handled";
       return canDecide(world, k) ? { decide: k } : "denied";
     }
-    if (this.shopOpen) return this.tapShop(world, x, y, now);
     if (inside(this.speedButton, x, y)) return "speed";
-    if (inside(this.hornButton, x, y)) return world.status === "running" && rallyWait(world) === 0 ? "rally" : "denied";
-    if (inside(this.blastButton, x, y)) return this.aiming || canAfford(world) ? "aim" : "denied";
-    if (inside(this.shopButton, x, y)) {
-      if (this.placing) return "stopPlacing";
-      return world.status === "running" ? "shop" : "denied";
-    }
-    // On the role tablets, the left half takes one off, the right half adds one.
-    if (inside(this.guardsButton, x, y)) {
-      if (world.status !== "running") return "handled";
-      return x < this.guardsButton.x + this.guardsButton.w / 2 ? "fewerGuards" : "moreGuards";
-    }
-    if (inside(this.prospectButton, x, y)) {
-      if (world.status !== "running") return "handled";
-      return x < this.prospectButton.x + this.prospectButton.w / 2 ? "fewerProspectors" : "moreProspectors";
-    }
-    if (!inside(this.recallButton, x, y)) return undefined;
-    if (world.status !== "running") return "handled";
+    if (!inside(this.leaveButton, x, y)) return undefined;
     if (now < this.armedUntil) {
       this.armedUntil = 0;
-      return "recall";
+      return "leave";
     }
     this.armedUntil = now + ARM_MS;
     return "arm";
-  }
-
-  /** A tap while the shop is open: a row arms its item, a second tap on it buys, Close closes. */
-  private tapShop(world: World, x: number, y: number, now: number): HudAction | "handled" {
-    if (inside(this.shopClose, x, y)) return "closeShop";
-    const k = this.shopRows.findIndex((r) => inside(r, x, y));
-    const item = SHOP_ITEMS[k];
-    if (item === undefined) return "handled";
-    if (!canBuy(world, item)) return "denied";
-    if (this.shopArmed === item && now < this.shopArmedUntil) {
-      this.shopArmed = undefined;
-      return { buy: item };
-    }
-    this.shopArmed = item;
-    this.shopArmedUntil = now + ARM_MS;
-    return "armBuy";
   }
 
   /** Queues a banner for a big moment. */
@@ -220,9 +173,9 @@ export class Hud {
     if (this.banners.length < 4) this.banners.push({ text, tone, at: 0 });
   }
 
-  /** The current banner, unless something waits for the player (it then waits too). */
+  /** The current banner, unless a screen is up (it then waits too). */
   private drawBanner(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number): void {
-    if (world.over || world.offer.length > 0 || world.incident >= 0 || world.oathOffer.length > 0 || this.shopOpen) return;
+    if (world.over || world.waiting) return;
     const first = this.banners[0];
     if (!first) return;
     if (first.at === 0) first.at = now;
@@ -236,37 +189,43 @@ export class Hud {
     // Slides in from the left, unless motion is reduced.
     const slide = this.motion === "full" ? Math.max(0, 1 - age / BANNER_IN_MS) : 0;
     const x = Math.floor((width - w) / 2 - slide * (width / 2 + w));
-    const y = Math.floor(height * 0.22);
+    const y = Math.floor(height * 0.24);
     this.panels.draw(ctx, "stone", x, y, w, h);
     this.text(ctx, first.text, x + (w >> 1), y + 7, first.tone, "center");
   }
 
   draw(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number, speed: number): void {
-    this.drawTop(ctx, world, width, now);
+    this.drawTop(ctx, world, width);
     this.drawBanner(ctx, world, width, height, now);
     this.drawSpeed(ctx, width, speed);
     this.drawBottom(ctx, world, width, height, now);
-    const biome = BIOMES[world.biome];
-    if (!world.over && now - this.alarmAt < ALARM_MS) this.drawAlarm(ctx, width, height, t("hud.alarm"), t("hud.alarmHint"));
-    else if (this.modifier && world.oathOffer.length === 0 && world.offer.length === 0 && world.step < BIOME_NOTICE_SECONDS * 60 && !world.over) {
-      this.drawAlarm(ctx, width, height, t("daily.notice", { name: t(`modifier.${this.modifier}.name` as StringKey) }), t(`modifier.${this.modifier}.text` as StringKey), "accent");
-    } else if (biome && world.biome > 0 && world.oathOffer.length === 0 && world.offer.length === 0 && world.step < BIOME_NOTICE_SECONDS * 60 && !world.over) {
-      const name = t(`biome.${biome.id}.name` as StringKey);
-      this.drawAlarm(ctx, width, height, t("biome.depth", { depth: roman(world.depth), name }), t(`biome.${biome.id}.text` as StringKey), "accent");
-    }
-    else if (this.aiming && !world.over) this.drawAlarm(ctx, width, height, t("hud.blastAim"), t("hud.blastHint", { coal: blastCost(world) }));
-    else if (this.placing && !world.over) this.drawAlarm(ctx, width, height, t(`hud.place.${this.placing}` as StringKey), t("hud.placeHint"), "accent", 0.62);
-    else if (world.orders && world.minedTiles === 0 && !world.over && world.oathOffer.length === 0 && !world.marked.includes(1)) {
-      // Nothing ordered dug yet: say how (low on the screen, clear of the camp).
-      this.drawAlarm(ctx, width, height, t("hud.ordersTitle"), t("hud.ordersHint"), "accent", 0.55);
-    }
-    if (this.shopOpen && !world.over) this.drawShop(ctx, world, width, height, now);
+    this.drawNotice(ctx, world, width, height);
     if (world.over) this.drawEnd(ctx, world, width, height);
     else this.againButton = undefined;
-    if (world.oathOffer.length > 0) this.drawOaths(ctx, world, width, height);
-    else if (world.offer.length > 0 && !this.againButton) this.drawOffer(ctx, world, width, height);
-    else if (world.incident >= 0 && !this.againButton) this.drawIncident(ctx, world, width, height);
+    this.weaponButtons = [];
+    if (world.over) this.cards = [];
+    else if (world.boonOffer.length > 0) this.drawMuster(ctx, world, width, height);
+    else if (world.oathOffer.length > 0) this.drawOaths(ctx, world, width, height);
+    else if (world.offer.length > 0) this.drawOffer(ctx, world, width, height);
+    else if (world.incident >= 0) this.drawIncident(ctx, world, width, height);
     else this.cards = [];
+  }
+
+  /** One notice at a time, low on the screen: how to steer, the daily modifier, the biome, the way out at the shaft. */
+  private drawNotice(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
+    if (world.over || world.waiting) return;
+    const biome = BIOMES[world.biome];
+    const early = world.step < NOTICE_SECONDS * 60;
+    const lead = world.leader;
+    const atShaftNow = lead >= 0 && atShaft(world, world.band.x[lead] ?? 0, world.band.y[lead] ?? 0);
+    if (!this.steered && lead >= 0 && world.campDistance(world.band.x[lead] ?? 0, world.band.y[lead] ?? 0) >= HINT_WALK) this.steered = true;
+    if (!this.steered) this.drawAlarm(ctx, width, height, t("hud.moveTitle"), t("hud.moveHint"), "accent", 0.6);
+    else if (this.modifier && early) {
+      this.drawAlarm(ctx, width, height, t("daily.notice", { name: t(`modifier.${this.modifier}.name` as StringKey) }), t(`modifier.${this.modifier}.text` as StringKey), "accent", 0.6);
+    } else if (biome && world.biome > 0 && early) {
+      const name = t(`biome.${biome.id}.name` as StringKey);
+      this.drawAlarm(ctx, width, height, t("biome.depth", { depth: roman(world.depth), name }), t(`biome.${biome.id}.text` as StringKey), "accent", 0.6);
+    } else if (atShaftNow && !world.heartTaken && world.step > 10 * 60) this.drawAlarm(ctx, width, height, t("hud.leave"), t("hud.shaftHint"), "text", 0.6);
   }
 
   /** Draws text in a tone of a material's theme (stone text gets its shadow). */
@@ -283,85 +242,92 @@ export class Hud {
     this.font.draw(ctx, s, x, y, { color: theme[tone], align, ...(theme.shadow ? { shadow: theme.shadow } : {}) });
   }
 
-  private drawTop(ctx: CanvasRenderingContext2D, world: World, width: number, now: number): void {
-    const carried = world.heartCarrier >= 0 && !world.over;
-    // The omen gets its own line (words, not only colour), unless the Heartstone's run home says it all.
-    const omen = carried || world.over ? Omen.Calm : this.omen;
-    const box = { x: 2, y: 2, w: width - 4 - MENU_RESERVE, h: 32 + (world.oath ? LINE : 0) + (carried ? LINE : 0) + (omen !== Omen.Calm ? LINE : 0) };
+  /** A bar `w` wide at (x, y), 6 high, filled to `fill` (0..1) in `colour` with a lighter top line. */
+  private bar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, fill: number, colour: string, light: string): void {
+    ctx.fillStyle = "#120e16";
+    ctx.fillRect(x, y + 1, w, 6);
+    ctx.fillStyle = "#221c2a";
+    ctx.fillRect(x + 1, y + 2, w - 2, 4);
+    const f = Math.round((w - 2) * Math.max(0, Math.min(1, fill)));
+    ctx.fillStyle = colour;
+    ctx.fillRect(x + 1, y + 2, f, 4);
+    ctx.fillStyle = light;
+    ctx.fillRect(x + 1, y + 2, f, 1);
+  }
+
+  private drawTop(ctx: CanvasRenderingContext2D, world: World, width: number): void {
+    const carried = world.heartTaken && !world.over;
+    const box = { x: 2, y: 2, w: width - 4 - MENU_RESERVE, h: 43 + (world.oath ? LINE : 0) + (carried ? LINE : 0) };
     this.panels.draw(ctx, "stone", box.x, box.y, box.w, box.h);
     const inner = STONE.interior(box.w, box.h);
     const x0 = box.x + inner.x;
     const y0 = box.y + inner.y;
-    const low = world.campHp <= world.campMaxHp / 3;
-    const campText = t("hud.camp", { hp: world.campHp, max: world.campMaxHp });
+
+    // Level and experience toward the next, then how many lairs stand open.
     const levelText = t("hud.level", { level: world.level });
-    this.text(ctx, campText, x0, y0, low ? "danger" : "text");
-    // The wave sits in the middle of the gap between the two, whatever their widths.
-    const gapFrom = x0 + this.font.measure(campText);
-    const gapTo = x0 + inner.w - this.font.measure(levelText);
-    // Under dig orders no waves come: the lairs open now say how bad it is.
-    const middle = world.orders ? t("hud.lairs", { open: world.lairs.filter((l) => l.open).length }) : t("hud.wave", { wave: world.wave });
-    this.text(ctx, middle, Math.floor((gapFrom + gapTo) / 2), y0, "text", "center");
-    this.text(ctx, levelText, x0 + inner.w, y0, "text", "right");
+    const lairsText = t("hud.lairs", { open: world.lairs.filter((l) => l.open).length });
+    this.text(ctx, levelText, x0, y0, "text");
+    this.text(ctx, lairsText, x0 + inner.w, y0, "faded", "right");
+    const from = xpForLevel(world.level);
+    const to = xpForLevel(world.level + 1);
+    const xw = inner.w - this.font.measure(levelText) - this.font.measure(lairsText) - 10;
+    if (xw > 10) this.bar(ctx, x0 + this.font.measure(levelText) + 5, y0, xw, (world.xp - from) / Math.max(1, to - from), "#5a8ad0", "#8ab8f0");
+
+    // The band: one bar per dwarf, as long as its hit points (the fallen struck through, room still free shown empty).
+    const y1 = y0 + LINE;
+    const label = t("hud.band", { n: livingCount(world), max: world.bandMax });
+    this.text(ctx, label, x0, y1, "faded");
+    const bx = x0 + this.font.measure(label) + 5;
+    const slots = Math.max(1, world.bandMax);
+    const bw = Math.floor((inner.w - (bx - x0) - (slots - 1) * 2) / slots);
+    for (let i = 0; i < slots; i++) {
+      const x = bx + i * (bw + 2);
+      if (i >= world.band.count) {
+        ctx.fillStyle = "#221c2a";
+        ctx.fillRect(x, y1 + 2, bw, 4);
+        continue;
+      }
+      const hp = world.band.hp[i] ?? 0;
+      const max = world.band.maxHp[i] ?? 1;
+      const low = hp < 0.35 * max;
+      this.bar(ctx, x, y1, bw, hp / max, low ? "#c0402e" : "#5aa04a", low ? "#e86a4a" : "#8ad070");
+      if (!alive(world, i)) {
+        ctx.fillStyle = "#e8d8c8";
+        ctx.fillRect(x + 1, y1 + 4, bw - 2, 1);
+      }
+      if (i === world.leader) {
+        // The leader's bar wears a little notch on top.
+        ctx.fillStyle = "#ffd27a";
+        ctx.fillRect(x + (bw >> 1) - 1, y1, 3, 1);
+      }
+    }
 
     // Danger meter: progress toward the next tier, with the tier and its bonus.
     const tier = world.tier;
-    const y1 = y0 + LINE;
-    const label = t("hud.danger");
-    this.text(ctx, label, x0, y1, "faded");
+    const y2 = y1 + LINE;
+    const danger = t("hud.danger");
+    this.text(ctx, danger, x0, y2, "faded");
     const tierText = tier > 0 ? `${roman(tier)} x${payoutMultiplier(tier)}` : `x${payoutMultiplier(tier)}`;
-    this.text(ctx, tierText, x0 + inner.w, y1, tier > 0 ? "accent" : "faded", "right");
-    const bx = x0 + this.font.measure(label) + 4;
-    const bw = inner.w - this.font.measure(label) - this.font.measure(tierText) - 8;
-    const from = DANGER_TIERS[tier - 1] ?? 0;
-    const to = DANGER_TIERS[tier] ?? from;
-    const fill = to > from ? Math.min(1, (world.threat - from) / (to - from)) : 1;
-    ctx.fillStyle = "#120e16";
-    ctx.fillRect(bx, y1 + 1, bw, 6);
-    ctx.fillStyle = "#221c2a";
-    ctx.fillRect(bx + 1, y1 + 2, bw - 2, 4);
-    ctx.fillStyle = "#c0402e";
-    ctx.fillRect(bx + 1, y1 + 2, Math.round((bw - 2) * fill), 4);
-    ctx.fillStyle = "#e86a4a";
-    ctx.fillRect(bx + 1, y1 + 2, Math.round((bw - 2) * fill), 1);
-    if (omen === Omen.Grim) this.drawCracks(ctx, bx, y1 + 1, bw, now);
+    this.text(ctx, tierText, x0 + inner.w, y2, tier > 0 ? "accent" : "faded", "right");
+    const dx = x0 + this.font.measure(danger) + 4;
+    const dw = inner.w - this.font.measure(danger) - this.font.measure(tierText) - 8;
+    const lo = DANGER_TIERS[tier - 1] ?? 0;
+    const hi = DANGER_TIERS[tier] ?? lo;
+    this.bar(ctx, dx, y2, dw, hi > lo ? (world.threat - lo) / (hi - lo) : 1, "#c0402e", "#e86a4a");
 
+    let y = y2 + LINE;
     const oath = world.oath;
     if (oath) {
       const goal = t(`oath.short.${oath.goal}` as StringKey);
       const kept = oathKept(world);
-      const line = kept
-        ? t("hud.oathKept", { goal })
-        : t("hud.oath", { goal, progress: Math.min(oathProgress(world, oath), oath.target), target: oath.target });
-      this.text(ctx, line, x0, y1 + LINE, kept ? "accent" : "text");
+      const line = kept ? t("hud.oathKept", { goal }) : t("hud.oath", { goal, progress: Math.min(oathProgress(world, oath), oath.target), target: oath.target });
+      this.text(ctx, line, x0, y, kept ? "accent" : "text");
+      y += LINE;
     }
-    if (carried) this.text(ctx, t("hud.heartCarried"), x0, y1 + LINE * (oath ? 2 : 1), "danger");
-    if (omen === Omen.Grim) this.text(ctx, t("hud.omenGrim"), x0, y1 + LINE * (oath ? 2 : 1), "danger");
-    else if (omen === Omen.Uneasy) this.text(ctx, t("hud.omenUneasy"), x0, y1 + LINE * (oath ? 2 : 1), "faded");
+    if (carried) this.text(ctx, t("hud.carry"), x0, y, "danger");
   }
 
-  /**
-   * A grim omen cracks the danger meter: jagged dark rifts through the bar
-   * and a red rim, which pulses only when motion is at full.
-   */
-  private drawCracks(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, now: number): void {
-    const bright = this.motion !== "full" || Math.floor(now / 400) % 2 === 0;
-    ctx.fillStyle = bright ? "#ff7a50" : "#8a2a1e";
-    ctx.fillRect(x - 1, y - 1, w + 2, 1);
-    ctx.fillRect(x - 1, y + 6, w + 2, 1);
-    ctx.fillRect(x - 1, y, 1, 6);
-    ctx.fillRect(x + w, y, 1, 6);
-    ctx.fillStyle = "#0b0810";
-    for (let cx = x + 5; cx < x + w - 3; cx += 11) {
-      // A little zig-zag rift, top to bottom.
-      ctx.fillRect(cx, y + 1, 1, 2);
-      ctx.fillRect(cx + 1, y + 3, 1, 1);
-      ctx.fillRect(cx, y + 4, 1, 1);
-      ctx.fillRect(cx - 1, y + 5, 1, 1);
-    }
-  }
-
-  /** A notice tablet (the alarm, or how to aim a charge): a title and what it means. */
+  /** A notice tablet: a title and what it means. */
   private drawAlarm(ctx: CanvasRenderingContext2D, width: number, height: number, title: string, text: string, tone: Tone = "danger", at = 0.3): void {
     const w = Math.min(width - 16, 170);
     const lines = [...this.font.wrap(title, w - 12), ...this.font.wrap(text, w - 12)];
@@ -380,15 +346,17 @@ export class Hud {
     this.speedButton = { x: width - 2 - size, y: size + 4, w: size, h: size };
     const { x, y } = this.speedButton;
     this.panels.draw(ctx, "stone", x, y, size, size);
-    const label = t("hud.speed", { speed });
-    this.text(ctx, label, x + (size >> 1), y + ((size - 8) >> 1), speed > 1 ? "accent" : "faded", "center");
+    this.text(ctx, t("hud.speed", { speed }), x + (size >> 1), y + ((size - 8) >> 1), speed > 1 ? "accent" : "faded", "center");
   }
 
+  /** The loot carried at the bottom; beside it, while the band stands at the shaft, the way out. */
   private drawBottom(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number): void {
-    const buttonW = 58;
-    const h = 32;
+    const h = 24;
     const y = height - h - 2;
-    const stock = { x: 2, y, w: width - 4 - buttonW - 2, h };
+    const lead = world.leader;
+    const canLeave = world.status === "running" && !world.heartTaken && lead >= 0 && atShaft(world, world.band.x[lead] ?? 0, world.band.y[lead] ?? 0) && !world.waiting;
+    const buttonW = canLeave ? 70 : 0;
+    const stock = { x: 2, y, w: width - 4 - (buttonW > 0 ? buttonW + 2 : 0), h };
     this.panels.draw(ctx, "stone", stock.x, stock.y, stock.w, stock.h);
     const inner = STONE.interior(stock.w, stock.h);
     const items: string[] = [];
@@ -396,105 +364,53 @@ export class Hud {
       const units = world.stock[r] ?? 0;
       if (units > 0 || r === Resource.Stone) items.push(`${t(`resource.${r}` as StringKey)} ${units}`);
     }
-    // Wrap between items only, so a name never parts from its number.
-    const lines: string[] = [];
+    // As many items as fit on the line, never splitting a name from its number.
+    let line = "";
     for (const item of items) {
-      const last = lines[lines.length - 1];
-      if (last !== undefined && this.font.measure(`${last}  ${item}`) <= inner.w) lines[lines.length - 1] = `${last}  ${item}`;
-      else lines.push(item);
+      const next = line ? `${line}  ${item}` : item;
+      if (this.font.measure(next) > inner.w) break;
+      line = next;
     }
-    lines.slice(0, 2).forEach((line, k) => this.text(ctx, line, stock.x + inner.x, stock.y + inner.y + k * LINE));
-
-    // The actions, on three tablets above the stock: the horn, a charge, the camp's shop.
-    const running = world.status === "running";
-    const aw = Math.floor((stock.w - 4) / 3);
-    const ay = y - h - 2;
-    this.hornButton = { x: stock.x, y: ay, w: aw, h };
-    this.blastButton = { x: stock.x + aw + 2, y: ay, w: aw, h };
-    this.shopButton = { x: stock.x + 2 * (aw + 2), y: ay, w: stock.w - 2 * (aw + 2), h };
-    const wait = rallyWait(world);
-    const hornState = rallying(world) ? t("hud.hornOn") : wait > 0 ? t("hud.hornWait", { s: Math.ceil(wait / 60) }) : t("hud.hornReady");
-    this.drawAction(ctx, this.hornButton, t("hud.horn"), hornState, running && wait === 0);
-    const coal = blastCost(world);
-    const costText = t("hud.blastCost", { coal });
-    const blastState = this.aiming ? t("hud.blastArmed") : this.font.measure(costText) <= aw - 6 ? costText : String(coal);
-    this.drawAction(ctx, this.blastButton, t("hud.blast"), blastState, running && (this.aiming || canAfford(world)), this.aiming);
-    this.drawAction(ctx, this.shopButton, t("hud.shop"), this.placing ? t("hud.placing") : t("hud.shopOpen"), running, this.placing !== undefined);
-
-    // The dwarves' roles, on tablets above Retreat: guards, then prospectors
-    // (from those not on guard); tap a tablet's halves for fewer or more.
-    this.guardsButton = { x: width - 2 - buttonW, y: y - h - 2, w: buttonW, h };
-    // Prospecting means nothing when the player says where to dig.
-    this.prospectButton = world.orders ? { x: 0, y: 0, w: 0, h: 0 } : { x: width - 2 - buttonW, y: y - 2 * (h + 2), w: buttonW, h };
-    const free = world.dwarves.count - world.guards;
-    this.drawRole(ctx, world, this.guardsButton, t("hud.guards"), world.guards, world.dwarves.count);
-    if (!world.orders) this.drawRole(ctx, world, this.prospectButton, t("hud.prospectors"), Math.min(world.prospectors, free), free);
-
-    this.recallButton = { x: width - 2 - buttonW, y, w: buttonW, h };
-    this.panels.draw(ctx, "stone", this.recallButton.x, y, buttonW, h);
-    const armed = now < this.armedUntil && world.status === "running";
-    const label = world.status === "running" ? t(armed ? "hud.recallSure" : "hud.recall") : t("hud.recalling");
-    const tone: Tone = world.status !== "running" ? "faded" : armed ? "danger" : "accent";
-    this.text(ctx, label, this.recallButton.x + Math.floor(buttonW / 2), y + Math.floor((h - 8) / 2), tone, "center");
-  }
-
-  /** An action tablet: its name over its state; lit when it can be used, red while it waits for its target. */
-  private drawAction(ctx: CanvasRenderingContext2D, r: Rect, label: string, state: string, usable: boolean, armed = false): void {
-    this.panels.draw(ctx, "stone", r.x, r.y, r.w, r.h);
-    const inner = STONE.interior(r.w, r.h);
-    const cx = r.x + Math.floor(r.w / 2);
-    this.text(ctx, label, cx, r.y + inner.y, armed ? "danger" : usable ? "accent" : "faded", "center");
-    this.text(ctx, state, cx, r.y + inner.y + LINE, usable ? "text" : "faded", "center");
-  }
-
-  /** The shop: what the camp can buy with this dive's loot. Tap a row to arm it, again to buy. */
-  private drawShop(ctx: CanvasRenderingContext2D, world: World, width: number, height: number, now: number): void {
-    ctx.fillStyle = "rgba(8, 5, 12, 0.6)";
-    ctx.fillRect(0, 0, width, height);
-    const w = Math.min(width - 10, 180);
-    const inner = STONE.interior(w, 100);
-    const rowH = 2 * LINE + 6;
-    const h = 2 * inner.y + 2 * LINE + 4 + SHOP_ITEMS.length * (rowH + 2) + 26;
-    const x = Math.floor((width - w) / 2);
-    const y = Math.max(4, Math.floor((height - h) / 2));
-    this.panels.draw(ctx, "stone", x, y, w, h);
-    const ix = x + inner.x;
-    let ty = y + inner.y;
-    this.text(ctx, t("shop.title"), x + (w >> 1), ty, "accent", "center");
-    this.text(ctx, t("shop.subtitle"), x + (w >> 1), ty + LINE, "faded", "center");
-    ty += 2 * LINE + 4;
-    this.shopRows = [];
-    for (const item of SHOP_ITEMS) {
-      const ok = canBuy(world, item);
-      const armed = this.shopArmed === item && now < this.shopArmedUntil;
-      const r = { x: ix - 2, y: ty, w: inner.w + 4, h: rowH };
-      this.shopRows.push(r);
-      ctx.fillStyle = armed ? "rgba(192, 64, 46, 0.25)" : "rgba(0, 0, 0, 0.2)";
-      ctx.fillRect(r.x, r.y, r.w, r.h);
-      const what = t(`shop.${item}` as StringKey, { n: Math.min(world.mods.ballistas, 4) });
-      this.text(ctx, what, ix, ty + 2, ok ? "text" : "faded");
-      const cost = Object.entries(price(world, item))
-        .map(([res, units]) => `${units} ${t(`resource.${res}` as StringKey)}`)
-        .join(", ");
-      this.text(ctx, armed ? t("shop.sure", { cost }) : cost, ix, ty + 2 + LINE, armed ? "danger" : ok ? "faded" : "faded");
-      ty += rowH + 2;
+    this.text(ctx, line, stock.x + inner.x, stock.y + Math.floor((h - 8) / 2));
+    if (!canLeave) {
+      this.leaveButton = NOWHERE;
+      return;
     }
-    const bw = 60;
-    this.shopClose = { x: x + Math.floor((w - bw) / 2), y: ty + 2, w: bw, h: 22 };
-    this.panels.draw(ctx, "stone", this.shopClose.x, this.shopClose.y, bw, 22);
-    this.text(ctx, t("shop.close"), this.shopClose.x + (bw >> 1), this.shopClose.y + 7, "accent", "center");
+    this.leaveButton = { x: width - 2 - buttonW, y, w: buttonW, h };
+    this.panels.draw(ctx, "stone", this.leaveButton.x, y, buttonW, h);
+    const armed = now < this.armedUntil;
+    this.text(ctx, t(armed ? "hud.leaveSure" : "hud.leave"), this.leaveButton.x + Math.floor(buttonW / 2), y + Math.floor((h - 8) / 2), armed ? "danger" : "accent", "center");
   }
 
-  /** A role tablet: its name, and "- n/max +" with the signs lit while they can be used. */
-  private drawRole(ctx: CanvasRenderingContext2D, world: World, r: Rect, label: string, n: number, max: number): void {
-    this.panels.draw(ctx, "stone", r.x, r.y, r.w, r.h);
-    const inner = STONE.interior(r.w, r.h);
-    const running = world.status === "running";
-    this.text(ctx, label, r.x + Math.floor(r.w / 2), r.y + inner.y, "faded", "center");
-    const ly = r.y + inner.y + LINE;
-    this.text(ctx, "-", r.x + 9, ly, running && n > 0 ? "accent" : "faded", "center");
-    this.text(ctx, `${n}/${max}`, r.x + Math.floor(r.w / 2), ly, "text", "center");
-    this.text(ctx, "+", r.x + r.w - 9, ly, running && n < max ? "accent" : "faded", "center");
+  /** Before the dive: who leads and what the dice gave them, a weapon to take, and three boons on cards (taking one starts the dive). */
+  private drawMuster(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
+    const textWidth = STONE.interior(this.cardWidth(width), 100).w;
+    const chosen = this.weapon !== undefined && world.weapons.includes(this.weapon) ? this.weapon : (world.weapons[0] ?? "axe");
+    this.weapon = chosen;
+    const cards = world.boonOffer.map((b): Card => {
+      const id = BOONS[b]?.id ?? "";
+      return { name: t(`boon.${id}.name` as StringKey), nameTone: "text", tag: "", lines: this.font.wrap(t(`boon.${id}.text` as StringKey), textWidth).slice(0, 2) };
+    });
+    const name = this.names[0] || t("muster.leader");
+    const { rolls } = world;
+    const rollText = t("muster.rolls", { hp: signed(rolls.hp), speed: signed(rolls.speed, true), power: signed(rolls.power, true) });
+    const w = this.cardWidth(width);
+    const intro = [...this.font.wrap(t("muster.subtitle", { name }), w), ...this.font.wrap(rollText, w)];
+    // The weapons, a row of tablets above the boons, the chosen one lit and marked.
+    const row = 30;
+    this.drawCards(ctx, width, height, t("muster.title"), "", cards, "stone", intro, row, (top) => {
+      const x = Math.floor((width - w) / 2);
+      const n = world.weapons.length;
+      const bw = Math.floor((w - (n - 1) * 4) / n);
+      world.weapons.forEach((id, k) => {
+        const rect = { x: x + k * (bw + 4), y: top, w: bw, h: row - 4 };
+        this.panels.draw(ctx, "stone", rect.x, rect.y, rect.w, rect.h);
+        const on = id === chosen;
+        const label = t(`weapon.${id}.name` as StringKey);
+        this.text(ctx, on ? `> ${label} <` : label, rect.x + (bw >> 1), rect.y + Math.floor((rect.h - 8) / 2), on ? "accent" : "faded", "center");
+        this.weaponButtons.push({ rect, id });
+      });
+    });
   }
 
   private drawOffer(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
@@ -517,7 +433,7 @@ export class Hud {
     this.drawCards(ctx, width, height, t("levelUp.title", { level }), t("levelUp.subtitle"), cards, "stone");
   }
 
-  /** An incident: what the troop came upon, and two options on cards (one greyed when it cannot be paid). */
+  /** An incident: what the band came upon, and two options on cards (one greyed when it cannot be paid). */
   private drawIncident(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
     const incident = INCIDENTS[world.incident];
     if (!incident) return;
@@ -525,15 +441,10 @@ export class Hud {
     const cards = incident.options.map((option, k): Card => {
       const ok = canDecide(world, k);
       const label = t(`incident.${incident.id}.${option.id}` as StringKey, option.values?.(world) ?? {});
-      return {
-        name: ok ? `${k + 1}.` : `${k + 1}. ${t("incident.cannot")}`,
-        nameTone: ok ? "accent" : "faded",
-        tag: "",
-        lines: this.font.wrap(label, textWidth).slice(0, 3),
-      };
+      return { name: ok ? `${k + 1}.` : `${k + 1}. ${t("incident.cannot")}`, nameTone: ok ? "accent" : "faded", tag: "", lines: this.font.wrap(label, textWidth).slice(0, 3) };
     });
     const intro = this.font.wrap(t(`incident.${incident.id}.text` as StringKey), this.cardWidth(width));
-    this.drawCards(ctx, width, height, t(`incident.${incident.id}.title` as StringKey), intro.join(" "), cards, "stone", intro);
+    this.drawCards(ctx, width, height, t(`incident.${incident.id}.title` as StringKey), "", cards, "stone", intro);
   }
 
   private drawOaths(ctx: CanvasRenderingContext2D, world: World, width: number, height: number): void {
@@ -541,12 +452,7 @@ export class Hud {
     const cards = world.oathOffer.map((oath: Oath): Card => {
       const vow = t(`oath.${oath.goal}` as StringKey, { target: oath.target });
       const reward = oath.scrolls === 1 ? t("oath.reward.1") : t("oath.reward.n", { scrolls: oath.scrolls });
-      return {
-        name: t(`oath.difficulty.${oath.difficulty}` as StringKey),
-        nameTone: oath.difficulty >= 2 ? "danger" : "text",
-        tag: "",
-        lines: [...this.font.wrap(vow, textWidth).slice(0, 2), reward],
-      };
+      return { name: t(`oath.difficulty.${oath.difficulty}` as StringKey), nameTone: oath.difficulty >= 2 ? "danger" : "text", tag: "", lines: [...this.font.wrap(vow, textWidth).slice(0, 2), reward] };
     });
     this.drawCards(ctx, width, height, t("oath.title"), t("oath.subtitle"), cards, "parchment");
   }
@@ -555,7 +461,7 @@ export class Hud {
     return Math.min(width - 10, 180);
   }
 
-  /** Dims the screen and stacks cards under a title; remembers where they are for taps. */
+  /** Dims the screen and stacks cards under a title (and an optional block `extra` high); remembers where the cards are for taps. */
   private drawCards(
     ctx: CanvasRenderingContext2D,
     width: number,
@@ -566,6 +472,8 @@ export class Hud {
     material: Material,
     /** A subtitle of several lines (an incident's story), instead of the one line. */
     subtitleLines?: readonly string[],
+    extra = 0,
+    drawExtra?: (top: number) => void,
   ): void {
     ctx.fillStyle = "rgba(8, 5, 12, 0.65)";
     ctx.fillRect(0, 0, width, height);
@@ -574,7 +482,7 @@ export class Hud {
     const inner = THEMES[material].interior(w, 100);
     const gap = 4;
     const sub = subtitleLines ?? [subtitle];
-    const titleH = (1 + sub.length) * LINE + 6;
+    const titleH = (1 + sub.length) * LINE + 6 + extra;
     // On short screens the cards' text shrinks (never the drawback) until they all fit.
     let shown = 3;
     const heightsFor = (n: number): number[] => cards.map((card) => (Math.min(n, card.lines.length) + (card.cost?.length ?? 0) + 1) * LINE + 2 * inner.y);
@@ -585,6 +493,7 @@ export class Hud {
     let y = Math.max(Math.min(42, height - 2 - total), Math.floor((height - total) / 2));
     this.text(ctx, title, width >> 1, y, "accent", "center");
     sub.forEach((line, k) => this.text(ctx, line, width >> 1, y + (k + 1) * LINE, "faded", "center"));
+    drawExtra?.(y + (1 + sub.length) * LINE + 4);
     y += titleH;
     this.cards = [];
     cards.forEach((card, k) => {
@@ -636,7 +545,6 @@ export class Hud {
     const loot: string[] = [];
     for (let r = 0; r < RESOURCE_COUNT; r++) if ((pay[r] ?? 0) > 0) loot.push(`${t(`resource.${r}` as StringKey)} ${pay[r]}`);
     for (let k = 0; k < loot.length; k += 2) add(loot.slice(k, k + 2).join("  "));
-    // The dive's tale: the closest shave, the kills, who did the damage, its hero and its fallen.
     body.push({ text: "", tone: "text" });
     for (const line of tale(world, this.names)) add(line.text, line.tone);
     // Too tall for the screen: first the story goes, then the gaps, then the top margin.
@@ -655,36 +563,40 @@ export class Hud {
   }
 }
 
+/** Living dwarves in the band. */
+function livingCount(world: World): number {
+  let n = 0;
+  for (let i = 0; i < world.band.count; i++) if (alive(world, i)) n++;
+  return n;
+}
+
 /** The dive's tale for the end tablet, as lines with their tones. */
 export function tale(world: World, names: readonly string[]): { text: string; tone: Tone }[] {
   const lines: { text: string; tone: Tone }[] = [];
-  const shave = Math.round(100 * world.lowestCamp);
+  const shave = Math.round(100 * world.lowestBand);
   lines.push(shave >= 100 ? { text: t("end.untouched"), tone: "text" } : { text: t("end.closest", { pct: shave }), tone: shave < 25 ? "danger" : "text" });
   if (world.kills > 0) {
     const kinds = ENEMY_KINDS.map((kind, k) => ({ name: kind.name, n: world.killsByKind[k] ?? 0 }))
       .filter((k) => k.n > 0)
       .map((k) => `${t(`enemy.${k.name}` as StringKey)} ${k.n}`);
     lines.push({ text: t("end.kills", { kills: world.kills, list: kinds.join(", ") }), tone: "text" });
-    const sources = (["bolts", "guards", "picks", "spikes"] as const)
-      .map((name, s) => ({ name, n: Math.round(world.damageBy[s] ?? 0) }))
-      .filter((d) => d.n > 0)
-      .map((d) => `${t(`end.by.${d.name}` as StringKey)} ${d.n}`);
-    if (sources.length > 0) lines.push({ text: t("end.damage", { list: sources.join(", ") }), tone: "faded" });
   }
-  // The hero, as the roster will judge it: most mined, a kill worth three, among those who lived.
-  const { dwarves } = world;
+  lines.push({ text: t("end.damage", { dealt: Math.round(world.damageDealt), taken: Math.round(world.damageTaken) }), tone: "faded" });
+  if (world.rescued > 0) lines.push({ text: t("end.rescued", { n: world.rescued }), tone: "text" });
+  // The hero, as the roster will judge it: most dug, a kill worth three, among those who lived.
+  const { band } = world;
   let hero = -1;
   let best = 0;
-  for (let i = 0; i < Math.min(dwarves.count, names.length); i++) {
+  for (let i = 0; i < Math.min(band.count, names.length); i++) {
     if (world.fallen.includes(i)) continue;
-    const deeds = (dwarves.units[i] ?? 0) + 3 * (dwarves.kills[i] ?? 0);
+    const deeds = (band.units[i] ?? 0) + 3 * (band.kills[i] ?? 0);
     if (deeds > best) {
       best = deeds;
       hero = i;
     }
   }
   if (hero >= 0) lines.push({ text: t("end.hero", { name: names[hero] ?? "" }), tone: "accent" });
-  const fallen = world.fallen.map((i) => names[i]).filter((n): n is string => n !== undefined);
+  const fallen = world.fallen.map((i) => names[i]).filter((n): n is string => n !== undefined && n !== "");
   if (fallen.length > 0) lines.push({ text: t("end.fallen", { names: fallen.join(", ") }), tone: "danger" });
   else if (world.fallen.length > 0) lines.push({ text: t("end.fallenHands", { n: world.fallen.length }), tone: "danger" });
   return lines;

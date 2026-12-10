@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_RANK, RUNES } from "../sim/runes.ts";
 import { MAX_DEPTH } from "../sim/depths.ts";
 import { newProgress, parseProgress } from "./progress.ts";
-import { BASE_DWARVES } from "./roster.ts";
+import { bandLimit } from "../sim/setup.ts";
 import {
   bankMission,
   chooseDive,
@@ -110,12 +110,12 @@ describe("missions", () => {
     p.runes = { algiz: 3 };
     p.loadout = ["algiz"];
     const setup = missionSetup(p);
-    expect({ ...setup, crew: undefined, locked: undefined }).toEqual({ seed: 1, depth: 1, dwarves: BASE_DWARVES + 2, hall: 1, smithy: 1, smelter: 0, runes: [{ id: "algiz", rank: 3 }], crew: undefined, locked: undefined });
+    expect({ ...setup, crew: undefined, locked: undefined }).toEqual({ seed: 1, depth: 1, dwarves: 1, tavern: 2, hall: 1, smithy: 1, smelter: 0, runes: [{ id: "algiz", rank: 3 }], crew: undefined, locked: undefined });
     // A young town keeps the keystones locked, but not what the tavern opened.
     expect(setup.locked).toContain("card:ricochet");
-    expect(setup.locked).not.toContain("card:militia");
-    // The troop is the first of the roster, filled with recruits.
-    expect(setup.crew?.map((c) => c.name)).toEqual(p.roster.slice(0, BASE_DWARVES + 2).map((d) => d.name));
+    expect(setup.locked).not.toContain("card:stranger");
+    // The crew is the first of the roster, as many as the band may grow to, filled with recruits.
+    expect(setup.crew?.map((c) => c.name)).toEqual(p.roster.slice(0, bandLimit(2)).map((d) => d.name));
     bankMission(p, [10, 2, 3, 4, 5, 6, 7], 2, true);
     expect(p.goods).toMatchObject({ stone: 10, coal: 2, iron: 3, gold: 4, gems: 5, trophies: 6 });
     expect(p.scrolls).toBe(2);

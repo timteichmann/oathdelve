@@ -75,7 +75,7 @@ async function start(): Promise<void> {
       missionScene(setup, display, ui, (result) => {
         const depth = progress.dive;
         const before = snapshot(progress);
-        const roster = afterDive(progress, setup.crew?.length ?? 0, { won: result.outcome === "won", depth, fallen: result.fallen, units: result.units, kills: result.kills }, troopSize(progress));
+        const roster = afterDive(progress, result.joined, { won: result.outcome === "won", depth, fallen: result.fallen, units: result.units, kills: result.kills }, troopSize(progress));
         bankMission(progress, result.payout, result.scrolls, result.outcome === "won");
         recordFinds(progress, result.finds);
         if (daily) recordDaily(progress, day, score(result.payout, result.scrolls));

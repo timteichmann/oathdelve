@@ -5,13 +5,13 @@ import { describe, expect, it } from "vitest";
 import { migrateWith } from "./legacy.ts";
 import { MAX_RANK } from "../sim/runes.ts";
 import { freshProgress, parseProgress } from "./progress.ts";
-import { BASE_DWARVES } from "./roster.ts";
+import { BAND_BASE, bandLimit } from "../sim/setup.ts";
 
 describe("parseProgress", () => {
   it("starts a new game from nothing", () => {
     expect(parseProgress(undefined)).toEqual(freshProgress());
     expect(parseProgress("garbage")).toEqual(freshProgress());
-    expect(freshProgress().roster).toHaveLength(BASE_DWARVES);
+    expect(freshProgress().roster).toHaveLength(BAND_BASE);
   });
 
   it("round-trips a save", () => {
@@ -57,7 +57,7 @@ describe("parseProgress", () => {
       nextDwarfId: 2,
     });
     expect(p.roster[0]).toMatchObject({ id: 4, name: "Gimra", renown: 3, dives: 0 });
-    expect(p.roster).toHaveLength(BASE_DWARVES + 1);
+    expect(p.roster).toHaveLength(bandLimit(1));
     expect(new Set(p.roster.map((d) => d.id)).size).toBe(p.roster.length);
     expect(p.nextDwarfId).toBeGreaterThan(Math.max(...p.roster.map((d) => d.id)));
   });
@@ -76,7 +76,7 @@ describe("migrations", () => {
   it("give an old town a troop of recruits (version 2 to 3)", () => {
     const p = parseProgress({ version: 2, buildings: { hall: 3, tavern: 2 }, missions: 40 });
     expect(p.version).toBe(3);
-    expect(p.roster).toHaveLength(BASE_DWARVES + 2);
+    expect(p.roster).toHaveLength(bandLimit(2));
     expect(p.roster.every((d) => d.renown === 0)).toBe(true);
     expect(p.fallen).toEqual([]);
     expect(p.missions).toBe(40);
