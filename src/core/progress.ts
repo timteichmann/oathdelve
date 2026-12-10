@@ -44,6 +44,8 @@ export interface Progress {
   nextDwarfId: number;
   /** What the troop has met so far, for the ledger: enemy kinds, incidents and cards taken (by id). */
   met: { enemies: string[]; incidents: string[]; cards: string[] };
+  /** The daily dive: the day it was last dived (-1 never), that dive's score, and the best score yet. */
+  daily: { day: number; score: number; best: number };
 }
 
 export function newProgress(): Progress {
@@ -63,6 +65,7 @@ export function newProgress(): Progress {
     fallen: [],
     nextDwarfId: 1,
     met: { enemies: [], incidents: [], cards: [] },
+    daily: { day: -1, score: 0, best: 0 },
   };
 }
 
@@ -131,6 +134,11 @@ export function parseProgress(raw: unknown): Progress {
       enemies: [...new Set(strings(record(data["met"])["enemies"]))],
       incidents: [...new Set(strings(record(data["met"])["incidents"]))],
       cards: [...new Set(strings(record(data["met"])["cards"]))],
+    },
+    daily: {
+      day: count(record(data["daily"])["day"], -1),
+      score: count(record(data["daily"])["score"], 0),
+      best: count(record(data["daily"])["best"], 0),
     },
     nextDwarfId: Math.max(1 + Math.max(0, ...roster.map((d) => d.id)), count(data["nextDwarfId"], 1)),
   };

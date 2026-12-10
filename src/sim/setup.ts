@@ -8,6 +8,7 @@ import { biomeOf } from "./biomes.ts";
 import { depthRules } from "./depths.ts";
 import { DWARF_HP } from "./dwarves.ts";
 import { sowHazards } from "./hazards.ts";
+import { modifierById } from "./modifiers.ts";
 import { boostOf, traitById } from "./traits.ts";
 import { generateMine, type MineLayout } from "./generate.ts";
 import { runeById, runeStrength } from "./runes.ts";
@@ -32,6 +33,8 @@ export interface MissionSetup {
   readonly crew?: readonly CrewMember[];
   /** Cards and incidents the town has not opened yet ("card:id", "incident:id"); without it, everything is open. */
   readonly locked?: readonly string[];
+  /** A modifier twisting the whole dive (modifiers.ts), e.g. the daily dive's. */
+  readonly modifier?: string;
 }
 
 export interface CrewMember {
@@ -90,6 +93,7 @@ export function startMission(setup: MissionSetup, offers = true, incidents = off
   world.mods.ballistaDamage += SMELTER_BOLTS * setup.smelter;
   world.mods.ballistas += SMELTER_BALLISTAS.filter((level) => setup.smelter >= level).length;
   world.campHp = world.campMaxHp;
+  if (setup.modifier !== undefined) modifierById(setup.modifier)?.apply(world);
   for (const { id, rank } of setup.runes) {
     const rune = runeById(id);
     if (!rune || rank < 1) continue;
