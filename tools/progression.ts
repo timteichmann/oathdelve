@@ -6,7 +6,10 @@
 // everything is built and inscribed (or a run limit). Prints milestones,
 // to tune the town's costs against the "hundreds of runs" goal.
 //
-//   node tools/progression.ts [--runs 400] [--seed 1] [--every 25]
+//   node tools/progression.ts [--runs 400] [--seed 1] [--every 25] [--strategies rush,greed]
+//
+// --strategies plays only those (in turn), e.g. one alone to see how fast
+// a build alone completes the town.
 
 import { newProgress, type Progress, BUILDINGS } from "../src/core/progress.ts";
 import { bankMission, buildingDef, chooseDive, inscribe, loadoutSlots, missionSetup, smelt, smeltable, nextRankCost, runeRank, toggleLoadout, upgradeBuilding } from "../src/core/town.ts";
@@ -61,21 +64,34 @@ if (process.argv[1]?.endsWith("progression.ts")) {
   const argv = process.argv.slice(2);
   for (let k = 0; k < argv.length; k += 2) opts.set((argv[k] ?? "").replace(/^--/, ""), argv[k + 1] ?? "");
   const limit = Number(opts.get("runs") ?? 400);
+  const cycle = opts.has("strategies") ? (opts.get("strategies") ?? "").split(",") : STRATEGY_CYCLE;
   const every = Number(opts.get("every") ?? 25);
   const progress = newProgress();
   progress.nextSeed = Number(opts.get("seed") ?? 1);
   let failsInARow = 0;
+  let winsInARow = 0;
+  /** The depth the player dives at: down after two failures, deeper only after two wins in a row. */
+  let diveAt = 1;
   let seconds = 0;
   const milestones: string[] = [];
   let lastDepth = 1;
   for (let run = 1; run <= limit; run++) {
-    // Back off one depth after two failures in a row; return to the deepest after a win.
-    chooseDive(progress, failsInARow >= 2 ? Math.max(1, progress.depth - 1) : progress.depth);
-    const strategy = STRATEGY_CYCLE[run % STRATEGY_CYCLE.length] ?? "rush";
+    // Back off a depth after two failures in a row; go a depth deeper (up to
+    // the deepest open) only after two wins in a row.
+    if (failsInARow >= 2) {
+      diveAt = Math.max(1, diveAt - 1);
+      failsInARow = 0;
+    } else if (winsInARow >= 2) {
+      diveAt = Math.min(progress.depth, diveAt + 1);
+      winsInARow = 0;
+    }
+    chooseDive(progress, Math.min(diveAt, progress.depth));
+    const strategy = cycle[run % cycle.length] ?? "rush";
     const out = play(missionSetup(progress), strategy, BEST_GUARDS[strategy] ?? "fixed");
     seconds += out.seconds;
     bankMission(progress, out.payout, out.status === "won" ? out.scrolls : 0, out.status === "won");
     failsInARow = out.status === "won" ? 0 : failsInARow + 1;
+    winsInARow = out.status === "won" ? winsInARow + 1 : 0;
     spend(progress);
     if (progress.depth > lastDepth) {
       milestones.push(`run ${run}: depth ${progress.depth} opened`);
