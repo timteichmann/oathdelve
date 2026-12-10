@@ -95,6 +95,23 @@ export class TerrainRenderer {
     }
   }
 
+  /**
+   * Draws rock tile (tx, ty) again from its baked chunk, over whatever was
+   * drawn since: rock stands in front of things behind its foot. Returns
+   * false (drawing nothing) for open ground or a chunk not baked yet.
+   */
+  redrawRock(ctx: CanvasRenderingContext2D, camera: Camera, tx: number, ty: number): boolean {
+    const { map } = this;
+    if (!map.inside(tx, ty) || map.isOpen(tx, ty)) return false;
+    const cx = Math.floor(tx / CHUNK);
+    const cy = Math.floor(ty / CHUNK);
+    const chunk = this.chunks[cy * this.cols + cx];
+    if (!chunk) return false;
+    const size = TILE_PX * camera.zoom;
+    ctx.drawImage(chunk, (tx - cx * CHUNK) * TILE_PX, (ty - cy * CHUNK) * TILE_PX, TILE_PX, TILE_PX, camera.screenX(tx * TILE_PX), camera.screenY(ty * TILE_PX), size, size);
+    return true;
+  }
+
   /** Marks the chunks round tile (x, y) for rebaking (e.g. when it flooded). */
   touch(x: number, y: number, radius: number): void {
     for (let dy = -radius; dy <= radius; dy += Math.min(radius, CHUNK) || 1) {

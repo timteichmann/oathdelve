@@ -55,6 +55,9 @@ const BOLT_STEPS = 8;
 const FLASH_STEPS = 6;
 /** How far above a dwarf's feet its role marker floats (pixels): just over the tallest hat. */
 const MARKER_ABOVE = 31;
+/** Half the width of a dwarf and of an enemy as drawn (pixels), for rock standing in front of them. */
+const DWARF_HALF = 11;
+const ENEMY_HALF = 9;
 /** Most simulation steps per drawn frame: twice the fastest speed. */
 const MAX_STEPS_PER_FRAME = 2 * Math.max(...SPEEDS);
 
@@ -304,6 +307,39 @@ export function missionScene(
   const glows = new Int32Array(GLOW_MAX * 3);
   let glowCount = 0;
 
+  /** Whether a dwarf is mining tile index `target` (so it shows cracks). */
+  const miningAt = (target: number): boolean => {
+    for (let i = 0; i < dwarves.count; i++) if (dwarves.state[i] === DwarfState.Mine && dwarves.target[i] === target) return true;
+    return false;
+  };
+
+  /**
+   * Whether enemy i's glowing eyes, at (ex, ey) pixels, are hidden behind
+   * rock or someone standing in front of it (its feet at row y, in tiles).
+   */
+  const eyesHidden = (i: number, ex: number, ey: number, y: number): boolean => {
+    const { map } = world;
+    const tx = Math.floor(ex / TILE_PX);
+    const ty = Math.floor(ey / TILE_PX);
+    if (ty >= Math.floor(y) && map.inside(tx, ty) && !map.isOpen(tx, ty)) return true;
+    for (let j = 0; j < dwarves.count; j++) {
+      if (dwarves.state[j] === DwarfState.Dead || dwarves.state[j] === DwarfState.Home) continue;
+      const dy = (dwarves.y[j] ?? 0) - y;
+      if (dy <= 0 || dy > 1.3) continue;
+      const foot = (dwarves.y[j] ?? 0) * TILE_PX;
+      if (Math.abs((dwarves.x[j] ?? 0) * TILE_PX - ex) < 6 && ey > foot - 20 && ey < foot) return true;
+    }
+    // Others of the horde in front (skipped in a very big crowd, where it hardly shows).
+    if (enemies.count > 300) return false;
+    for (let j = 0; j < enemies.count; j++) {
+      const dy = (enemies.y[j] ?? 0) - y;
+      if (j === i || dy <= 0 || dy > 1) continue;
+      const foot = (enemies.y[j] ?? 0) * TILE_PX;
+      if (Math.abs((enemies.x[j] ?? 0) * TILE_PX - ex) < 5 && ey > foot - 13 && ey < foot) return true;
+    }
+    return false;
+  };
+
   /** Ring index of ballista b's latest shot, or -1. */
   const latestShot = (b: number): number => {
     const { defense } = world;
@@ -334,8 +370,57 @@ export function missionScene(
     }
   };
 
+  /** Cracks over rock tile (tx, ty) if a dwarf has worn it down. */
+  let drawCrack = (_tx: number, _ty: number): void => {};
+  /** The glow of a hazard, vault or the Heartstone at rock tile (tx, ty), additively; nothing for other tiles. */
+  let drawGlow = (_tx: number, _ty: number, _now: number): void => {};
+
   const render = (ctx: CanvasRenderingContext2D, width: number, height: number, alpha: number): void => {
     stepsThisFrame = 0;
+    drawCrack = (tx, ty) => {
+      const target = world.map.index(tx, ty);
+      const full = hitPoints(world.map.kind[target] ?? 0);
+      const left = (world.map.hp[target] ?? 0) / (full || 1);
+      if (left > 0.75) return;
+      const stage = left > 0.5 ? 0 : left > 0.25 ? 1 : 2;
+      terrain.drawCell(ctx, camera, TerrainCell.Crack + stage, tx, ty);
+    };
+    drawGlow = (tx, ty, now) => {
+      const { map } = world;
+      const kind = map.kind[map.index(tx, ty)];
+      if (kind === Tile.Spore || kind === Tile.Ember) {
+        if (!map.isOpen(tx - 1, ty) && !map.isOpen(tx + 1, ty) && !map.isOpen(tx, ty - 1) && !map.isOpen(tx, ty + 1)) return;
+        const ember = kind === Tile.Ember;
+        ctx.globalAlpha = 0.55 + 0.45 * Math.sin(now * (ember ? 3.1 : 1.3) + tx * 0.9 + ty * 1.7);
+        terrain.drawCell(ctx, camera, ember ? TerrainCell.EmberGlow : TerrainCell.SporeGlow, tx, ty);
+      } else if (kind === Tile.Vault) {
+        ctx.globalAlpha = 0.6 + 0.4 * Math.sin(now * 2.3 + tx);
+        terrain.drawCell(ctx, camera, TerrainCell.VaultGlow, tx, ty);
+      } else if (kind === Tile.Heartstone) {
+        // A slow heartbeat: two quick pulses, then rest.
+        const beat = (now * 1.1) % 1;
+        ctx.globalAlpha = 0.45 + 0.55 * Math.max(0, 1 - Math.abs(beat - 0.1) * 8, 1 - Math.abs(beat - 0.3) * 8);
+        terrain.drawCell(ctx, camera, TerrainCell.HeartGlow, tx, ty);
+      }
+    };
+    /** Draws the rock again in front of a walker standing at (x, y) tiles, half `half` pixels wide: rock of its own row, and of the next if its feet reach it. */
+    const rockInFront = (x: number, y: number, half: number): void => {
+      const footPx = y * TILE_PX;
+      const row = Math.floor(y);
+      const last = Math.floor((footPx + 2) / TILE_PX);
+      const x0 = Math.floor((x * TILE_PX - half) / TILE_PX);
+      const x1 = Math.floor((x * TILE_PX + half) / TILE_PX);
+      for (let ty = row; ty <= last; ty++) {
+        for (let tx = x0; tx <= x1; tx++) {
+          if (!terrain.redrawRock(ctx, camera, tx, ty)) continue;
+          if (miningAt(world.map.index(tx, ty))) drawCrack(tx, ty);
+          ctx.globalCompositeOperation = "lighter";
+          drawGlow(tx, ty, performance.now() / 1000);
+          ctx.globalAlpha = 1;
+          ctx.globalCompositeOperation = "source-over";
+        }
+      }
+    };
     const zoom = camera.zoom;
     const step = world.step;
     const motion = ui.menu.settings.motion;
@@ -348,13 +433,38 @@ export function missionScene(
     for (let i = 0; i < dwarves.count; i++) {
       const target = dwarves.target[i] ?? -1;
       if (dwarves.state[i] !== DwarfState.Mine || target < 0) continue;
-      const full = hitPoints(world.map.kind[target] ?? 0);
-      const left = (world.map.hp[target] ?? 0) / (full || 1);
-      if (left > 0.75) continue;
-      const stage = left > 0.5 ? 0 : left > 0.25 ? 1 : 2;
       const tx = target % world.map.width;
-      terrain.drawCell(ctx, camera, TerrainCell.Crack + stage, tx, (target - tx) / world.map.width);
+      drawCrack(tx, (target - tx) / world.map.width);
     }
+
+    // Glowing clutter, hazards, vault runes and the Heartstone shine, pulsing
+    // gently. They are drawn under everyone walking past (the light keeps
+    // them bright in the dark).
+    const now = performance.now() / 1000;
+    ctx.globalCompositeOperation = "lighter";
+    terrain.glowsInView(camera, (tx, ty, kind) => {
+      ctx.globalAlpha = 0.65 + 0.35 * Math.sin(now * 1.7 + tx * 1.3 + ty * 0.7);
+      terrain.drawCell(ctx, camera, TerrainCell.DecorGlow + kind, tx, ty);
+    });
+    glowCount = 0;
+    terrain.hazardsInView(camera, (tx, ty, cell) => {
+      if (glowCount >= GLOW_MAX) return;
+      glows[glowCount * 3] = tx;
+      glows[glowCount * 3 + 1] = ty;
+      glows[glowCount * 3 + 2] = cell;
+      glowCount++;
+      drawGlow(tx, ty, now);
+    });
+    for (const v of world.vaults) {
+      const vx = v % world.map.width;
+      drawGlow(vx, (v - vx) / world.map.width, now);
+    }
+    if (world.heart >= 0) {
+      const hx = world.heart % world.map.width;
+      drawGlow(hx, (world.heart - hx) / world.map.width, now);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
 
     const campPx = (world.campX + 0.5) * TILE_PX;
     const campPy = (world.campY + 0.5) * TILE_PX;
@@ -413,6 +523,7 @@ export function missionScene(
           const looks = enemyLooks[enemies.kind[e] ?? 0] ?? [];
           const look = looks[((Math.imul(enemies.serial[e] ?? 0, 2654435761) >>> 8) % looks.length)] ?? 0;
           sprites.draw(ctx, look, enemyFrame(e), enemyFlip(e, x) | flash, camera.screenX(x * TILE_PX), sy, zoom);
+          rockInFront(x, lerp(enemies.prevY[e] ?? 0, enemies.y[e] ?? 0, alpha), ENEMY_HALF);
         } else {
           const i = e - DWARF_OFFSET;
           const x = lerp(dwarves.prevX[i] ?? 0, dwarves.x[i] ?? 0, alpha);
@@ -438,6 +549,7 @@ export function missionScene(
             if (moving) sheet.draw(ctx, carrying ? anim.carry : anim.walk, ((step + i * 5) >> 3) & 3, flip, sx, sy, zoom);
             else sheet.draw(ctx, anim.idle, (step + i * 37) % 200 < 7 ? 1 : 0, flip, sx, sy, zoom);
           }
+          rockInFront(x, lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha), DWARF_HALF);
         }
       }
     }
@@ -474,6 +586,7 @@ export function missionScene(
         if (world.map.kind[v] !== Tile.Vault) continue;
         const vx = v % world.map.width;
         lighting.add(vx + 0.5, (v - vx) / world.map.width + 0.4, 2.5, 0.7, LightTint.Cyan);
+        lighting.add(vx + 0.5, (v - vx) / world.map.width + 0.5, 1.3, 0.5, false);
       }
       // The Heartstone glows warmer and further: the goal of the dive.
       const heart = world.heart;
@@ -491,50 +604,22 @@ export function missionScene(
         if (candles[i]) lighting.add(x, y - 22 / TILE_PX, 1.6, 0, LightTint.Warm);
         if (i === world.heartCarrier) lighting.add(x, y - 0.6, 3, 0.6, LightTint.Warm);
       }
-      // Glowing mushrooms and crystals light a little round themselves.
-      terrain.glowsInView(camera, (tx, ty, kind) => lighting.add(tx + 0.5, ty + 0.6, 2, 0.4, kind === 0 ? LightTint.Cyan : LightTint.Violet));
-      // Spore pockets and ember veins at the mine's faces glow too (found once a frame).
-      glowCount = 0;
-      terrain.hazardsInView(camera, (tx, ty, cell) => {
-        if (glowCount >= GLOW_MAX) return;
-        glows[glowCount * 3] = tx;
-        glows[glowCount * 3 + 1] = ty;
-        glows[glowCount * 3 + 2] = cell;
-        glowCount++;
-        lighting.add(tx + 0.5, ty + 0.6, 2, 0.5, cell === TerrainCell.EmberGlow ? LightTint.Warm : LightTint.Cyan);
+      // Glowing mushrooms and crystals light a little round themselves, and
+      // brightly where they grow, so they shine in the dark.
+      terrain.glowsInView(camera, (tx, ty, kind) => {
+        lighting.add(tx + 0.5, ty + 0.6, 2, 0.4, kind === 0 ? LightTint.Cyan : LightTint.Violet);
+        lighting.add(tx + 0.5, ty + 0.5, 1.3, 0.5, false);
       });
+      // Spore pockets and ember veins at the mine's faces glow too (found once a frame).
+      for (let k = 0; k < glowCount; k++) {
+        const tx = glows[k * 3] ?? 0;
+        const ty = glows[k * 3 + 1] ?? 0;
+        const ember = glows[k * 3 + 2] === TerrainCell.EmberGlow;
+        lighting.add(tx + 0.5, ty + 0.6, 2, 0.5, ember ? LightTint.Warm : LightTint.Cyan);
+        lighting.add(tx + 0.5, ty + 0.5, 1.3, 0.45, false);
+      }
       lighting.draw(ctx, camera);
     });
-
-    // Glowing clutter and vault runes shine through the dark, pulsing gently.
-    ctx.globalCompositeOperation = "lighter";
-    const now = performance.now() / 1000;
-    terrain.glowsInView(camera, (tx, ty, kind) => {
-      ctx.globalAlpha = 0.65 + 0.35 * Math.sin(now * 1.7 + tx * 1.3 + ty * 0.7);
-      terrain.drawCell(ctx, camera, TerrainCell.DecorGlow + kind, tx, ty);
-    });
-    for (let k = 0; k < glowCount; k++) {
-      const tx = glows[k * 3] ?? 0;
-      const ty = glows[k * 3 + 1] ?? 0;
-      const cell = glows[k * 3 + 2] ?? 0;
-      ctx.globalAlpha = 0.55 + 0.45 * Math.sin(now * (cell === TerrainCell.EmberGlow ? 3.1 : 1.3) + tx * 0.9 + ty * 1.7);
-      terrain.drawCell(ctx, camera, cell, tx, ty);
-    }
-    for (const v of world.vaults) {
-      if (world.map.kind[v] !== Tile.Vault) continue;
-      const vx = v % world.map.width;
-      ctx.globalAlpha = 0.6 + 0.4 * Math.sin(now * 2.3 + vx);
-      terrain.drawCell(ctx, camera, TerrainCell.VaultGlow, vx, (v - vx) / world.map.width);
-    }
-    if (world.heart >= 0 && world.map.kind[world.heart] === Tile.Heartstone) {
-      const hx = world.heart % world.map.width;
-      // A slow heartbeat: two quick pulses, then rest.
-      const beat = (now * 1.1) % 1;
-      ctx.globalAlpha = 0.45 + 0.55 * Math.max(0, 1 - Math.abs(beat - 0.1) * 8, 1 - Math.abs(beat - 0.3) * 8);
-      terrain.drawCell(ctx, camera, TerrainCell.HeartGlow, hx, (world.heart - hx) / world.map.width);
-    }
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = "source-over";
 
     ctx.globalCompositeOperation = "lighter";
     particles.draw(ctx, camera, true);
@@ -552,6 +637,7 @@ export function missionScene(
       const sx = camera.screenX(x * TILE_PX);
       const sy = camera.screenY(y * TILE_PX);
       const [gx, gy] = GLOW_CENTRE[kind] ?? [0, 0];
+      if (eyesHidden(i, x * TILE_PX + (flip ? -gx : gx), y * TILE_PX + gy, y)) continue;
       const image = halos[kind] ?? halos[0];
       if (image) ctx.drawImage(image, sx + (flip ? -gx : gx) * zoom - 5.5 * zoom, sy + gy * zoom - 3.5 * zoom, 11 * zoom, 7 * zoom);
       sprites.draw(ctx, enemyGlow[kind] ?? 0, enemyFrame(i), flip, sx, sy, zoom);
