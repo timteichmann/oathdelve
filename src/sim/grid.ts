@@ -16,6 +16,9 @@ export class SpatialGrid {
   /** Entity indices sorted by cell. */
   private readonly items: Int32Array;
   private count = 0;
+  /** The span of cells sorted in the last build (empty when hi < lo). */
+  private lo = 0;
+  private hi = -1;
 
   /** worldWidth/Height and cellSize in the same unit (tiles). */
   constructor(worldWidth: number, worldHeight: number, cellSize: number, capacity: number) {
@@ -37,17 +40,34 @@ export class SpatialGrid {
     return c < 0 ? 0 : c >= this.rows ? this.rows - 1 : c;
   }
 
-  /** Sorts entities 0..count-1 at (xs[i], ys[i]) into cells. Outside positions clamp to the edge. */
+  /**
+   * Sorts entities 0..count-1 at (xs[i], ys[i]) into cells. Outside
+   * positions clamp to the edge. Only the span of cells from the first to
+   * the last one used is sorted; queries treat cells outside it as empty,
+   * so a few enemies on a big map cost little.
+   */
   build(count: number, xs: Float32Array | Float64Array, ys: Float32Array | Float64Array): void {
     const { start, cellOf, items } = this;
     this.count = count;
-    start.fill(0);
+    let lo = Number.POSITIVE_INFINITY;
+    let hi = -1;
     for (let i = 0; i < count; i++) {
       const cell = this.cellY(ys[i] ?? 0) * this.cols + this.cellX(xs[i] ?? 0);
       cellOf[i] = cell;
-      start[cell + 1] = (start[cell + 1] ?? 0) + 1;
+      if (cell < lo) lo = cell;
+      if (cell > hi) hi = cell;
     }
-    for (let c = 1; c < start.length; c++) start[c] = (start[c] ?? 0) + (start[c - 1] ?? 0);
+    this.lo = count > 0 ? lo : 0;
+    this.hi = hi;
+    if (count === 0) return;
+    // Counting sort over the used span: start[c + 1] counts cell c, then
+    // prefix sums give each cell's first slot.
+    start.fill(0, lo, hi + 2);
+    for (let i = 0; i < count; i++) {
+      const c = (cellOf[i] ?? 0) + 1;
+      start[c] = (start[c] ?? 0) + 1;
+    }
+    for (let c = lo + 1; c <= hi + 1; c++) start[c] = (start[c] ?? 0) + (start[c - 1] ?? 0);
     // Fill each cell from its start; `start` is shifted by one cell meanwhile
     // and restored afterwards.
     for (let i = 0; i < count; i++) {
@@ -56,8 +76,8 @@ export class SpatialGrid {
       items[slot] = i;
       start[cell] = slot + 1;
     }
-    for (let c = start.length - 1; c > 0; c--) start[c] = start[c - 1] ?? 0;
-    start[0] = 0;
+    for (let c = hi + 1; c > lo; c--) start[c] = start[c - 1] ?? 0;
+    start[lo] = 0;
   }
 
   /**
@@ -82,6 +102,7 @@ export class SpatialGrid {
     for (let cy = y0; cy <= y1; cy++) {
       for (let cx = x0; cx <= x1; cx++) {
         const cell = cy * this.cols + cx;
+        if (cell < this.lo || cell > this.hi) continue;
         const end = this.start[cell + 1] ?? 0;
         for (let s = this.start[cell] ?? 0; s < end; s++) {
           const i = this.items[s] ?? 0;
