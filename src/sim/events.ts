@@ -49,6 +49,8 @@ export const SimEvent = {
   Escaped: 19,
   /** A sapper's keg burst against the camp; arg is the damage. */
   SapperBurst: 20,
+  /** A tunnel broke into a lair: its sleepers wake. */
+  LairBreached: 21,
 } as const;
 export type SimEvent = (typeof SimEvent)[keyof typeof SimEvent];
 

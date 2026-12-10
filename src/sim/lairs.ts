@@ -1,0 +1,221 @@
+// SPDX-FileCopyrightText: 2026 Tim Teichmann
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Lairs: sealed caves in the rock where the deep's creatures sleep. Their
+// glowing eyes can be seen through the dark, so the player knows what a
+// tunnel will break into. Once a tunnel opens a lair, its sleepers find
+// the way to the camp along the tunnels the dwarves dug, and the lair
+// keeps breeding more until it is dealt with. The richest ore lies round
+// lairs, and one guards the Heartstone: more loot means more breaches.
+
+import { creatureShares } from "./biomes.ts";
+import { Enemy, ENEMY_KINDS } from "./enemies.ts";
+import { SimEvent } from "./events.ts";
+import { UNREACHABLE } from "./flow.ts";
+import { ORE_TIERS } from "./generate.ts";
+import { Tile, type TileKind } from "./tilemap.ts";
+import { FURY, FURY_AFTER, STEPS_PER_SECOND, type World } from "./world.ts";
+
+export interface Lair {
+  /** The lair's middle (tile), where new creatures hatch. */
+  readonly x: number;
+  readonly y: number;
+  /** Its open tiles (indices). */
+  readonly tiles: readonly number[];
+  /** Whether a tunnel has broken into it, and the step the next creature hatches. */
+  open: boolean;
+  brood: number;
+}
+
+/** Lairs per mine at the first depth (one more every DEPTHS_PER_LAIR depths), plus the Heartstone's guard. */
+export const LAIRS = 7;
+const DEPTHS_PER_LAIR = 3;
+/** How far from the camp lairs lie (tiles): the nearest, and the farthest. */
+export const LAIR_NEAR = 8;
+export const LAIR_FAR = 36;
+/** Rock kept between a lair and any other open ground (tiles), so only digging opens it. */
+const LAIR_MARGIN = 2;
+/** The Heartstone's guard lies this far from it (tiles, between its middle and the Heartstone). */
+const GUARD_NEAR = 4;
+const GUARD_FAR = 6;
+/** Sleepers per lair: a few, and one more every SLEEPERS_PER tiles out. */
+const SLEEPERS = 2;
+const SLEEPERS_PER = 8;
+/** Seconds after a breach before the first new creature hatches, and between hatchings. */
+const BROOD_FIRST = 8;
+export const BROOD_SECONDS = 10;
+/** Chance per rock tile in the ring round a lair to be ore, and how much further out it counts (richer). */
+const RING_ORE = 0.4;
+const RING_RICHER = 10;
+/** Steps between looks for breaches. */
+const CHECK_EVERY = 6;
+
+const RING_X = [1, -1, 0, 0] as const;
+const RING_Y = [0, 0, 1, -1] as const;
+
+/** Lairs in a mine at `depth`, not counting the Heartstone's guard. */
+export function lairsAt(depth: number): number {
+  return LAIRS + Math.floor((depth - 1) / DEPTHS_PER_LAIR);
+}
+
+/**
+ * Carves `count` lairs into the rock, spread from near the camp to far
+ * out, and one by the Heartstone; seeds richer ore round each and lays
+ * the sleepers in. Call after the Heartstone and vaults are placed.
+ */
+export function placeLairs(world: World, count: number): void {
+  const { map, rng } = world;
+  const lairs: Lair[] = [];
+  const free = (cx: number, cy: number, rx: number, ry: number): boolean => {
+    for (let y = cy - ry - LAIR_MARGIN; y <= cy + ry + LAIR_MARGIN; y++) {
+      for (let x = cx - rx - LAIR_MARGIN; x <= cx + rx + LAIR_MARGIN; x++) {
+        if (x < 2 || y < 2 || x >= map.width - 2 || y >= map.height - 2) return false;
+        const k = map.kind[map.index(x, y)];
+        if (k === Tile.Floor || k === Tile.Heartstone || k === Tile.Vault || k === Tile.Bedrock) return false;
+      }
+    }
+    return true;
+  };
+  const carve = (cx: number, cy: number, rx: number, ry: number): void => {
+    const tiles: number[] = [];
+    for (let y = cy - ry; y <= cy + ry; y++) {
+      for (let x = cx - rx; x <= cx + rx; x++) {
+        const dx = (x - cx) / (rx + 0.5);
+        const dy = (y - cy) / (ry + 0.5);
+        if (dx * dx + dy * dy > 1) continue;
+        map.set(x, y, Tile.Floor);
+        tiles.push(map.index(x, y));
+      }
+    }
+    lairs.push({ x: cx, y: cy, tiles, open: false, brood: 0 });
+  };
+  const tryLair = (pick: () => [number, number]): boolean => {
+    for (let tries = 0; tries < 300; tries++) {
+      const [cx, cy] = pick();
+      const rx = 1 + rng.int(2);
+      const ry = 1 + rng.int(2);
+      if (!free(cx, cy, rx, ry)) continue;
+      carve(cx, cy, rx, ry);
+      return true;
+    }
+    return false;
+  };
+  // Spread over the distance: the k-th lair in the k-th band out.
+  for (let k = 0; k < count; k++) {
+    const near = LAIR_NEAR + ((LAIR_FAR - LAIR_NEAR) * k) / count;
+    const far = LAIR_NEAR + ((LAIR_FAR - LAIR_NEAR) * (k + 1)) / count;
+    tryLair(() => around(world, world.campX, world.campY, near, far));
+  }
+  // The Heartstone's guard.
+  if (world.heart >= 0) {
+    const hx = world.heart % map.width;
+    const hy = Math.floor(world.heart / map.width);
+    tryLair(() => around(world, hx, hy, GUARD_NEAR, GUARD_FAR));
+  }
+  world.lairs = lairs;
+  for (const lair of lairs) {
+    ringOre(world, lair);
+    const distance = world.campDistance(lair.x, lair.y);
+    const sleepers = Math.round((SLEEPERS + distance / SLEEPERS_PER) * world.waveScale);
+    for (let s = 0; s < sleepers; s++) {
+      const tile = lair.tiles[rng.int(lair.tiles.length)] ?? 0;
+      const tx = tile % map.width;
+      hatch(world, tx + rng.range(0.25, 0.75), (tile - tx) / map.width + rng.range(0.25, 0.75), distance);
+    }
+  }
+}
+
+/** A random tile between `near` and `far` tiles from (x, y). */
+function around(world: World, x: number, y: number, near: number, far: number): [number, number] {
+  const { rng } = world;
+  for (;;) {
+    const dx = rng.int(2 * Math.ceil(far) + 1) - Math.ceil(far);
+    const dy = rng.int(2 * Math.ceil(far) + 1) - Math.ceil(far);
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= near * near && d2 <= far * far) return [x + dx, y + dy];
+  }
+}
+
+/** Rich ore in the rock round a lair: what lies RING_RICHER tiles further out. */
+function ringOre(world: World, lair: Lair): void {
+  const { map, rng } = world;
+  const inLair = new Set(lair.tiles);
+  for (const tile of lair.tiles) {
+    const tx = tile % map.width;
+    const ty = (tile - tx) / map.width;
+    for (let d = 0; d < 4; d++) {
+      for (let r = 1; r <= 2; r++) {
+        const x = tx + (RING_X[d] ?? 0) * r;
+        const y = ty + (RING_Y[d] ?? 0) * r;
+        const i = map.index(x, y);
+        if (inLair.has(i) || map.kind[i] !== Tile.Rock || !rng.chance(RING_ORE)) continue;
+        const distance = world.campDistance(x, y) + RING_RICHER;
+        let ore: TileKind = Tile.Rock;
+        for (const tier of ORE_TIERS) if (distance >= tier.minDistance && rng.chance(0.6)) ore = tier.kind;
+        if (ore !== Tile.Rock) map.set(x, y, ore);
+      }
+    }
+  }
+}
+
+/** A creature for a lair `distance` tiles out: goblins, beetles further out, and the biome's own (never hunters, they need prey). */
+function hatch(world: World, x: number, y: number, distance: number): number {
+  const { rng } = world;
+  let kind: number = rng.chance(Math.min(0.5, distance / 60)) ? Enemy.Beetle : Enemy.Goblin;
+  let roll = rng.next();
+  for (const [creature, share] of creatureShares(world.biome)) {
+    const k = ENEMY_KINDS[creature];
+    if (roll < share && !k?.bite && !k?.thief) {
+      kind = creature;
+      break;
+    }
+    roll -= share;
+  }
+  const minutes = world.step / (60 * STEPS_PER_SECOND);
+  const fury = 1 + FURY * Math.max(0, minutes - FURY_AFTER);
+  world.metKinds |= 1 << kind;
+  return world.enemies.spawn(x, y, kind, Math.round((ENEMY_KINDS[kind]?.hp ?? 1) * world.enemyHp * fury));
+}
+
+/** Whether lair tile index `i` has been reached from the camp. */
+function reached(world: World, i: number): boolean {
+  return (world.flow.distance[i] ?? UNREACHABLE) !== UNREACHABLE;
+}
+
+/** Breaks lairs open that a tunnel reached, and lets open lairs breed. Call after the flow field is up to date. */
+export function updateLairs(world: World): void {
+  const { lairs, map, rng } = world;
+  if (lairs.length === 0) return;
+  if (world.step % CHECK_EVERY === 0) {
+    for (const lair of lairs) {
+      if (lair.open || !lair.tiles.some((i) => reached(world, i))) continue;
+      lair.open = true;
+      lair.brood = world.step + BROOD_FIRST * STEPS_PER_SECOND;
+      world.events.push(SimEvent.LairBreached, lair.x + 0.5, lair.y + 0.5);
+    }
+  }
+  if (world.status !== "running" && world.status !== "recalling") return;
+  for (const lair of lairs) {
+    if (!lair.open || world.step < lair.brood) continue;
+    lair.brood = world.step + Math.max(1, Math.round((BROOD_SECONDS * STEPS_PER_SECOND) / world.waveScale));
+    const x = lair.x + rng.range(0.3, 0.7);
+    const y = lair.y + rng.range(0.3, 0.7);
+    if (map.isOpen(lair.x, lair.y) && hatch(world, x, y, world.campDistance(lair.x, lair.y)) >= 0) {
+      world.events.push(SimEvent.Emerge, x, y, world.enemies.kind[world.enemies.count - 1] ?? 0);
+    }
+  }
+}
+
+/** Whether enemy e still sleeps (in a lair no tunnel has reached). */
+export function asleep(world: World, e: number): boolean {
+  const x = Math.floor(world.enemies.x[e] ?? 0);
+  const y = Math.floor(world.enemies.y[e] ?? 0);
+  return world.flow.at(x, y) === UNREACHABLE;
+}
+
+/** Enemies awake (out of a lair or never in one). */
+export function awake(world: World): number {
+  let n = 0;
+  for (let e = 0; e < world.enemies.count; e++) if (!asleep(world, e)) n++;
+  return n;
+}

@@ -25,6 +25,7 @@
 
 import { damageEnemy, Source } from "./defense.ts";
 import { afterBreak, wading } from "./hazards.ts";
+import { asleep } from "./lairs.ts";
 import { SimEvent } from "./events.ts";
 import { FLOW_DX, FLOW_DY } from "./flow.ts";
 import type { Mods } from "./mods.ts";
@@ -381,7 +382,7 @@ export function delversStrike(world: World): void {
     let bestDistance = DELVER_RANGE * DELVER_RANGE;
     for (let k = 0; k < found; k++) {
       const e = candidates[k] ?? 0;
-      if (e >= enemies.count || (!mods.militia && enemies.target[e] !== i)) continue;
+      if (e >= enemies.count || (!mods.militia && enemies.target[e] !== i) || asleep(world, e)) continue;
       const dx = (enemies.x[e] ?? 0) - x;
       const dy = (enemies.y[e] ?? 0) - y;
       const d = dx * dx + dy * dy;

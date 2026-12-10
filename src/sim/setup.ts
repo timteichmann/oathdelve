@@ -11,6 +11,7 @@ import { sowHazards } from "./hazards.ts";
 import { modifierById } from "./modifiers.ts";
 import { boostOf, traitById } from "./traits.ts";
 import { generateMine, type MineLayout } from "./generate.ts";
+import { lairsAt } from "./lairs.ts";
 import { runeById, runeStrength } from "./runes.ts";
 import { World } from "./world.ts";
 
@@ -76,7 +77,8 @@ export function startMission(setup: MissionSetup, offers = true, incidents = off
   world.stirs = rules.stirs;
   world.wakeFactor = rules.wake;
   world.mods.yield *= rules.yield;
-  const layout = generateMine(world, undefined, rules.veins);
+  // Under dig orders the mine starts as the camp's cave alone, with lairs in the rock.
+  const layout = world.orders ? generateMine(world, 0, rules.veins, lairsAt(setup.depth)) : generateMine(world, undefined, rules.veins);
   sowHazards(world);
   world.spawnDwarves(setup.dwarves);
   setup.crew?.slice(0, setup.dwarves).forEach((member, i) => {

@@ -217,12 +217,15 @@ export function foresee(world: World, out: Foresight = { now: 0, next: 0 }): For
   modelled = 0;
   for (let i = 0; i < enemies.count; i++) {
     const d = flow.at(Math.floor(enemies.x[i] ?? 0), Math.floor(enemies.y[i] ?? 0));
+    // Under dig orders, the unreachable sleep in their lairs: not part of any fight yet.
+    if (d === UNREACHABLE && world.orders) continue;
     addEnemy(world, reach, d === UNREACHABLE ? emergeDistance(i) : d / 10, enemies.kind[i] ?? 0, enemies.hp[i] ?? 0, 0);
   }
   addWave(world, reach, world.wave, world.emerging, world.enemyHp * furyAt(world, 0));
   out.now = fight(world);
   modelled = 0;
-  addWave(world, reach, world.wave + 1, world.scaledWave(world.wave + 1), world.enemyHp * furyAt(world, LOOK_AHEAD));
+  // No waves come under dig orders.
+  if (!world.orders) addWave(world, reach, world.wave + 1, world.scaledWave(world.wave + 1), world.enemyHp * furyAt(world, LOOK_AHEAD));
   out.next = fight(world);
   return out;
 }

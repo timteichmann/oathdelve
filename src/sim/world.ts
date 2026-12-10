@@ -16,6 +16,7 @@ import { Enemies, ENEMY_KINDS } from "./enemies.ts";
 import { caveIns, wading } from "./hazards.ts";
 import { Events, SimEvent } from "./events.ts";
 import { decide, FIRST_INCIDENT, maybeIncident } from "./incidents.ts";
+import { type Lair, updateLairs } from "./lairs.ts";
 import { baseMods, type Mods } from "./mods.ts";
 import { type Oath, oathKept } from "./oaths.ts";
 import { Resource } from "./resources.ts";
@@ -182,6 +183,8 @@ export class World {
   oath: Oath | undefined;
   /** Runes taken on this mission (they also unlock upgrade cards). */
   readonly runes: string[] = [];
+  /** Caves where the deep's creatures sleep until a tunnel opens them (see lairs.ts); none without dig orders. */
+  lairs: Lair[] = [];
   /** Tile indices of the sealed vaults. */
   vaults: readonly number[] = [];
   /** Where the Heartstone lies (tile index, -1 if none), and how far out it is placed. */
@@ -433,6 +436,7 @@ export class World {
     this.waves();
     caveIns(this);
     flow.update();
+    updateLairs(this);
     updateDwarves(this);
     this.hunt();
     const n = enemies.count;
@@ -724,7 +728,8 @@ export class World {
    * the second wave on, more of them each time.
    */
   private waves(): void {
-    if (this.threat >= this.nextWaveThreat) {
+    // Under dig orders the enemies come from the lairs the tunnels open, not in waves.
+    if (!this.orders && this.threat >= this.nextWaveThreat) {
       this.wave++;
       this.emerging += this.scaledWave(this.wave);
       this.nextWaveThreat += (WAVE_THREAT_STEP + WAVE_THREAT_GROWTH * this.wave) * this.mods.waveSpacing;
@@ -869,6 +874,7 @@ export class World {
     mix(new Uint8Array(this.dwarves.power.buffer, 0, d * 8));
     mix(new Uint8Array(new Uint32Array([status, this.guards, this.prospectors, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles, this.rallyUntil, this.rallyReady, this.blasts, this.wakeLeft]).buffer));
     mix(new Uint8Array(this.bought.buffer));
+    mix(new Uint8Array(new Int32Array(this.lairs.flatMap((l) => [l.open ? 1 : 0, l.brood])).buffer));
     mix(new Uint8Array(new Int32Array([this.incident, this.nextIncident, this.incidentRng.state, ...this.seen, ...this.decisions]).buffer));
     return h >>> 0;
   }

@@ -7,6 +7,7 @@
 
 import { ENEMY_KINDS } from "./enemies.ts";
 import { SimEvent } from "./events.ts";
+import { asleep } from "./lairs.ts";
 import type { Mods } from "./mods.ts";
 import { Resource, RESOURCE_COUNT } from "./resources.ts";
 import { surge } from "./dwarves.ts";
@@ -79,7 +80,8 @@ function fire(world: World, b: number, x: number, y: number): void {
   let bestDistance = range * range;
   for (let k = 0; k < found; k++) {
     const i = defense.candidates[k] ?? 0;
-    if (i >= enemies.count) continue;
+    // Sleepers lie behind rock, out of a bolt's way.
+    if (i >= enemies.count || asleep(world, i)) continue;
     const dx = (enemies.x[i] ?? 0) - x;
     const dy = (enemies.y[i] ?? 0) - y;
     const d = dx * dx + dy * dy;
@@ -111,7 +113,7 @@ function fire(world: World, b: number, x: number, y: number): void {
   const hits: number[] = [best];
   for (let k = 0; k < near; k++) {
     const j = defense.candidates[k] ?? 0;
-    if (j === best || j >= enemies.count) continue;
+    if (j === best || j >= enemies.count || asleep(world, j)) continue;
     const dx = (enemies.x[j] ?? 0) - tx;
     const dy = (enemies.y[j] ?? 0) - ty;
     if (dx * dx + dy * dy <= SPLASH_RADIUS * SPLASH_RADIUS) hits.push(j);
@@ -149,7 +151,7 @@ function ricochet(world: World, x: number, y: number, damage: number, hop = 1): 
   let bestDistance = RICOCHET_RANGE * RICOCHET_RANGE;
   for (let k = 0; k < found; k++) {
     const i = defense.candidates[k] ?? 0;
-    if (i >= enemies.count) continue;
+    if (i >= enemies.count || asleep(world, i)) continue;
     const dx = (enemies.x[i] ?? 0) - x;
     const dy = (enemies.y[i] ?? 0) - y;
     const d = dx * dx + dy * dy;

@@ -3,10 +3,12 @@
 
 // Generates a mine from the world's seed: solid rock inside a bedrock
 // border, an open cavern for the camp in the middle, and winding tunnels
-// leading away from it. Enemies burrow out of the tunnels' far stone faces
-// (see World.waves).
+// leading away from it (none under dig orders), and lairs sealed in the
+// rock (see lairs.ts). Without lairs, enemies burrow out of the tunnels'
+// far stone faces (see World.waves).
 
 import { Tile, type TileKind } from "./tilemap.ts";
+import { placeLairs } from "./lairs.ts";
 import type { World } from "./world.ts";
 
 /** Neighbour steps, straight first. */
@@ -40,7 +42,7 @@ const HEART_CLEARANCE = 6;
 /** Tiles kept free between the Heartstone and a vault, so they are two different trips. */
 const VAULT_HEART_GAP = 14;
 
-export function generateMine(world: World, tunnels = 5, veins = 80): MineLayout {
+export function generateMine(world: World, tunnels = 5, veins = 80, lairs = 0): MineLayout {
   const { map, rng } = world;
   const w = map.width;
   const h = map.height;
@@ -160,6 +162,7 @@ export function generateMine(world: World, tunnels = 5, veins = 80): MineLayout 
   world.vaults = vaults;
   world.campX = campX;
   world.campY = campY;
+  if (lairs > 0) placeLairs(world, lairs);
   world.flow.setGoals([map.index(campX, campY)]);
   return { campX, campY, tunnelEnds };
 }
