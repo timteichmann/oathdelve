@@ -12,7 +12,7 @@
 import type { PixelFont } from "../../engine/font.ts";
 import { type StringKey, t } from "../../lang/index.ts";
 import type { Motion } from "../../core/settings.ts";
-import { blastCost, canBuy, price, rallying, rallyWait, SHOP_ITEMS, type ShopItem } from "../../sim/actions.ts";
+import { blastCost, canBuy, type PlacedItem, price, rallying, rallyWait, SHOP_ITEMS, type ShopItem } from "../../sim/actions.ts";
 import { BIOMES } from "../../sim/biomes.ts";
 import { Omen } from "../../sim/forecast.ts";
 import { canDecide, INCIDENTS } from "../../sim/incidents.ts";
@@ -36,6 +36,7 @@ export type HudAction =
   | "rally"
   | "aim"
   | "shop"
+  | "stopPlacing"
   | "closeShop"
   | "armBuy"
   | "denied"
@@ -122,6 +123,8 @@ export class Hud {
   private shopButton: Rect = { x: 0, y: 0, w: 0, h: 0 };
   /** Waiting for a tap on the rock to blast (set by the scene through aim()). */
   aiming = false;
+  /** A ballista or spikes bought and waiting for a spot: the next tap on the mine places it. */
+  placing: PlacedItem | undefined = undefined;
   /** The shop is open (the dive waits), its rows, its close button, and the item armed to buy until when (ms). */
   shopOpen = false;
   private shopRows: Rect[] = [];
@@ -148,7 +151,7 @@ export class Hud {
 
   /** Whether (x, y) lies on the HUD (a button, or anything while a choice, the shop or the end tablet is up). */
   covers(world: World, x: number, y: number): boolean {
-    if (this.againButton || world.oathOffer.length > 0 || world.offer.length > 0 || world.incident >= 0 || this.shopOpen) return true;
+    if (this.againButton || world.oathOffer.length > 0 || world.offer.length > 0 || world.incident >= 0 || this.shopOpen || this.placing) return true;
     const buttons = [this.speedButton, this.hornButton, this.blastButton, this.shopButton, this.guardsButton, this.prospectButton, this.recallButton];
     return buttons.some((b) => inside(b, x, y));
   }
@@ -173,7 +176,10 @@ export class Hud {
     if (inside(this.speedButton, x, y)) return "speed";
     if (inside(this.hornButton, x, y)) return world.status === "running" && rallyWait(world) === 0 ? "rally" : "denied";
     if (inside(this.blastButton, x, y)) return this.aiming || canAfford(world) ? "aim" : "denied";
-    if (inside(this.shopButton, x, y)) return world.status === "running" ? "shop" : "denied";
+    if (inside(this.shopButton, x, y)) {
+      if (this.placing) return "stopPlacing";
+      return world.status === "running" ? "shop" : "denied";
+    }
     // On the role tablets, the left half takes one off, the right half adds one.
     if (inside(this.guardsButton, x, y)) {
       if (world.status !== "running") return "handled";
@@ -249,9 +255,10 @@ export class Hud {
       this.drawAlarm(ctx, width, height, t("biome.depth", { depth: roman(world.depth), name }), t(`biome.${biome.id}.text` as StringKey), "accent");
     }
     else if (this.aiming && !world.over) this.drawAlarm(ctx, width, height, t("hud.blastAim"), t("hud.blastHint", { coal: blastCost(world) }));
+    else if (this.placing && !world.over) this.drawAlarm(ctx, width, height, t(`hud.place.${this.placing}` as StringKey), t("hud.placeHint"), "accent", 0.62);
     else if (world.orders && world.minedTiles === 0 && !world.over && world.oathOffer.length === 0 && !world.marked.includes(1)) {
       // Nothing ordered dug yet: say how (low on the screen, clear of the camp).
-      this.drawAlarm(ctx, width, height, t("hud.ordersTitle"), t("hud.ordersHint"), "accent", 0.62);
+      this.drawAlarm(ctx, width, height, t("hud.ordersTitle"), t("hud.ordersHint"), "accent", 0.55);
     }
     if (this.shopOpen && !world.over) this.drawShop(ctx, world, width, height, now);
     if (world.over) this.drawEnd(ctx, world, width, height);
@@ -410,7 +417,7 @@ export class Hud {
     const costText = t("hud.blastCost", { coal });
     const blastState = this.aiming ? t("hud.blastArmed") : this.font.measure(costText) <= aw - 6 ? costText : String(coal);
     this.drawAction(ctx, this.blastButton, t("hud.blast"), blastState, running && (this.aiming || canAfford(world)), this.aiming);
-    this.drawAction(ctx, this.shopButton, t("hud.shop"), t("hud.shopOpen"), running);
+    this.drawAction(ctx, this.shopButton, t("hud.shop"), this.placing ? t("hud.placing") : t("hud.shopOpen"), running, this.placing !== undefined);
 
     // The dwarves' roles, on tablets above Retreat: guards, then prospectors
     // (from those not on guard); tap a tablet's halves for fewer or more.

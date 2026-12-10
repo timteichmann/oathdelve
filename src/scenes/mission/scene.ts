@@ -27,11 +27,11 @@ import { dwarfSheet, HATS, randomLook } from "../../art/dwarves.ts";
 import { bakeMarkers, Marker, MARKER_SIZE } from "../../art/markers.ts";
 import { Rng } from "../../engine/rng.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
-import { BALLISTA_SPOTS, MAX_BALLISTAS } from "../../sim/defense.ts";
+import { ballistaAt, ballistaCount, MAX_BALLISTAS, MAX_TOWERS } from "../../sim/defense.ts";
 import { atPost, DwarfState, GUARD_RELOAD, WALL_STONE } from "../../sim/dwarves.ts";
 import { Enemy } from "../../sim/enemies.ts";
 import { SimEvent } from "../../sim/events.ts";
-import { canBlast } from "../../sim/actions.ts";
+import { canBlast, canPlace, isPlaced } from "../../sim/actions.ts";
 import { awake } from "../../sim/lairs.ts";
 import { Foreboding } from "../../sim/forecast.ts";
 import { CAMP_CLEAR, payoutMultiplier, STEPS_PER_SECOND } from "../../sim/world.ts";
@@ -252,12 +252,27 @@ export function missionScene(
     }
   };
   const camp = bakeCamp();
+  // Spikes: rows of iron points with a lit tip and a shadow, on a dark plank.
+  const spikes = bake(TILE_PX, TILE_PX, (c) => {
+    c.fillStyle = "rgba(20, 14, 22, 0.55)";
+    c.fillRect(2, 3, 12, 11);
+    for (const [x, y] of [[3, 6], [7, 4], [11, 6], [5, 10], [9, 10], [13, 10]] as const) {
+      c.fillStyle = "#1a1018";
+      c.fillRect(x, y + 3, 3, 1);
+      c.fillStyle = "#6a6a78";
+      c.fillRect(x, y + 1, 3, 2);
+      c.fillStyle = "#a8acb8";
+      c.fillRect(x + 1, y, 1, 2);
+      c.fillStyle = "#e8eef4";
+      c.fillRect(x + 1, y, 1, 1);
+    }
+  });
   const platform = bakePlatform();
   const ballista = bakeBallista();
   const fire = bakeFire();
   const markers = bakeMarkers();
   /** Each ballista's aim in radians (0 = right, clockwise), turning toward its shots. */
-  const aims = new Float64Array(MAX_BALLISTAS).fill(Math.PI / 2);
+  const aims = new Float64Array(MAX_BALLISTAS + MAX_TOWERS).fill(Math.PI / 2);
   const { audio } = ui;
   audio.ambience("amb.mine");
   const sounds = new MissionSounds(world, camera, audio);
@@ -318,7 +333,18 @@ export function missionScene(
     }
     if (action === "armBuy") audio.play("mission.recallArm");
     if (action === "denied") audio.play("ui.denied");
-    if (typeof action === "object" && "buy" in action) world.enqueue({ kind: "buy", item: action.buy });
+    if (typeof action === "object" && "buy" in action) {
+      // A ballista or spikes for the mine: paid once it has its spot.
+      if (isPlaced(action.buy)) {
+        hud.placing = action.buy;
+        hud.shopOpen = false;
+        audio.play("ui.on");
+      } else world.enqueue({ kind: "buy", item: action.buy });
+    }
+    if (action === "stopPlacing") {
+      hud.placing = undefined;
+      audio.play("ui.off");
+    }
     if (action === "speed") {
       speed = nextSpeed(speed);
       audio.play("ui.tap");
@@ -363,6 +389,15 @@ export function missionScene(
     }
     const tx = Math.floor(camera.worldX(x) / TILE_PX);
     const ty = Math.floor(camera.worldY(y) / TILE_PX);
+    // Placing what was bought: the tapped open ground, if it may go there.
+    if (hud.placing) {
+      if (canPlace(world, hud.placing, tx, ty)) {
+        world.enqueue({ kind: "place", item: hud.placing, x: tx, y: ty });
+        hud.placing = undefined;
+        audio.play("ui.tap");
+      } else audio.play("ui.denied");
+      return;
+    }
     // Debug aid: dig open the tapped rock.
     if (DEBUG_DIG) {
       world.enqueue({ kind: "dig", x: tx, y: ty });
@@ -454,7 +489,7 @@ export function missionScene(
   let bucketHead = new Int32Array(0);
   // Camp props after the dwarves: its parts, the ballistas, the fire.
   const PROP_OFFSET = enemies.capacity + dwarves.capacity;
-  const PROP_FIRE = camp.parts.length + MAX_BALLISTAS;
+  const PROP_FIRE = camp.parts.length + MAX_BALLISTAS + MAX_TOWERS;
   const bucketNext = new Int32Array(PROP_OFFSET + PROP_FIRE + 1);
   const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
   /** Glowing hazards in view this frame: tile x, tile y and glow cell, three numbers each. */
@@ -498,14 +533,14 @@ export function missionScene(
   /** Ring index of ballista b's latest shot, or -1. */
   const latestShot = (b: number): number => {
     const { defense } = world;
-    const [ox, oy] = BALLISTA_SPOTS[b] ?? [0, 0];
+    const [bx, by] = ballistaAt(world, b);
     let latest = -1;
     let found = -1;
     for (let s = 0; s < defense.shotStep.length; s++) {
       const at = defense.shotStep[s] ?? -1;
       if (at <= latest) continue;
-      if (Math.abs((defense.shotFromX[s] ?? 0) - (world.campX + 0.5 + ox)) > 0.01) continue;
-      if (Math.abs((defense.shotFromY[s] ?? 0) - (world.campY + 0.5 + oy)) > 0.01) continue;
+      if (Math.abs((defense.shotFromX[s] ?? 0) - bx) > 0.01) continue;
+      if (Math.abs((defense.shotFromY[s] ?? 0) - by) > 0.01) continue;
       latest = at;
       found = s;
     }
@@ -596,6 +631,21 @@ export function missionScene(
       drawCrack(tx, (target - tx) / world.map.width);
     }
 
+    // Spikes set in the floor.
+    {
+      const { map } = world;
+      const x0 = Math.max(0, Math.floor(camera.worldX(0) / TILE_PX));
+      const y0 = Math.max(0, Math.floor(camera.worldY(0) / TILE_PX));
+      const x1 = Math.min(map.width - 1, Math.floor(camera.worldX(width) / TILE_PX));
+      const y1 = Math.min(map.height - 1, Math.floor(camera.worldY(height) / TILE_PX));
+      for (let ty = y0; ty <= y1; ty++) {
+        for (let tx = x0; tx <= x1; tx++) {
+          if (world.traps[ty * map.width + tx] !== 1) continue;
+          ctx.drawImage(spikes, camera.screenX(tx * TILE_PX), camera.screenY(ty * TILE_PX), TILE_PX * zoom, TILE_PX * zoom);
+        }
+      }
+    }
+
     // Glowing clutter, hazards, vault runes and the Heartstone shine, pulsing
     // gently. They are drawn under everyone walking past (the light keeps
     // them bright in the dark).
@@ -634,7 +684,7 @@ export function missionScene(
     };
     drawPart(camp.ground, campPx, campPy);
     const { defense } = world;
-    const ballistas = Math.min(MAX_BALLISTAS, world.mods.ballistas);
+    const ballistas = ballistaCount(world);
     aimBallistas(ballistas);
 
     const rows = height + 64;
@@ -650,8 +700,8 @@ export function missionScene(
     for (let i = 0; i < dwarves.count; i++) if (dwarves.state[i] !== DwarfState.Dead) bucket(DWARF_OFFSET + i, lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha));
     camp.parts.forEach((part, k) => bucket(PROP_OFFSET + k, (campPy + part.foot) / TILE_PX));
     for (let b = 0; b < ballistas; b++) {
-      const [, oy] = BALLISTA_SPOTS[b] ?? [0, 0];
-      bucket(PROP_OFFSET + camp.parts.length + b, (campPy + oy * TILE_PX + platform.foot) / TILE_PX);
+      const [, by] = ballistaAt(world, b);
+      bucket(PROP_OFFSET + camp.parts.length + b, (by * TILE_PX + platform.foot) / TILE_PX);
     }
     bucket(PROP_OFFSET + PROP_FIRE, (campPy + FIRE_AT[1] + 2) / TILE_PX);
     for (let row = 0; row < rows; row++) {
@@ -666,9 +716,9 @@ export function missionScene(
             ctx.drawImage(fire, frame * 10, 0, 10, 12, camera.screenX(campPx + FIRE_AT[0] - 5), camera.screenY(campPy + FIRE_AT[1] - 10), 10 * zoom, 12 * zoom);
           } else {
             const b = k - camp.parts.length;
-            const [ox, oy] = BALLISTA_SPOTS[b] ?? [0, 0];
-            const bx = campPx + ox * TILE_PX;
-            const by = campPy + oy * TILE_PX;
+            const [tx, ty] = ballistaAt(world, b);
+            const bx = tx * TILE_PX;
+            const by = ty * TILE_PX;
             drawPart(platform, bx, by);
             const direction = Math.round(((aims[b] ?? 0) / (Math.PI * 2)) * BALLISTA_DIRECTIONS + BALLISTA_DIRECTIONS) % BALLISTA_DIRECTIONS;
             const shot = latestShot(b);
