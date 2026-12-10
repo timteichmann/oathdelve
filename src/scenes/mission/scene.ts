@@ -15,7 +15,7 @@
 import type { SoundId } from "../../art/sounds.ts";
 import type { DiveFinds } from "../../core/ledger.ts";
 import type { AudioEngine } from "../../engine/audio.ts";
-import { bake } from "../../engine/bake.ts";
+import { bake, BakedLayer } from "../../engine/bake.ts";
 import { Camera } from "../../engine/camera.ts";
 import type { PixelFont } from "../../engine/font.ts";
 import { measure, perf } from "../../engine/perf.ts";
@@ -200,6 +200,7 @@ export function missionScene(
   const particles = new Particles();
   const effects = new MissionEffects(world, particles);
   const critters = new MineCritters(world);
+  const vignette = new BakedLayer();
 
   let ended = false;
   /** Simulation steps per fixed step of the loop (the speed button). */
@@ -648,6 +649,20 @@ export function missionScene(
       sprites.draw(ctx, enemyGlow[kind] ?? 0, enemyFrame(i), flip, sx, sy, zoom);
     }
     ctx.globalCompositeOperation = "source-over";
+
+    // The view darkens a little toward its edges: the mine closes in.
+    ctx.drawImage(
+      vignette.get(`${width}x${height}`, width, height, (c) => {
+        const r = Math.max(width, height) * 0.75;
+        const g = c.createRadialGradient(width / 2, height / 2, r * 0.35, width / 2, height / 2, r);
+        g.addColorStop(0, "rgba(6, 3, 14, 0)");
+        g.addColorStop(1, "rgba(6, 3, 14, 0.55)");
+        c.fillStyle = g;
+        c.fillRect(0, 0, width, height);
+      }),
+      0,
+      0,
+    );
 
     // Every dwarf's role over its head, above the dark (none once home after a retreat).
     for (let i = 0; i < dwarves.count; i++) {

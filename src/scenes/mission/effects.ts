@@ -50,6 +50,16 @@ export class MissionEffects {
     this.particles = particles;
   }
 
+  /** A puff of dust at feet standing at (x, y) tiles, or a splash on flooded ground. */
+  private footstep(x: number, y: number): void {
+    const { world, particles } = this;
+    const wet = world.wet[world.map.index(Math.floor(x), Math.floor(y))] === 1;
+    const px = x * TILE_PX + (Math.random() - 0.5) * 4;
+    const py = y * TILE_PX + 1;
+    if (wet) particles.burst(3, Mode.Chip, ["#6aa0d0", "#a8e0ff"], px, py, 0, 0.5, 0.9, 25, 1);
+    else particles.add(Mode.Puff, Math.random() < 0.5 ? "#5a5060" : DUST, px, py, 0, (Math.random() - 0.5) * 0.2, 0, 0.03, 28, 2);
+  }
+
   /** Call after every simulation step. */
   afterStep(): void {
     const { world, particles: p } = this;
@@ -143,6 +153,25 @@ export class MissionEffects {
       const kind = map.kind[target] ?? Tile.Rock;
       p.burst(3, Mode.Chip, [...ROCK_CHIPS, ...(ORE_CHIPS[kind] ?? [])], hx, hy + 2, 5, 0.8, 1.2, 50, 1);
       p.add(Mode.Glow, "#fff1a8", hx, hy + 2, 6, 0, 0, 0, 4, 1);
+    }
+
+    // Dust kicked up underfoot (splashes on flooded ground), now and then.
+    for (let i = 0; i < dwarves.count; i++) {
+      if ((step + i * 5) % 16 !== 0) continue;
+      const x = dwarves.x[i] ?? 0;
+      const y = dwarves.y[i] ?? 0;
+      if (x === dwarves.prevX[i] && y === dwarves.prevY[i]) continue;
+      this.footstep(x, y);
+    }
+    const { enemies } = world;
+    if (enemies.count < 120) {
+      for (let i = 0; i < enemies.count; i++) {
+        if ((step + (enemies.serial[i] ?? 0) * 7) % 20 !== 0) continue;
+        const x = enemies.x[i] ?? 0;
+        const y = enemies.y[i] ?? 0;
+        if (x === enemies.prevX[i] && y === enemies.prevY[i]) continue;
+        this.footstep(x, y);
+      }
     }
 
     // Embers drift up from the campfire.

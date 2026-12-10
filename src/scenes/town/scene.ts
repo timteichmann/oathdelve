@@ -6,7 +6,7 @@
 // for the tapped building, and the button to descend into the next mine.
 
 import type { SoundId } from "../../art/sounds.ts";
-import { type LightKind, BOXES, TOWN_H, TOWN_W, townChimneys, townFolk, townLights, townStage, WATERFALL } from "../../art/town.ts";
+import { type LightKind, BOXES, POND, TOWN_H, TOWN_W, townChimneys, townFolk, townLights, townStage, WATERFALL } from "../../art/town.ts";
 import type { AudioEngine } from "../../engine/audio.ts";
 import { bake, BakedLayer } from "../../engine/bake.ts";
 import { Camera } from "../../engine/camera.ts";
@@ -500,6 +500,14 @@ export function townScene(
     ticks++;
     villagers.update();
     critters.update(villagers, particles);
+    // Spray where the falls meet the pool, and glints on the water.
+    if (Math.random() < 0.35) {
+      particles.add(Mode.Puff, "#e0f0ff", WATERFALL.x + 1 + Math.random() * (WATERFALL.w - 2), WATERFALL.bottom - 1, 1, (Math.random() - 0.5) * 0.3, Math.random() * 0.12, 0.08 + Math.random() * 0.08, 30 + Math.random() * 30, 2);
+    }
+    if (Math.random() < 0.04) {
+      const a = Math.random() * Math.PI * 2;
+      particles.add(Mode.Glow, "#5a7a9a", POND.x + Math.cos(a) * POND.rx * 0.7 * Math.random(), POND.y + 2 + Math.sin(a) * POND.ry * 0.5, 0, 0, 0, 0, 40);
+    }
     const levels = progress.buildings;
     // Smoke from the chimneys; sparks at the forge; motes round the rune.
     for (const [x, y, dark] of townChimneys(levels)) {
@@ -560,6 +568,12 @@ export function townScene(
     const lights = townLights(levels);
     const shade = dusk.get(key, WORLD_W, WORLD_H, (c) => {
       c.fillStyle = DUSK;
+      c.fillRect(0, 0, WORLD_W, WORLD_H);
+      // The last of the sun from the west warms that side a little.
+      const sun = c.createLinearGradient(0, 0, WORLD_W * 0.7, 0);
+      sun.addColorStop(0, "rgba(150, 80, 50, 0.14)");
+      sun.addColorStop(1, "rgba(150, 80, 50, 0)");
+      c.fillStyle = sun;
       c.fillRect(0, 0, WORLD_W, WORLD_H);
       c.globalCompositeOperation = "destination-out";
       for (const light of lights) {
