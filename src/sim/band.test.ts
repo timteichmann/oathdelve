@@ -159,3 +159,20 @@ describe("the band", () => {
     expect(world.payout()[Resource.Iron]).toBe(5);
   });
 });
+
+describe("digging", () => {
+  it("reaches rock a little ahead, without pressing against it", () => {
+    const world = corridor();
+    // In the middle of the corridor, the rock above is half a tile away: pointing up digs it.
+    world.enqueue({ kind: "move", x: 0, y: -64 });
+    world.update();
+    expect(world.band.digging[0]).toBe(world.map.index(5, 2));
+  });
+
+  it("digs on a diagonal push too", () => {
+    const world = corridor();
+    world.enqueue({ kind: "move", x: 45, y: -45 });
+    world.update();
+    expect(world.band.digging[0]).toBeGreaterThanOrEqual(0);
+  });
+});

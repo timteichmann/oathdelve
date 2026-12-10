@@ -22,7 +22,7 @@ export const DWARF_HP = 30;
 /** Tiles per second. */
 export const DWARF_SPEED = 2.4;
 /** Damage to rock per step while digging (rock has 100 hit points). */
-export const MINE_POWER = 4;
+export const MINE_POWER = 5;
 /** Extra digging per follower close behind the leader, as a share of the leader's. */
 export const HELP = 0.25;
 const HELP_REACH = 2;
@@ -30,6 +30,8 @@ const HELP_REACH = 2;
 export const BAND_MAX = 5;
 /** Half a dwarf's width (tiles): how close it gets to rock. */
 const RADIUS = 0.3;
+/** How far (tiles, from its middle) the leader reaches with its pick in the way it is pushing. */
+const DIG_REACH = 0.75;
 /** Followers keep this far apart along the leader's trail (tiles), and catch up this much faster than the leader walks. */
 const SPACING = 0.75;
 const CATCH_UP = 1.3;
@@ -290,10 +292,22 @@ function steerLeader(world: World, i: number): void {
   band.vx[i] = ((band.x[i] ?? 0) - x) * 60;
   band.vy[i] = ((band.y[i] ?? 0) - y) * 60;
   if (ix !== 0) band.facing[i] = ix < 0 ? -1 : 1;
-  // Walking into rock: dig the tile in the way, the stronger push first.
-  const order = Math.abs(ix) >= Math.abs(iy) ? [blockedX, blockedY] : [blockedY, blockedX];
+  // Pushing toward rock within reach digs it: straight ahead first, then the
+  // stronger of the two sides of a diagonal push, then whatever blocked the step.
+  const { map } = world;
+  const nx = band.x[i] ?? 0;
+  const ny = band.y[i] ?? 0;
+  const here = map.index(Math.floor(nx), Math.floor(ny));
+  const reach = (dx: number, dy: number): number => {
+    const tx = Math.floor(nx + dx * DIG_REACH);
+    const ty = Math.floor(ny + dy * DIG_REACH);
+    return map.inside(tx, ty) ? map.index(tx, ty) : -1;
+  };
+  const sideX = ix !== 0 ? reach(Math.sign(ix), 0) : -1;
+  const sideY = iy !== 0 ? reach(0, Math.sign(iy)) : -1;
+  const order = [reach(ix, iy), ...(Math.abs(ix) >= Math.abs(iy) ? [sideX, sideY, blockedX, blockedY] : [sideY, sideX, blockedY, blockedX])];
   for (const tile of order) {
-    if (tile >= 0 && world.map.isMineable(tile)) {
+    if (tile >= 0 && tile !== here && map.isMineable(tile)) {
       dig(world, i, tile);
       return;
     }
