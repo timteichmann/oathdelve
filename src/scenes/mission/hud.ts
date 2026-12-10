@@ -299,7 +299,9 @@ export class Hud {
     // The wave sits in the middle of the gap between the two, whatever their widths.
     const gapFrom = x0 + this.font.measure(campText);
     const gapTo = x0 + inner.w - this.font.measure(levelText);
-    this.text(ctx, t("hud.wave", { wave: world.wave }), Math.floor((gapFrom + gapTo) / 2), y0, "text", "center");
+    // Under dig orders no waves come: the lairs open now say how bad it is.
+    const middle = world.orders ? t("hud.lairs", { open: world.lairs.filter((l) => l.open).length }) : t("hud.wave", { wave: world.wave });
+    this.text(ctx, middle, Math.floor((gapFrom + gapTo) / 2), y0, "text", "center");
     this.text(ctx, levelText, x0 + inner.w, y0, "text", "right");
 
     // Danger meter: progress toward the next tier, with the tier and its bonus.
@@ -422,10 +424,11 @@ export class Hud {
     // The dwarves' roles, on tablets above Retreat: guards, then prospectors
     // (from those not on guard); tap a tablet's halves for fewer or more.
     this.guardsButton = { x: width - 2 - buttonW, y: y - h - 2, w: buttonW, h };
-    this.prospectButton = { x: width - 2 - buttonW, y: y - 2 * (h + 2), w: buttonW, h };
+    // Prospecting means nothing when the player says where to dig.
+    this.prospectButton = world.orders ? { x: 0, y: 0, w: 0, h: 0 } : { x: width - 2 - buttonW, y: y - 2 * (h + 2), w: buttonW, h };
     const free = world.dwarves.count - world.guards;
     this.drawRole(ctx, world, this.guardsButton, t("hud.guards"), world.guards, world.dwarves.count);
-    this.drawRole(ctx, world, this.prospectButton, t("hud.prospectors"), Math.min(world.prospectors, free), free);
+    if (!world.orders) this.drawRole(ctx, world, this.prospectButton, t("hud.prospectors"), Math.min(world.prospectors, free), free);
 
     this.recallButton = { x: width - 2 - buttonW, y, w: buttonW, h };
     this.panels.draw(ctx, "stone", this.recallButton.x, y, buttonW, h);
