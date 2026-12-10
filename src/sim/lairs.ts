@@ -7,8 +7,10 @@
 // the way to the camp along the tunnels the dwarves dug, and the nest in
 // its middle keeps breeding more until it is dealt with: walled off (a
 // sealed lair breeds no more until it is opened again) or cleared (its
-// nest dug out, for trophies). The richest ore lies round lairs, and one
-// guards the Heartstone: more loot means more breaches.
+// nest dug out, for trophies). The richest ore lies round lairs: more
+// loot means more breaches. And the Heartstone is set in the wall of a
+// lair of its own, so breaking it free always breaks that lair open and
+// the carry home is a chase down the dwarves' own tunnel.
 
 import { creatureShares } from "./biomes.ts";
 import { Enemy, ENEMY_KINDS } from "./enemies.ts";
@@ -42,9 +44,10 @@ export const LAIR_NEAR = 8;
 export const LAIR_FAR = 36;
 /** Rock kept between a lair and any other open ground (tiles), so only digging opens it. */
 const LAIR_MARGIN = 2;
-/** The Heartstone's guard lies this far from it (tiles, between its middle and the Heartstone). */
-const GUARD_NEAR = 4;
-const GUARD_FAR = 6;
+/** The Heartstone's guard: its middle this far from the Heartstone (so the Heartstone is in its wall), its size, and how many more sleep in it. */
+const GUARD_OFFSET = 2;
+const GUARD_RADIUS = 2;
+const GUARD_SLEEPERS = 1.5;
 /** Sleepers per lair: a few, and one more every SLEEPERS_PER tiles out. */
 const SLEEPERS = 2;
 const SLEEPERS_PER = 8;
@@ -73,11 +76,13 @@ export function lairsAt(depth: number): number {
 export function placeLairs(world: World, count: number): void {
   const { map, rng } = world;
   const lairs: Lair[] = [];
-  const free = (cx: number, cy: number, rx: number, ry: number): boolean => {
+  /** Whether a lair fits there, solid rock all round (the Heartstone allowed only for its guard). */
+  const free = (cx: number, cy: number, rx: number, ry: number, guard = false): boolean => {
     for (let y = cy - ry - LAIR_MARGIN; y <= cy + ry + LAIR_MARGIN; y++) {
       for (let x = cx - rx - LAIR_MARGIN; x <= cx + rx + LAIR_MARGIN; x++) {
         if (x < 2 || y < 2 || x >= map.width - 2 || y >= map.height - 2) return false;
         const k = map.kind[map.index(x, y)];
+        if (k === Tile.Heartstone && guard) continue;
         if (k === Tile.Floor || k === Tile.Heartstone || k === Tile.Vault || k === Tile.Bedrock || k === Tile.Nest) return false;
       }
     }
@@ -89,7 +94,9 @@ export function placeLairs(world: World, count: number): void {
       for (let x = cx - rx; x <= cx + rx; x++) {
         const dx = (x - cx) / (rx + 0.5);
         const dy = (y - cy) / (ry + 0.5);
-        if (dx * dx + dy * dy > 1) continue;
+        const kind = map.kind[map.index(x, y)];
+        // Never over the Heartstone or a vault (a guard squeezed in may reach them).
+        if (dx * dx + dy * dy > 1 || kind === Tile.Heartstone || kind === Tile.Vault) continue;
         if (x === cx && y === cy) {
           map.set(x, y, Tile.Nest);
           continue;
@@ -111,23 +118,38 @@ export function placeLairs(world: World, count: number): void {
     }
     return false;
   };
+  // The Heartstone's guard first, so it always fits: beside the Heartstone
+  // on one side, the Heartstone in its wall.
+  let guard: Lair | undefined;
+  if (world.heart >= 0) {
+    const hx = world.heart % map.width;
+    const hy = Math.floor(world.heart / map.width);
+    const start = rng.int(4);
+    // Full size where it fits, else smaller, else wherever it stays on the map.
+    for (let pass = 0; pass < 3 && !guard; pass++) {
+      const radius = pass === 0 ? GUARD_RADIUS : 1;
+      for (let k = 0; k < 4 && !guard; k++) {
+        const d = (start + k) % 4;
+        const cx = hx + (RING_X[d] ?? 0) * (pass === 0 ? GUARD_OFFSET : 2);
+        const cy = hy + (RING_Y[d] ?? 0) * (pass === 0 ? GUARD_OFFSET : 2);
+        const fits = pass < 2 ? free(cx, cy, radius, radius, true) : cx - radius >= 2 && cy - radius >= 2 && cx + radius < map.width - 2 && cy + radius < map.height - 2;
+        if (!fits) continue;
+        carve(cx, cy, radius, radius);
+        guard = lairs[lairs.length - 1];
+      }
+    }
+  }
   // Spread over the distance: the k-th lair in the k-th band out.
   for (let k = 0; k < count; k++) {
     const near = LAIR_NEAR + ((LAIR_FAR - LAIR_NEAR) * k) / count;
     const far = LAIR_NEAR + ((LAIR_FAR - LAIR_NEAR) * (k + 1)) / count;
     tryLair(() => around(world, world.campX, world.campY, near, far));
   }
-  // The Heartstone's guard.
-  if (world.heart >= 0) {
-    const hx = world.heart % map.width;
-    const hy = Math.floor(world.heart / map.width);
-    tryLair(() => around(world, hx, hy, GUARD_NEAR, GUARD_FAR));
-  }
   world.lairs = lairs;
   for (const lair of lairs) {
     ringOre(world, lair);
     const distance = world.campDistance(lair.x, lair.y);
-    const sleepers = Math.round((SLEEPERS + distance / SLEEPERS_PER) * world.waveScale);
+    const sleepers = Math.round((SLEEPERS + distance / SLEEPERS_PER) * world.waveScale * (lair === guard ? GUARD_SLEEPERS : 1));
     for (let s = 0; s < sleepers; s++) {
       const tile = lair.tiles[rng.int(lair.tiles.length)] ?? 0;
       const tx = tile % map.width;

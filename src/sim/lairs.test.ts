@@ -214,3 +214,16 @@ describe("oaths under dig orders", () => {
     expect(oathProgress(startMission(SETUP, false, false).world, { goal: "nests", difficulty: 0, target: 1, scrolls: 1 })).toBe(0);
   });
 });
+
+describe("the Heartstone's guard", () => {
+  it("has the Heartstone in its wall, so breaking it free breaks the lair open", () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const { world } = startMission({ ...SETUP, seed }, false, false);
+      const w = world.map.width;
+      const hx = world.heart % w;
+      const hy = Math.floor(world.heart / w);
+      const touching = world.lairs.some((l) => l.tiles.some((t) => Math.abs((t % w) - hx) + Math.abs(Math.floor(t / w) - hy) === 1));
+      expect(touching, `seed ${seed}`).toBe(true);
+    }
+  });
+});
