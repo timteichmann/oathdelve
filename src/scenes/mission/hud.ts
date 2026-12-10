@@ -18,7 +18,7 @@ import { Omen } from "../../sim/forecast.ts";
 import { canDecide, INCIDENTS } from "../../sim/incidents.ts";
 import { type Oath, oathKept, oathProgress } from "../../sim/oaths.ts";
 import { Resource, RESOURCE_COUNT } from "../../sim/resources.ts";
-import { Rarity, UPGRADES } from "../../sim/upgrades.ts";
+import { Rarity, UPGRADE_TAGS, UPGRADES } from "../../sim/upgrades.ts";
 import { DANGER_TIERS, payoutMultiplier, type World } from "../../sim/world.ts";
 import { MENU_BUTTON, MENU_RESERVE } from "../ui/menu.ts";
 import { type Material, type Panels, THEMES } from "../ui/panels.ts";
@@ -446,7 +446,8 @@ export class Hud {
       return {
         name: t(`upgrade.${id}.name` as StringKey),
         nameTone: rarity >= Rarity.Rare ? "accent" : "text",
-        tag: t(`rarity.${rarity}` as StringKey),
+        // The build it feeds (rarity shows in the name's colour), or that it is a keystone.
+        tag: upgrade?.keystone ? t("keystone") : t(`tag.${UPGRADE_TAGS[id] ?? "luck"}` as StringKey),
         lines: this.font.wrap(t(`upgrade.${id}.text` as StringKey), textWidth).slice(0, 3),
         ...(cost ? { cost } : {}),
       };
