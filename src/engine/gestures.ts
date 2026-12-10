@@ -1,13 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Tim Teichmann
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Turns pointer events into taps, one-finger pans and two-finger pinches
-// (which also pan with the fingers' midpoint), plus mouse-wheel and
-// keyboard zoom and pan on desktop. All positions are logical pixels.
+// Turns pointer events into taps, one-finger pans, strokes (hold a finger
+// still, then drag) and two-finger pinches (which also pan with the
+// fingers' midpoint), plus mouse-wheel and keyboard zoom and pan on
+// desktop. All positions are logical pixels.
 
 export interface GestureHandlers {
   /** A short touch or click that did not move. */
   tap?(x: number, y: number): void;
+  /**
+   * A finger held still for a moment, then dragged: "start" where it was
+   * held, "move" as it goes, "end" when it lifts or a second finger comes.
+   * Without this handler, holding then dragging pans like any drag.
+   */
+  stroke?(phase: "start" | "move" | "end", x: number, y: number): void;
+  /** Whether strokes are wanted right now (default: whenever `stroke` is there). */
+  strokes?(): boolean;
   /** The view should move by (dx, dy) screen pixels. */
   pan?(dx: number, dy: number): void;
   /** Pinch: the zoom should become `zoom` (unrounded) around (x, y). */
@@ -21,6 +30,8 @@ export interface GestureHandlers {
 /** Movement (logical px) before a touch stops being a tap. */
 const TAP_SLOP = 2;
 const TAP_MAX_MS = 400;
+/** How long a finger must rest before dragging it strokes instead of panning. */
+export const HOLD_MS = 250;
 
 interface Pointer {
   x: number;
@@ -36,6 +47,8 @@ export class GestureTracker {
   private startTime = 0;
   /** The current touch sequence can still become a tap. */
   private tapCandidate = false;
+  /** The current touch is a stroke (held, then dragged). */
+  private stroking = false;
   private pinchDistance = 0;
   private pinchZoom = 1;
   private midX = 0;
@@ -54,17 +67,35 @@ export class GestureTracker {
       this.tapCandidate = true;
     } else {
       this.tapCandidate = false;
+      const [first] = this.firstTwo();
+      this.endStroke(first?.x ?? x, first?.y ?? y);
       this.beginPinch();
     }
   }
 
-  move(id: number, x: number, y: number): void {
+  move(id: number, x: number, y: number, time = 0): void {
     const p = this.pointers.get(id);
     if (!p) return;
     if (this.pointers.size === 1) {
+      if (this.stroking) {
+        p.x = x;
+        p.y = y;
+        this.handlers.stroke?.("move", x, y);
+        return;
+      }
       if (this.tapCandidate && Math.abs(x - this.startX) <= TAP_SLOP && Math.abs(y - this.startY) <= TAP_SLOP) {
         p.x = x;
         p.y = y;
+        return;
+      }
+      if (this.tapCandidate && this.handlers.stroke && (this.handlers.strokes?.() ?? true) && time - this.startTime >= HOLD_MS) {
+        // Held still long enough, now dragged: a stroke from where it was held.
+        this.tapCandidate = false;
+        this.stroking = true;
+        p.x = x;
+        p.y = y;
+        this.handlers.stroke("start", this.startX, this.startY);
+        this.handlers.stroke("move", x, y);
         return;
       }
       // Moved beyond the slop: pan, starting from where the touch began.
@@ -91,6 +122,7 @@ export class GestureTracker {
 
   up(id: number, x: number, y: number, time: number): void {
     if (!this.pointers.delete(id)) return;
+    this.endStroke(x, y);
     if (this.pointers.size === 0) {
       if (this.tapCandidate && time - this.startTime <= TAP_MAX_MS) this.handlers.tap?.(x, y);
       this.tapCandidate = false;
@@ -101,9 +133,17 @@ export class GestureTracker {
   }
 
   cancel(id: number): void {
+    const p = this.pointers.get(id);
+    if (p) this.endStroke(p.x, p.y);
     this.pointers.delete(id);
     this.tapCandidate = false;
     if (this.pointers.size >= 2) this.beginPinch();
+  }
+
+  private endStroke(x: number, y: number): void {
+    if (!this.stroking) return;
+    this.stroking = false;
+    this.handlers.stroke?.("end", x, y);
   }
 
   private firstTwo(): (Pointer | undefined)[] {
@@ -140,7 +180,7 @@ export function attachGestures(
   };
   const move = (e: PointerEvent): void => {
     const p = at(e);
-    tracker.move(e.pointerId, p.x, p.y);
+    tracker.move(e.pointerId, p.x, p.y, e.timeStamp);
   };
   const up = (e: PointerEvent): void => {
     const p = at(e);

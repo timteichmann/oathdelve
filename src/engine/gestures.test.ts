@@ -60,3 +60,41 @@ describe("GestureTracker", () => {
     expect(events).toEqual(["pan 5,0"]);
   });
 });
+
+describe("GestureTracker strokes", () => {
+  function strokes() {
+    const events: string[] = [];
+    const tracker = new GestureTracker({
+      tap: (x, y) => events.push(`tap ${x},${y}`),
+      pan: (dx, dy) => events.push(`pan ${dx},${dy}`),
+      stroke: (phase, x, y) => events.push(`${phase} ${x},${y}`),
+      zoom: () => 1,
+    });
+    return { events, tracker };
+  }
+
+  it("strokes from where the finger was held once it is dragged", () => {
+    const { events, tracker } = strokes();
+    tracker.down(1, 10, 10, 0);
+    tracker.move(1, 20, 10, 300);
+    tracker.move(1, 30, 10, 320);
+    tracker.up(1, 30, 10, 400);
+    expect(events).toEqual(["start 10,10", "move 20,10", "move 30,10", "end 30,10"]);
+  });
+
+  it("pans when dragged at once", () => {
+    const { events, tracker } = strokes();
+    tracker.down(1, 10, 10, 0);
+    tracker.move(1, 20, 10, 50);
+    tracker.move(1, 30, 10, 400);
+    expect(events).toEqual(["pan 10,0", "pan 10,0"]);
+  });
+
+  it("ends the stroke when a second finger comes", () => {
+    const { events, tracker } = strokes();
+    tracker.down(1, 10, 10, 0);
+    tracker.move(1, 20, 10, 300);
+    tracker.down(2, 50, 50, 350);
+    expect(events).toEqual(["start 10,10", "move 20,10", "end 20,10"]);
+  });
+});
