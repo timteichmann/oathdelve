@@ -1305,6 +1305,11 @@ export function townChimneys(levels: Readonly<Record<BuildingId, number>>): (rea
   return out;
 }
 
+/** The pool under the falls: centre and radii of its open water. */
+export const POND = { x: 25, y: CLIFF_FOOT + 9, rx: 18, ry: 6 } as const;
+/** The cliff behind the town: its top edge and its foot. */
+export const CLIFF_LINE = { top: CLIFF_TOP, foot: CLIFF_FOOT } as const;
+
 /** Where the waterfall falls (for its animated sheen): x range and y range. */
 export const WATERFALL = { x: 18, w: 14, top: CLIFF_TOP - 2, bottom: CLIFF_FOOT + 4 } as const;
 

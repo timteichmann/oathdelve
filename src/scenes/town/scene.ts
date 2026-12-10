@@ -44,6 +44,7 @@ import { type Panels, THEMES } from "../ui/panels.ts";
 import { Mode, Particles } from "../../fx/particles.ts";
 import { Villagers } from "./villagers.ts";
 import { TownLayers } from "./layers.ts";
+import { TownCritters } from "./critters.ts";
 import { DepthOrder } from "../../engine/depth.ts";
 
 const WORLD_W = TOWN_W;
@@ -106,6 +107,7 @@ export function townScene(
     ]),
   ) as Record<LightKind, ImageBitmap>;
   let villagers = new Villagers(townFolk(progress.buildings));
+  let critters = new TownCritters(townStage(progress.buildings));
   /** The town grew a stage: what it became, and until when (ms) to say so. */
   let stageUp: { stage: number; until: number } | undefined;
   /** News from below (after a dive, or a building's new level), until tapped away. */
@@ -473,6 +475,7 @@ export function townScene(
             changed();
             const after = townStage(progress.buildings);
             villagers = new Villagers(townFolk(progress.buildings));
+            if (after > before) critters = new TownCritters(after);
             if (after > before) {
               // A new stage: a fanfare, a cloud of dust over the town, and word of it.
               audio.play("mission.won");
@@ -496,6 +499,7 @@ export function townScene(
   const update = (): void => {
     ticks++;
     villagers.update();
+    critters.update(villagers, particles);
     const levels = progress.buildings;
     // Smoke from the chimneys; sparks at the forge; motes round the rune.
     for (const [x, y, dark] of townChimneys(levels)) {
@@ -533,6 +537,7 @@ export function townScene(
     // Props and folk back to front: each walker between the props behind and in front of it.
     depth.clear();
     for (let k = 0; k < villagers.count; k++) depth.add(villagers.foot(k), 0, k);
+    for (let k = 0; k < critters.count; k++) depth.add(critters.foot(k), 1, k);
     depth.sort();
     let next = 0;
     const propsTo = (foot: number): void => {
@@ -544,9 +549,11 @@ export function townScene(
     for (let k = 0; k < depth.count; k++) {
       propsTo(depth.footAt(k) - 1);
       const i = depth.indexAt(k);
-      villagers.draw(ctx, i, camera.screenX(Math.round(villagers.x(i))), camera.screenY(villagers.foot(i)), zoom);
+      if (depth.groupAt(k) === 0) villagers.draw(ctx, i, camera.screenX(Math.round(villagers.x(i))), camera.screenY(villagers.foot(i)), zoom);
+      else critters.draw(ctx, i, camera.screenX(critters.x(i)), camera.screenY(critters.foot(i)), zoom);
     }
     propsTo(Infinity);
+    critters.drawAir(ctx, camera);
     particles.draw(ctx, camera, false);
 
     // Dusk, lifted round the lights, then the lights' glow, flickering.
