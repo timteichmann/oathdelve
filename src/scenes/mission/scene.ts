@@ -35,7 +35,7 @@ import { offerOaths } from "../../sim/oaths.ts";
 import { MAP_HEIGHT, MAP_WIDTH, type MissionSetup, startMission } from "../../sim/setup.ts";
 import { hitPoints, Tile } from "../../sim/tilemap.ts";
 import { UPGRADES } from "../../sim/upgrades.ts";
-import { WEAPONS } from "../../sim/weapons.ts";
+import { isMelee, WEAPONS } from "../../sim/weapons.ts";
 import { payoutMultiplier } from "../../sim/world.ts";
 import { type StringKey, t } from "../../lang/index.ts";
 import { Particles } from "../../fx/particles.ts";
@@ -503,8 +503,8 @@ export function missionScene(
             const phase = (step + i * 5) % SWING;
             const frame = phase >= STRIKE && phase < STRIKE + 6 ? 2 : phase >= STRIKE - 2 && phase < STRIKE ? 1 : 0;
             sheet.draw(ctx, anim.mine, frame, face | hurt, sx, sy, zoom);
-          } else if (weapon?.kind === "melee" && (band.cooldown[i] ?? 0) > 0 && since < SWING_STEPS) {
-            // Just struck with the axe.
+          } else if (weapon && isMelee(weapon) && (band.cooldown[i] ?? 0) > 0 && since < SWING_STEPS) {
+            // Just struck with axe, hammer or spear.
             sheet.draw(ctx, anim.mine, since < 5 ? 2 : 1, flip | hurt, sx, sy, zoom);
           } else if (moving) {
             const carrying = world.heartTaken && i === lead;

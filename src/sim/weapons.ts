@@ -3,7 +3,9 @@
 
 // Weapons: every dwarf carries one and uses it on its own. Melee weapons
 // strike everything round the dwarf; ranged ones loose a bolt at the
-// nearest enemy in sight. New weapons are new entries in WEAPONS. Killed
+// nearest enemy in sight; thrusting ones run through every enemy in a
+// short line toward the nearest; lobbed ones burst on the nearest and
+// hurt all round it. New weapons are new entries in WEAPONS. Killed
 // enemies drop trophies and experience. Recent bolts and swings are kept
 // in small rings for drawing.
 
@@ -16,17 +18,27 @@ import type { World } from "./world.ts";
 
 export interface Weapon {
   readonly id: string;
-  readonly kind: "melee" | "ranged";
-  /** Damage per blow or bolt, steps between them, and reach (tiles: round the dwarf, or the range of a bolt). */
+  readonly kind: "melee" | "ranged" | "thrust" | "lob";
+  /** Damage per blow or bolt, steps between them, and reach (tiles: round the dwarf, or how far it strikes). */
   readonly damage: number;
   readonly reload: number;
   readonly reach: number;
+  /** A lobbed weapon's burst: tiles round where it lands. */
+  readonly splash?: number;
 }
 
 export const WEAPONS: readonly Weapon[] = [
   { id: "axe", kind: "melee", damage: 8, reload: 40, reach: 1.4 },
   { id: "crossbow", kind: "ranged", damage: 7, reload: 42, reach: 6 },
+  { id: "hammer", kind: "melee", damage: 18, reload: 75, reach: 1.7 },
+  { id: "bombs", kind: "lob", damage: 9, reload: 80, reach: 5, splash: 1.3 },
+  { id: "spear", kind: "thrust", damage: 6, reload: 28, reach: 2.4 },
 ];
+
+/** Whether a weapon counts as melee for the upgrades (blades) rather than ranged (bolts). */
+export function isMelee(w: Weapon): boolean {
+  return w.kind === "melee" || w.kind === "thrust";
+}
 
 export function weaponIndex(id: string): number {
   const i = WEAPONS.findIndex((w) => w.id === id);
@@ -61,13 +73,13 @@ export class Volleys {
 
 /** Reach of weapon w with the upgrades. */
 export function reachOf(world: World, w: Weapon): number {
-  return w.reach + (w.kind === "melee" ? world.mods.meleeReach : world.mods.rangedReach);
+  return w.reach + (isMelee(w) ? world.mods.meleeReach : world.mods.rangedReach);
 }
 
 /** Damage of one blow of weapon w by dwarf i, with everything that adds to it. */
 export function blowOf(world: World, i: number, w: Weapon): number {
   const { mods, band } = world;
-  const flat = w.kind === "melee" ? mods.meleeDamage : mods.rangedDamage;
+  const flat = isMelee(w) ? mods.meleeDamage : mods.rangedDamage;
   const gilded = mods.gildedBolts > 0 ? Math.min(GILDED_MAX, Math.floor((world.stock[Resource.Gold] ?? 0) / mods.gildedBolts)) : 0;
   const low = mods.lastStand && (band.hp[i] ?? 0) < 0.5 * (band.maxHp[i] ?? 1) ? 2 : 1;
   return Math.max(1, Math.round((w.damage + flat + (band.blow[i] ?? 0) + gilded) * mods.damage * low));
@@ -85,7 +97,7 @@ export function updateWeapons(world: World): void {
     }
     const w = WEAPONS[band.weapon[i] ?? 0] ?? WEAPONS[0];
     if (!w) continue;
-    const used = w.kind === "melee" ? swing(world, i, w) : shoot(world, i, w);
+    const used = w.kind === "melee" ? swing(world, i, w) : w.kind === "ranged" ? shoot(world, i, w) : w.kind === "thrust" ? thrust(world, i, w) : lob(world, i, w);
     if (used) band.cooldown[i] = Math.max(8, Math.round(w.reload * mods.reload));
   }
 }
@@ -174,6 +186,85 @@ function shoot(world: World, i: number, w: Weapon): boolean {
       if (mods.ricochet && e === best) ricochet(world, i, ex, ey, damage);
     }
   }
+  return true;
+}
+
+/** The nearest awake enemy within `range` of (x, y) that can be seen from there, or -1; fills volleys.candidates with those round. */
+function nearestInSight(world: World, x: number, y: number, range: number): [number, number] {
+  const { enemies, volleys } = world;
+  const found = world.grid.query(x, y, range + 1, enemies.x, enemies.y, volleys.candidates);
+  let best = -1;
+  let bestDistance = range * range;
+  for (let k = 0; k < found; k++) {
+    const e = volleys.candidates[k] ?? 0;
+    if (e >= enemies.count || asleep(world, e)) continue;
+    const dx = (enemies.x[e] ?? 0) - x;
+    const dy = (enemies.y[e] ?? 0) - y;
+    const d = dx * dx + dy * dy;
+    if ((d < bestDistance || (d === bestDistance && e < best)) && inSight(world, x, y, enemies.x[e] ?? 0, enemies.y[e] ?? 0)) {
+      bestDistance = d;
+      best = e;
+    }
+  }
+  return [best, found];
+}
+
+/** A thrust from dwarf i through every enemy on a short line toward the nearest. Returns false if none is in reach. */
+function thrust(world: World, i: number, w: Weapon): boolean {
+  const { band, enemies, volleys } = world;
+  const x = band.x[i] ?? 0;
+  const y = band.y[i] ?? 0;
+  const reach = reachOf(world, w);
+  const [best, found] = nearestInSight(world, x, y, reach);
+  if (best < 0) return false;
+  const tx = enemies.x[best] ?? 0;
+  const ty = enemies.y[best] ?? 0;
+  const len = Math.sqrt((tx - x) * (tx - x) + (ty - y) * (ty - y)) || 1;
+  const ux = (tx - x) / len;
+  const uy = (ty - y) / len;
+  const hits: number[] = [];
+  for (let k = 0; k < found; k++) {
+    const e = volleys.candidates[k] ?? 0;
+    if (e >= enemies.count || asleep(world, e)) continue;
+    const ex = (enemies.x[e] ?? 0) - x;
+    const ey = (enemies.y[e] ?? 0) - y;
+    const along = ex * ux + ey * uy;
+    if (along > 0 && along <= reach && Math.abs(ex * uy - ey * ux) < 0.45) hits.push(e);
+  }
+  bolt(world, x, y, x + ux * reach, y + uy * reach);
+  world.events.push(SimEvent.Swing, x, y, i);
+  band.facing[i] = ux < 0 ? -1 : 1;
+  const blow = blowOf(world, i, w);
+  hits.sort((a, b) => b - a);
+  for (const e of hits) if (damageEnemy(world, e, blow)) credit(world, i);
+  return true;
+}
+
+/** A bomb from dwarf i onto the nearest enemy in range and sight: it bursts and hurts all round. Returns false if there is none. */
+function lob(world: World, i: number, w: Weapon): boolean {
+  const { band, enemies, volleys } = world;
+  const x = band.x[i] ?? 0;
+  const y = band.y[i] ?? 0;
+  const [best] = nearestInSight(world, x, y, reachOf(world, w));
+  if (best < 0) return false;
+  const tx = enemies.x[best] ?? 0;
+  const ty = enemies.y[best] ?? 0;
+  bolt(world, x, y, tx, ty);
+  band.facing[i] = tx < x ? -1 : 1;
+  const splash = w.splash ?? 1;
+  const found = world.grid.query(tx, ty, splash + 0.5, enemies.x, enemies.y, volleys.candidates);
+  const hits: number[] = [];
+  for (let k = 0; k < found; k++) {
+    const e = volleys.candidates[k] ?? 0;
+    if (e >= enemies.count || asleep(world, e)) continue;
+    const dx = (enemies.x[e] ?? 0) - tx;
+    const dy = (enemies.y[e] ?? 0) - ty;
+    if (dx * dx + dy * dy <= splash * splash) hits.push(e);
+  }
+  world.events.push(SimEvent.Burst, tx, ty, i);
+  const blow = blowOf(world, i, w);
+  hits.sort((a, b) => b - a);
+  for (const e of hits) if (damageEnemy(world, e, blow)) credit(world, i);
   return true;
 }
 

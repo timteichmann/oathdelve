@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
+import { EN } from "../lang/en.ts";
 import { joinBand } from "./band.ts";
 import { Enemy, ENEMY_KINDS } from "./enemies.ts";
 import { SimEvent } from "./events.ts";
@@ -32,9 +33,41 @@ function foe(world: World, x: number, y: number, hp = 1000, kind: number = Enemy
 }
 
 describe("weapons", () => {
-  it("are an axe and a crossbow to start with", () => {
-    expect(WEAPONS.map((w) => w.id)).toEqual(["axe", "crossbow"]);
+  it("are five, each with a name and a text", () => {
+    expect(WEAPONS.map((w) => w.id)).toEqual(["axe", "crossbow", "hammer", "bombs", "spear"]);
     expect(weaponIndex("nonsense")).toBe(0);
+    const keys = new Set(Object.keys(EN));
+    for (const w of WEAPONS) expect(keys.has(`weapon.${w.id}.name`) && keys.has(`weapon.${w.id}.text`), w.id).toBe(true);
+  });
+
+  it("a spear runs through every enemy on a short line, nothing beside it", () => {
+    const world = hall("spear");
+    foe(world, 11.5, 5.5);
+    foe(world, 12.5, 5.5);
+    foe(world, 11.5, 7.5);
+    updateWeapons(world);
+    expect(world.enemies.hp[0]).toBeLessThan(1000);
+    expect(world.enemies.hp[1]).toBeLessThan(1000);
+    expect(world.enemies.hp[2]).toBe(1000);
+  });
+
+  it("a bomb bursts on the nearest enemy and hurts all round it, not those far off", () => {
+    const world = hall("bombs");
+    foe(world, 14.5, 5.5);
+    foe(world, 15.2, 5.8);
+    foe(world, 14.5, 9.5);
+    updateWeapons(world);
+    expect(world.enemies.hp[0]).toBeLessThan(1000);
+    expect(world.enemies.hp[1]).toBeLessThan(1000);
+    expect(world.enemies.hp[2]).toBe(1000);
+    expect(Array.from(world.events.kind.subarray(0, world.events.count))).toContain(SimEvent.Burst);
+  });
+
+  it("a hammer hits hard and slowly", () => {
+    const hammer = WEAPONS[weaponIndex("hammer")];
+    const axe = WEAPONS[weaponIndex("axe")];
+    expect(hammer?.damage).toBeGreaterThan(2 * (axe?.damage ?? 0));
+    expect(hammer?.reload).toBeGreaterThan(axe?.reload ?? 0);
   });
 
   it("an axe strikes everything in reach at once, nothing beyond", () => {

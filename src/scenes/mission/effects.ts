@@ -83,6 +83,10 @@ export class MissionEffects {
           p.burst(6, Mode.Puff, ["#4a4250", "#5a5060"], x, y, 4, 0.4, 0.25, 45, 3);
           p.burst(4, Mode.Glow, ["#fff1a8", "#ffd860"], x, y, 8, 0.5, 0.6, 30, 1);
           break;
+        case SimEvent.Burst:
+          p.burst(18, Mode.Glow, ["#ffb040", "#ff7a30", "#fff1a8"], x, y, 8, 1.4, 0.6, 30, 1);
+          p.burst(10, Mode.Puff, ["#4a4250", "#5a5060"], x, y, 8, 0.5, 0.1, 70, 4);
+          break;
         case SimEvent.Joined:
           p.burst(14, Mode.Glow, ["#ffd860", "#fff1a8", "#ffffff"], x, y - 8, 8, 0.6, -0.05, 60, 1);
           break;

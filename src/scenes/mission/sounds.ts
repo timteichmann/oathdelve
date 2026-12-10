@@ -127,6 +127,9 @@ export class MissionSounds {
         case SimEvent.Swing:
           this.at("mine.pick", x, y, 0.9, 0.7);
           break;
+        case SimEvent.Burst:
+          this.at("enemy.sapper", x, y, 0.8, 1.2);
+          break;
         case SimEvent.Joined:
           this.audio.play("mission.held");
           break;

@@ -43,6 +43,8 @@ export const SimEvent = {
   SapperBurst: 16,
   /** A lost dwarf was dug free and joined the band; arg is its index. */
   Joined: 17,
+  /** A bomb burst; (x, y) is where, arg the dwarf who threw it. */
+  Burst: 18,
 } as const;
 export type SimEvent = (typeof SimEvent)[keyof typeof SimEvent];
 
