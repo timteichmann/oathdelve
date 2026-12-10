@@ -24,7 +24,7 @@ export const STRATEGIES: Readonly<Record<string, readonly string[]>> = {
   rush: ["heartCompass", "tunnelVision", "lightLoads", "newRecruit", "sharpPicks", "blastingPowder", "sturdyBoots", "overtime", "roadSong", "bigSacks", "scholars", "quietPicks", "alarmBell", "palisade"],
   fortress: ["anotherBallista", "fortressMind", "boomBolts", "meltedAxes", "barbedBolts", "crankedWinches", "secondWind", "stoneskin", "shieldBearers", "runicBolts", "longerBows", "spikedWalls", "mending", "palisade", "tarPits", "quietFeet", "alarmBell", "quietPicks"],
   warband: ["berserkers", "warHorn", "shieldWall", "veterans", "longSpears", "newRecruit", "warPaint", "trophyHunters", "goldenBolts", "bloodOath", "spikedWalls", "palisade", "mending", "alarmBell"],
-  greed: ["goldFever", "gemCutter", "quietFeet", "deepDelvers", "treasureMap", "anotherBallista", "prospector", "barbedBolts", "palisade", "ironRations", "luckyStrike", "chainMining", "dowsingRod", "mending", "crankedWinches", "oreBreakers", "alarmBell"],
+  greed: ["goldFever", "gemCutter", "anotherBallista", "deepDelvers", "treasureMap", "sturdyBoots", "meltedAxes", "prospector", "barbedBolts", "palisade", "ironRations", "luckyStrike", "chainMining", "dowsingRod", "mending", "crankedWinches", "oreBreakers", "alarmBell"],
   blitz: ["bloodOath", "blastingPowder", "lightLoads", "heartCompass", "meltedAxes", "overdrawnWinches", "anotherBallista", "quickLearner", "scholars", "barbedBolts", "sharpPicks", "sturdyBoots", "palisade", "mending"],
   random: [],
 };
