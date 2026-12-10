@@ -3,14 +3,14 @@
 
 // What persists between missions: the town's stores, buildings, runes and
 // the rune loadout, plus a few counters. parseProgress() turns any saved
-// JSON (after legacy.ts has migrated it) into a valid Progress, falling
-// back to defaults field by field, so a damaged save never breaks the game.
+// JSON into a valid Progress, falling back to defaults field by field, so
+// a damaged save never breaks the game. There are no migrations: saves of
+// an older shape are simply repaired like damaged ones.
 
 import { WEAPONS } from "../sim/weapons.ts";
 import { MAX_DEPTH } from "../sim/depths.ts";
 import { MAX_RANK } from "../sim/runes.ts";
 import { TRAITS } from "../sim/traits.ts";
-import { migrate } from "./legacy.ts";
 import { type DwarfRecord, type FallenRecord, fillRoster, MEMORIAL, troopSize } from "./roster.ts";
 
 export const SAVE_VERSION = 4;
@@ -92,7 +92,7 @@ const strings = (value: unknown): string[] =>
 export function parseProgress(raw: unknown): Progress {
   const base = newProgress();
   if (raw === undefined || raw === null) return freshProgress();
-  const data = record(migrate(raw));
+  const data = record(raw);
   const goods = record(data["goods"]);
   const buildings = record(data["buildings"]);
   const runes: Record<string, number> = {};
