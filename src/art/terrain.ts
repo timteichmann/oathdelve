@@ -11,6 +11,10 @@
 //
 // Light comes from the upper left: rims and left edges catch it, right
 // edges and faces are in shade.
+//
+// Every biome has its own colours for floor and rock (BIOME_PALETTES),
+// and the hazards of the deeper ones their own overlays: spore pockets,
+// springs, ember veins and rubble, plus the sheen of flooded floor.
 
 import { bake } from "../engine/bake.ts";
 import { Rng } from "../engine/rng.ts";
@@ -72,15 +76,34 @@ export const TerrainCell = {
   Heartstone: cells(1),
   /** Its bright core alone, to glow. */
   HeartGlow: cells(1),
+  /** Hazard overlays on rock tops, in the order of the tile kinds Spore..Rubble; and in the front face. */
+  Hazard: cells(4),
+  FaceHazard: cells(4),
+  /** The glowing parts of spore pockets and ember veins, drawn additively. */
+  SporeGlow: cells(1),
+  EmberGlow: cells(1),
+  /** Water over flooded floor. */
+  Wet: cells(1),
 } as const;
 const CELLS = next;
 
 const T = TILE_PX;
 
-export const FLOOR = "#2f2632";
-const ROCK = "#5e5468";
-const BEDROCK = "#2a2534";
-const FACE = "#3a3046";
+export interface TerrainPalette {
+  readonly floor: string;
+  readonly rock: string;
+  readonly bedrock: string;
+  readonly face: string;
+}
+
+/** Floor and rock colours per biome (see sim/biomes.ts): halls, grotto, drowned, embers, heart. */
+export const BIOME_PALETTES: readonly TerrainPalette[] = [
+  { floor: "#2f2632", rock: "#5e5468", bedrock: "#2a2534", face: "#3a3046" },
+  { floor: "#26302a", rock: "#4f6058", bedrock: "#222a28", face: "#31403a" },
+  { floor: "#232c38", rock: "#4d5a72", bedrock: "#1f2532", face: "#2d3850" },
+  { floor: "#33231f", rock: "#6a4c44", bedrock: "#2c1e1c", face: "#45302c" },
+  { floor: "#2b2a30", rock: "#6c6874", bedrock: "#26242c", face: "#403c4a" },
+];
 
 /**
  * Which clutter lies on floor tile (x, y), if any (index into DECOR), or -1.
@@ -95,7 +118,12 @@ export function decorAt(x: number, y: number): number {
   return Math.floor(hash01(x, y, 14) * GLOWING_DECOR);
 }
 
-export function bakeTerrainAtlas(): ImageBitmap {
+export function bakeTerrainAtlas(biome = 0): ImageBitmap {
+  const palette = BIOME_PALETTES[biome] ?? BIOME_PALETTES[0];
+  const FLOOR = palette?.floor ?? "#2f2632";
+  const ROCK = palette?.rock ?? "#5e5468";
+  const BEDROCK = palette?.bedrock ?? "#2a2534";
+  const FACE = palette?.face ?? "#3a3046";
   return bake(CELLS * T, T, (ctx) => {
     const p = new Painter(ctx);
     const rng = new Rng(2026);
@@ -312,6 +340,80 @@ export function bakeTerrainAtlas(): ImageBitmap {
       p.rect(ox + 4, 13, 8, 1, "#1e1626");
     });
     cell(TerrainCell.HeartGlow, (ox) => heartCore(ox, "#c03020", "#ffc080"));
+
+    // Hazards, each with its own shape (not only colour).
+    const spore = (ox: number, x: number, y: number, glowOnly: boolean): void => {
+      // A bulging pod with pale spots.
+      if (!glowOnly) {
+        p.ellipse(ox + x, y + 1, 3, 2, "#2a1e30");
+        p.ellipse(ox + x, y, 3, 2, "#7a5a8a");
+        p.ellipse(ox + x - 1, y - 1, 1, 1, "#b08ac0");
+      }
+      p.px(ox + x + 1, y, glowOnly ? "#5ad09a" : "#b8ffd8");
+      p.px(ox + x - 1, y + 1, glowOnly ? "#3aa070" : "#8af0b8");
+    };
+    const spring = (ox: number, x: number, y: number): void => {
+      // A dark seep with bright drops.
+      p.rect(ox + x, y, 2, 4, "#1a2638");
+      p.px(ox + x, y, "#7ac0f0");
+      p.px(ox + x + 1, y + 2, "#4a88c0");
+      p.px(ox + x, y + 4, "#a8e0ff");
+    };
+    const ember = (ox: number, x: number, y: number, glowOnly: boolean): void => {
+      // A dark lump split by glowing cracks.
+      if (!glowOnly) p.rect(ox + x - 1, y - 1, 5, 4, "#1c1214");
+      p.line(ox + x, y, ox + x + 2, y + 2, glowOnly ? "#c04010" : "#ff8a30");
+      p.px(ox + x + 2, y, glowOnly ? "#a03008" : "#ffc060");
+    };
+    const rubble = (ox: number, x: number, y: number): void => {
+      p.rect(ox + x, y + 1, 3, 1, rock[0]);
+      p.rect(ox + x, y, 3, 1, rock[3]);
+      p.px(ox + x, y, shade(ROCK, 0.5));
+    };
+    const hazardSpots: readonly (readonly [number, number])[] = [[4, 4], [11, 3], [8, 9], [3, 11], [12, 11]];
+    cell(TerrainCell.Hazard, (ox) => {
+      for (const [x, y] of hazardSpots.slice(0, 3)) spore(ox, x, y, false);
+    });
+    cell(TerrainCell.Hazard + 1, (ox) => {
+      for (const [x, y] of hazardSpots.slice(0, 3)) spring(ox, x, y);
+      p.ellipse(ox + 8, 13, 4, 1, "#2a4a6a");
+      p.rect(ox + 6, 13, 3, 1, "#6aa0d0");
+    });
+    cell(TerrainCell.Hazard + 2, (ox) => {
+      for (const [x, y] of hazardSpots) ember(ox, x, y, false);
+    });
+    cell(TerrainCell.Hazard + 3, (ox) => {
+      p.rect(ox, 0, T, T, rock[1]);
+      for (let k = 0; k < 14; k++) rubble(ox, 1 + rng.int(T - 4), 1 + rng.int(T - 3));
+    });
+    cell(TerrainCell.FaceHazard, (ox) => spore(ox, 7, T - 5, false));
+    cell(TerrainCell.FaceHazard + 1, (ox) => {
+      for (const x of [3, 8, 12]) {
+        p.rect(ox + x, T - FACE_PX + 1, 1, FACE_PX - 2, "#3a6a9a");
+        p.px(ox + x, T - 2, "#a8e0ff");
+      }
+    });
+    cell(TerrainCell.FaceHazard + 2, (ox) => {
+      ember(ox, 3, T - 6, false);
+      ember(ox, 10, T - 5, false);
+    });
+    cell(TerrainCell.FaceHazard + 3, (ox) => {
+      for (const x of [2, 7, 11]) rubble(ox, x, T - 4);
+    });
+    cell(TerrainCell.SporeGlow, (ox) => {
+      for (const [x, y] of hazardSpots.slice(0, 3)) spore(ox, x, y, true);
+    });
+    cell(TerrainCell.EmberGlow, (ox) => {
+      for (const [x, y] of hazardSpots) ember(ox, x, y, true);
+    });
+    cell(TerrainCell.Wet, (ox) => {
+      p.rect(ox, 0, T, T, "rgba(40, 90, 150, 0.35)");
+      for (let k = 0; k < 4; k++) {
+        const x = ox + 1 + rng.int(T - 6);
+        const y = 2 + rng.int(T - 4);
+        p.rect(x, y, 4, 1, "rgba(160, 210, 255, 0.45)");
+      }
+    });
 
     // Floor clutter.
     const bone = "#d8d0bc";

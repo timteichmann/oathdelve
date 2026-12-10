@@ -9,6 +9,10 @@
 // sprites, drawn additively after the darkness so enemies stay visible
 // out of the light; goblins glow in two dots, beetles in a ring of spots,
 // so the shape tells them apart, not only the colour.
+//
+// The deeper biomes add lurkers (cave spiders with a row of eyes),
+// shellbacks (beetles under ridged, spiked plates), sappers (goblins with a
+// powder keg and a lit fuse) and cutpurses (hooded goblins with a sack).
 
 import type { SheetSpec, SpriteFrames } from "../engine/sprites.ts";
 import { KeyGrid, mix, ramp } from "./paint.ts";
@@ -17,9 +21,25 @@ const GOBLIN_SKINS = ["#6aa83a", "#8a9e34", "#4f9068"] as const;
 const GOBLIN_RAGS = ["#a33a2e", "#6a4a2e", "#4a5a7a", "#8a7a3a"] as const;
 const WEAPONS = ["club", "dagger", "spear"] as const;
 const BEETLE_SHELLS = ["#6b4a8f", "#2e6e6a", "#8a5a2e"] as const;
+const LURKER_BODIES = ["#3a3040", "#4a3a2a", "#2a3a3a"] as const;
+const SHELLBACK_PLATES = ["#5a6a7a", "#7a6a50"] as const;
 
 export const GOBLIN_LOOKS = GOBLIN_SKINS.length * GOBLIN_RAGS.length * WEAPONS.length;
 export const BEETLE_LOOKS = BEETLE_SHELLS.length * 2;
+export const LURKER_LOOKS = LURKER_BODIES.length;
+export const SHELLBACK_LOOKS = SHELLBACK_PLATES.length;
+export const SAPPER_LOOKS = GOBLIN_SKINS.length;
+export const CUTPURSE_LOOKS = GOBLIN_SKINS.length;
+
+/** Sprite name prefix and number of looks per enemy kind (sim/enemies.ts order); glows are <prefix>Glow. */
+export const ENEMY_ART: readonly { readonly prefix: string; readonly looks: number }[] = [
+  { prefix: "goblin", looks: GOBLIN_LOOKS },
+  { prefix: "beetle", looks: BEETLE_LOOKS },
+  { prefix: "lurker", looks: LURKER_LOOKS },
+  { prefix: "shellback", looks: SHELLBACK_LOOKS },
+  { prefix: "sapper", looks: SAPPER_LOOKS },
+  { prefix: "cutpurse", looks: CUTPURSE_LOOKS },
+];
 
 const W = 22;
 const H = 20;
@@ -30,6 +50,10 @@ const GROUND = H - 1;
 export const GLOW_CENTRE: readonly (readonly [number, number])[] = [
   [2, -11],
   [3, -4],
+  [4, -6],
+  [6, -5],
+  [2, -11],
+  [2, -11],
 ];
 
 interface Pose {
@@ -56,9 +80,20 @@ const ATTACK: readonly Pose[] = [
  * Keys: k outline; g/G/v skin base, shade, light; r/R rags; w wood;
  * m/M metal; e eyes (glow), n teeth, x mouth.
  */
-function paintGoblin(weapon: (typeof WEAPONS)[number], pose: Pose, glowOnly: boolean): KeyGrid {
+function paintGoblin(weapon: (typeof WEAPONS)[number] | "none", pose: Pose, glowOnly: boolean, gear?: "keg" | "hood"): KeyGrid {
   const g = new KeyGrid(W, H);
   const y = -pose.bob;
+  // On the back: a sapper's powder keg with a fizzing fuse, or a cutpurse's sack.
+  if (gear === "keg") {
+    g.rect(CX - 7, GROUND - 11 + y, 5, 6, "w");
+    g.rect(CX - 7, GROUND - 10 + y, 5, 1, "M");
+    g.rect(CX - 7, GROUND - 7 + y, 5, 1, "M");
+    g.line(CX - 5, GROUND - 12 + y, CX - 4, GROUND - 14 + y, "x");
+    g.set(CX - 4, GROUND - 15 + y, "e");
+  } else if (gear === "hood") {
+    g.ellipse(CX - 5, GROUND - 8 + y, 2, 3, "R");
+    g.set(CX - 5, GROUND - 11 + y, "w");
+  }
   // Back arm.
   g.rect(CX - 3, GROUND - 7 + y, 1, 3, "G");
   // Thin legs and big bare feet.
@@ -95,6 +130,12 @@ function paintGoblin(weapon: (typeof WEAPONS)[number], pose: Pose, glowOnly: boo
   // Glowing eyes.
   g.set(CX + 1, hy + 2, "e");
   g.set(CX + 3, hy + 2, "e");
+  if (gear === "hood") {
+    // A hood pulled low over the head and ears.
+    g.rect(CX - 3, hy - 1, 8, 2, "R");
+    g.rect(CX - 4, hy, 2, 5, "R");
+    g.set(CX + 5, hy + 1, "R");
+  }
 
   // Front arm and the weapon.
   const ax = CX + 2;
@@ -104,6 +145,8 @@ function paintGoblin(weapon: (typeof WEAPONS)[number], pose: Pose, glowOnly: boo
   const up = pose.attack === 1;
   const down = pose.attack === 2;
   switch (weapon) {
+    case "none":
+      break;
     case "club":
       if (up) {
         g.line(hx, hy2, hx - 2, hy2 - 4, "w");
@@ -179,6 +222,76 @@ function paintBeetle(horn: boolean, pose: Pose, glowOnly: boolean): KeyGrid {
   return g;
 }
 
+/**
+ * A lurker: a cave spider, low and wide. Keys: k outline; b/B/c body base,
+ * shade, light; d legs; e eyes (a row of four, glowing); n fangs.
+ */
+function paintLurker(pose: Pose, glowOnly: boolean): KeyGrid {
+  const g = new KeyGrid(W, H);
+  const y = -pose.bob;
+  const cy = GROUND - 5 + y;
+  // Eight legs, bent high, four a side.
+  for (let k = 0; k < 4; k++) {
+    const step = (k % 2 === 0 ? pose.a : pose.b) * 1;
+    const lx = CX - 5 + k * 3;
+    g.line(lx, cy, lx - 2, cy - 3, "d");
+    g.line(lx - 2, cy - 3, lx - 3 + step, GROUND, "d");
+    g.line(lx + 1, cy, lx + 3, cy - 2, "d");
+    g.line(lx + 3, cy - 2, lx + 4 + step, GROUND, "d");
+  }
+  // A round abdomen behind, a smaller head in front.
+  g.ellipse(CX - 3, cy - 1, 4, 3, "b");
+  g.rect(CX - 6, cy + 1, 6, 1, "B");
+  g.rect(CX - 5, cy - 3, 2, 1, "c");
+  g.ellipse(CX + 3, cy, 2, 2, "b");
+  g.set(CX + 4, cy + 1, "B");
+  // Fangs, longer when it strikes.
+  g.set(CX + 5, cy + 2, "n");
+  if (pose.attack === 2) g.set(CX + 6, cy + 3, "n");
+  // A row of eyes.
+  g.set(CX + 2, cy - 1, "e");
+  g.set(CX + 3, cy - 2, "e");
+  g.set(CX + 4, cy - 1, "e");
+  g.set(CX + 5, cy - 1, "e");
+  if (glowOnly) return onlyKey(g, "e");
+  g.outline("k");
+  return g;
+}
+
+/**
+ * A shellback: a big beetle under ridged plates with spikes along the top.
+ * Keys as the beetle's; s spikes.
+ */
+function paintShellback(pose: Pose, glowOnly: boolean): KeyGrid {
+  const g = new KeyGrid(W, H);
+  const y = -pose.bob;
+  const cy = GROUND - 5 + y;
+  for (let k = 0; k < 3; k++) {
+    const lx = CX - 5 + k * 4;
+    const step = (k % 2 === 0 ? pose.a : pose.b) * 1;
+    g.line(lx, cy + 2, lx - 1 + step, GROUND, "d");
+  }
+  // A tall, plated shell: three bands, each with a ridge.
+  g.ellipse(CX - 1, cy - 1, 7, 4, "b");
+  for (const bx of [CX - 5, CX - 1, CX + 3]) {
+    g.line(bx, cy - 4, bx, cy + 2, "B");
+    g.set(bx - 1, cy - 3, "c");
+  }
+  g.rect(CX - 7, cy + 2, 13, 1, "B");
+  // Spikes along the top.
+  for (const sx of [CX - 5, CX - 2, CX + 1, CX + 4]) {
+    g.set(sx, cy - 5, "s");
+    g.set(sx, cy - 6, "s");
+  }
+  // A low head with a heavy jaw, and two eyes.
+  g.rect(CX + 6, cy - 1, 3, 3, "d");
+  g.set(CX + 7, cy, "e");
+  g.line(CX + 9, cy + 1, CX + 10, cy + (pose.attack === 2 ? 2 : 1), "d");
+  if (glowOnly) return onlyKey(g, "e");
+  g.outline("k");
+  return g;
+}
+
 function onlyKey(g: KeyGrid, key: string): KeyGrid {
   const out = new KeyGrid(g.width, g.height);
   for (let y = 0; y < g.height; y++) for (let x = 0; x < g.width; x++) if (g.get(x, y) === key) out.set(x, y, key);
@@ -196,6 +309,12 @@ export function beetleName(look: number): string {
   return `beetle${look % BEETLE_LOOKS}`;
 }
 
+/** Sprite name of look `look` of enemy kind `kind`. */
+export function enemyName(kind: number, look: number): string {
+  const art = ENEMY_ART[kind] ?? ENEMY_ART[0];
+  return `${art?.prefix ?? "goblin"}${look % (art?.looks ?? 1)}`;
+}
+
 /** The palette keys of each variant are renamed so all fit one sheet. */
 function creatureSpec(): SheetSpec {
   const palette: Record<string, string> = {
@@ -208,6 +327,8 @@ function creatureSpec(): SheetSpec {
     M: "#c9ccd4",
     d: "#2a2030",
     h: "#d8cfb8",
+    s: "#e8e0d0",
+    "+": "#ff5a4a",
   };
   const sprites: Record<string, SpriteFrames> = {};
   // Variant colours use keys from a pool of letters not otherwise used.
@@ -242,9 +363,32 @@ function creatureSpec(): SheetSpec {
       sprites[beetleName((horn ? 1 : 0) * BEETLE_SHELLS.length + s)] = recolour(frames, { b: key(sh[2]), B: key(sh[1]), c: key(sh[4]), e: "*" });
     });
   }
-  // Glows: goblin eyes are warm, beetle spots cold.
+  const lurker = rows([...WALK, ...ATTACK].map((pose) => paintLurker(pose, false)));
+  LURKER_BODIES.forEach((body, k) => {
+    const b = ramp(body);
+    sprites[enemyName(2, k)] = recolour(lurker, { b: key(b[2]), B: key(b[1]), c: key(b[4]), e: "+" });
+  });
+  const shellback = rows([...WALK, ...ATTACK].map((pose) => paintShellback(pose, false)));
+  SHELLBACK_PLATES.forEach((plate, k) => {
+    const b = ramp(plate);
+    sprites[enemyName(3, k)] = recolour(shellback, { b: key(b[2]), B: key(b[1]), c: key(b[4]), e: "*" });
+  });
+  const sapper = rows([...WALK, ...ATTACK].map((pose) => paintGoblin("none", pose, false, "keg")));
+  const cutpurse = rows([...WALK, ...ATTACK].map((pose) => paintGoblin("dagger", pose, false, "hood")));
+  GOBLIN_SKINS.forEach((skin, k) => {
+    const sk = ramp(skin);
+    const rag = ramp(GOBLIN_RAGS[k % GOBLIN_RAGS.length] ?? "#6a4a2e");
+    const cloak = ramp("#3a3448");
+    sprites[enemyName(4, k)] = recolour(sapper, { g: key(sk[2]), G: key(sk[1]), v: key(sk[3]), r: key(rag[2]), R: key(rag[1]) });
+    sprites[enemyName(5, k)] = recolour(cutpurse, { g: key(sk[2]), G: key(sk[1]), v: key(sk[3]), r: key(cloak[2]), R: key(cloak[1]) });
+  });
+  // Glows: goblin eyes are warm, beetle spots cold, lurker eyes red.
   sprites["goblinGlow"] = rows([...WALK, ...ATTACK].map((pose) => paintGoblin("club", pose, true)));
   sprites["beetleGlow"] = recolour(rows([...WALK, ...ATTACK].map((pose) => paintBeetle(false, pose, true))), { e: "*" });
+  sprites["lurkerGlow"] = recolour(rows([...WALK, ...ATTACK].map((pose) => paintLurker(pose, true))), { e: "+" });
+  sprites["shellbackGlow"] = recolour(rows([...WALK, ...ATTACK].map((pose) => paintShellback(pose, true))), { e: "*" });
+  sprites["sapperGlow"] = rows([...WALK, ...ATTACK].map((pose) => paintGoblin("none", pose, true, "keg")));
+  sprites["cutpurseGlow"] = rows([...WALK, ...ATTACK].map((pose) => paintGoblin("dagger", pose, true, "hood")));
   return {
     palette,
     sprites,
