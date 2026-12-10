@@ -211,7 +211,7 @@ export function updateLairs(world: World): void {
   if (world.status !== "running" && world.status !== "recalling") return;
   for (const lair of lairs) {
     if (!lair.open || world.step < lair.brood || !nestStands(world, lair)) continue;
-    lair.brood = world.step + Math.max(1, Math.round((BROOD_SECONDS * STEPS_PER_SECOND) / world.waveScale));
+    lair.brood = world.step + Math.max(1, Math.round((BROOD_SECONDS * STEPS_PER_SECOND * world.mods.waveSpacing) / world.waveScale));
     // Out of the nest onto a tile beside it.
     const tile = lair.tiles[rng.int(lair.tiles.length)] ?? 0;
     const tx = tile % map.width;
@@ -220,6 +220,26 @@ export function updateLairs(world: World): void {
     if (map.isOpen(tx, (tile - tx) / map.width) && hatch(world, x, y, world.campDistance(lair.x, lair.y)) >= 0) {
       world.events.push(SimEvent.Emerge, x, y, world.enemies.kind[world.enemies.count - 1] ?? 0);
     }
+  }
+}
+
+/**
+ * The Heartstone was taken: every nest still standing hatches its share
+ * of `count` creatures at once. Walled-off lairs keep theirs inside, and
+ * cleared ones have none: dealing with lairs pays on the way home.
+ */
+export function wakeLairs(world: World, count: number): void {
+  const { lairs, map, rng } = world;
+  const nests = lairs.filter((lair) => nestStands(world, lair));
+  if (nests.length === 0) return;
+  for (let k = 0; k < count; k++) {
+    const lair = nests[k % nests.length];
+    if (!lair) continue;
+    const tile = lair.tiles[rng.int(lair.tiles.length)] ?? 0;
+    const tx = tile % map.width;
+    const x = tx + rng.range(0.3, 0.7);
+    const y = (tile - tx) / map.width + rng.range(0.3, 0.7);
+    if (hatch(world, x, y, world.campDistance(lair.x, lair.y)) >= 0) world.events.push(SimEvent.Emerge, x, y, world.enemies.kind[world.enemies.count - 1] ?? 0);
   }
 }
 

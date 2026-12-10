@@ -16,7 +16,7 @@ import { Enemies, ENEMY_KINDS } from "./enemies.ts";
 import { caveIns, wading } from "./hazards.ts";
 import { Events, SimEvent } from "./events.ts";
 import { decide, FIRST_INCIDENT, maybeIncident } from "./incidents.ts";
-import { type Lair, updateLairs } from "./lairs.ts";
+import { type Lair, updateLairs, wakeLairs } from "./lairs.ts";
 import { baseMods, type Mods } from "./mods.ts";
 import { type Oath, oathKept } from "./oaths.ts";
 import { Resource } from "./resources.ts";
@@ -282,6 +282,8 @@ export class World {
   wakeX = 0;
   wakeY = 0;
   kills = 0;
+  /** Lairs' nests dug out this dive. */
+  nestsCleared = 0;
   /** Commands applied so far, with their steps: enough to replay the mission. */
   readonly log: LoggedCommand[] = [];
   private pending: LoggedCommand[] = [];
@@ -394,6 +396,12 @@ export class World {
   wakeTheDeep(x: number, y: number): void {
     this.wave++;
     const wake = Math.round(this.scaledWave(this.wave) * this.wakeFactor);
+    if (this.orders) {
+      // Under dig orders the deep wakes in its lairs: every nest still standing hatches.
+      wakeLairs(this, wake);
+      this.events.push(SimEvent.DeepWakes, x, y);
+      return;
+    }
     this.emerging += wake;
     this.wakeLeft = wake;
     this.wakeX = x;

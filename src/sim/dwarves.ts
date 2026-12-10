@@ -728,7 +728,10 @@ function mine(world: World, i: number): void {
   release(world, i);
   world.events.push(SimEvent.Break, tx + 0.5, ty + 0.5, kind);
   world.minedTiles++;
-  if (kind === Tile.Nest) world.events.push(SimEvent.LairCleared, tx + 0.5, ty + 0.5);
+  if (kind === Tile.Nest) {
+    world.nestsCleared++;
+    world.events.push(SimEvent.LairCleared, tx + 0.5, ty + 0.5);
+  }
   if (kind === Tile.Heartstone) {
     // Off home with it, at once: the deep has noticed.
     world.heartCarrier = i;

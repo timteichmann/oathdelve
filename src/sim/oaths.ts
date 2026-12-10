@@ -8,7 +8,7 @@
 import { Resource } from "./resources.ts";
 import type { World } from "./world.ts";
 
-export type OathGoal = "gold" | "gems" | "iron" | "waves" | "tier" | "depth" | "kills" | "tiles" | "trophies";
+export type OathGoal = "gold" | "gems" | "iron" | "waves" | "tier" | "depth" | "kills" | "tiles" | "trophies" | "nests";
 
 /** Targets per difficulty: easy, bold, reckless. Scrolls are difficulty + 1. */
 export const OATH_TARGETS: Readonly<Record<OathGoal, readonly [number, number, number]>> = {
@@ -21,8 +21,11 @@ export const OATH_TARGETS: Readonly<Record<OathGoal, readonly [number, number, n
   kills: [25, 60, 120],
   tiles: [120, 250, 400],
   trophies: [30, 70, 140],
+  nests: [1, 2, 4],
 };
-const GOALS = Object.keys(OATH_TARGETS) as OathGoal[];
+/** Goals without dig orders; with them, no waves come, so digging out nests takes that place. */
+const GOALS: readonly OathGoal[] = ["gold", "gems", "iron", "waves", "tier", "depth", "kills", "tiles", "trophies"];
+const ORDER_GOALS: readonly OathGoal[] = GOALS.map((goal) => (goal === "waves" ? "nests" : goal));
 
 export interface Oath {
   readonly goal: OathGoal;
@@ -35,7 +38,7 @@ export interface Oath {
 /** Offers three Oaths with different goals and random difficulties. */
 export function offerOaths(world: World): void {
   const rng = world.oathRng;
-  const goals = GOALS.slice();
+  const goals = (world.orders ? ORDER_GOALS : GOALS).slice();
   const offer: Oath[] = [];
   for (let k = 0; k < 3 && goals.length > 0; k++) {
     const goal = goals.splice(rng.int(goals.length), 1)[0] ?? "gold";
@@ -58,6 +61,8 @@ export function oathProgress(world: World, oath: Oath): number {
       return world.stock[Resource.Trophy] ?? 0;
     case "waves":
       return world.wave;
+    case "nests":
+      return world.nestsCleared;
     case "tier":
       return world.tier;
     case "depth":

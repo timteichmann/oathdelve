@@ -6,6 +6,7 @@ import { SimEvent } from "./events.ts";
 import { UNREACHABLE } from "./flow.ts";
 import { WALL_STONE } from "./dwarves.ts";
 import { asleep, awake, BROOD_SECONDS, lairsAt, nestStands } from "./lairs.ts";
+import { offerOaths, oathProgress } from "./oaths.ts";
 import { Resource } from "./resources.ts";
 import { Tile } from "./tilemap.ts";
 import { startMission, type MissionSetup } from "./setup.ts";
@@ -183,5 +184,33 @@ describe("walls", () => {
     world.orderWall(x, y, true);
     run(world, 40);
     expect(world.map.kind[world.map.index(x, y)]).toBe(Tile.Wall);
+  });
+});
+
+describe("the deep's wake under dig orders", () => {
+  it("hatches at every nest still standing, none at cleared ones", () => {
+    const { world } = startMission(SETUP, false, false);
+    const before = world.enemies.spawned;
+    // Clear all but one nest.
+    for (const lair of world.lairs.slice(1)) world.map.set(lair.x, lair.y, Tile.Floor);
+    world.wakeTheDeep(0, 0);
+    const born = world.enemies.spawned - before;
+    expect(born).toBeGreaterThan(0);
+    const lair = world.lairs[0];
+    if (!lair) throw new Error("no lair");
+    for (let e = world.enemies.count - born; e < world.enemies.count; e++) {
+      expect(lair.tiles).toContain(world.map.index(Math.floor(world.enemies.x[e] ?? 0), Math.floor(world.enemies.y[e] ?? 0)));
+    }
+  });
+});
+
+describe("oaths under dig orders", () => {
+  it("offer digging out nests instead of holding waves, and count the nests", () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const { world } = startMission({ ...SETUP, seed }, false, false);
+      offerOaths(world);
+      expect(world.oathOffer.some((o) => o.goal === "waves")).toBe(false);
+    }
+    expect(oathProgress(startMission(SETUP, false, false).world, { goal: "nests", difficulty: 0, target: 1, scrolls: 1 })).toBe(0);
   });
 });
