@@ -143,6 +143,7 @@ export function missionScene(
   }
   const hud = new Hud(ui.font, ui.panels);
   hud.names = (setup.crew ?? []).map((c) => c.name ?? "");
+  hud.modifier = setup.modifier;
   /** Big moments become banners: waves held (closely or not), the fallen, the Heartstone, danger tiers, keystones. */
   let fighting = false;
   let fightLowest = 1;

@@ -4,6 +4,7 @@
 import { STORYBOOK } from "./art/font.ts";
 import { SOUND_SPECS, type SoundId } from "./art/sounds.ts";
 import { parseProgress } from "./core/progress.ts";
+import { canDaily, dailySetup, dayNumber, recordDaily, score } from "./core/daily.ts";
 import { ledgerLines, recordFinds } from "./core/ledger.ts";
 import { afterDive, troopSize } from "./core/roster.ts";
 import { newlyOpen, snapshot } from "./core/unlocks.ts";
@@ -64,10 +65,12 @@ async function start(): Promise<void> {
   const scenes = new SceneManager(display);
 
   const town = (news: readonly string[] = []): void =>
-    scenes.show(townScene(progress, display, ui, { save, descend: () => mission(), news }));
+    scenes.show(townScene(progress, display, ui, { save, descend: () => mission(), daily: () => mission(true), news }));
   menu.ledger = () => ledgerLines(progress, roman);
-  const mission = (): void => {
-    const setup = missionSetup(progress);
+  const mission = (daily = false): void => {
+    const day = dayNumber(Date.now());
+    if (daily && !canDaily(progress, day)) return;
+    const setup = daily ? dailySetup(progress, day) : missionSetup(progress);
     scenes.show(
       missionScene(setup, display, ui, (result) => {
         const depth = progress.dive;
@@ -75,6 +78,7 @@ async function start(): Promise<void> {
         const roster = afterDive(progress, setup.crew?.length ?? 0, { won: result.outcome === "won", depth, fallen: result.fallen, units: result.units, kills: result.kills }, troopSize(progress));
         bankMission(progress, result.payout, result.scrolls, result.outcome === "won");
         recordFinds(progress, result.finds);
+        if (daily) recordDaily(progress, day, score(result.payout, result.scrolls));
         save();
         storage.flush();
         town(newsOf(roster, newlyOpen(before, progress)));

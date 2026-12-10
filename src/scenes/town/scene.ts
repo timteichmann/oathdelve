@@ -31,6 +31,7 @@ import {
   upgradeBuilding,
 } from "../../core/town.ts";
 import { type StringKey, t } from "../../lang/index.ts";
+import { canDaily, dailyModifier, dayNumber } from "../../core/daily.ts";
 import { unlockName } from "../../core/ledger.ts";
 import { fillRoster, rankOf, troopSize } from "../../core/roster.ts";
 import { newlyOpen, openedBy, snapshot } from "../../core/unlocks.ts";
@@ -74,7 +75,7 @@ export function townScene(
   progress: Progress,
   view: { readonly width: number; readonly height: number },
   ui: { readonly font: PixelFont; readonly panels: Panels; readonly menu: GameMenu; readonly audio: AudioEngine<SoundId> },
-  actions: { readonly save: () => void; readonly descend: () => void; readonly news?: readonly string[] },
+  actions: { readonly save: () => void; readonly descend: () => void; readonly daily?: () => void; readonly news?: readonly string[] },
 ): Scene {
   const { font, panels, audio } = ui;
   audio.ambience("amb.town");
@@ -110,6 +111,8 @@ export function townScene(
   let open: BuildingId | undefined;
   /** The rune picked in the rune stone's list, to read about before acting. */
   let selectedRune: string | undefined;
+  /** Until when a tap on the daily tablet starts the daily dive (ms). */
+  let dailyArmedUntil = 0;
   /** The dwarf whose trait the tavern shows. */
   let selectedDwarf: number | undefined;
   /** How far the open building's menu is scrolled (screen px), and how far it can be. */
@@ -194,8 +197,42 @@ export function townScene(
     text(ctx, t("town.descend"), width - 2 - (bw >> 1), y + 12, "accent", "center");
     targets.push({ rect: { x: width - 2 - bw, y, w: bw, h }, action: descend });
 
-    // The depth of the next dive, on a tablet above: its halves go shallower or deeper.
+    // The daily dive, on a tablet above the info: once a day, armed by a first tap.
     const dy = y - h - 2;
+    if (actions.daily) {
+      const day = dayNumber(Date.now());
+      const open = canDaily(progress, day);
+      const modifier = dailyModifier(day);
+      const armed = open && performance.now() < dailyArmedUntil;
+      panels.draw(ctx, "stone", info.x, dy, info.w, h);
+      text(ctx, t("daily.title", { name: t(`modifier.${modifier}.name` as StringKey) }), info.x + inner.x, dy + inner.y, open ? "accent" : "faded");
+      const second = !open
+        ? t("daily.done", { score: progress.daily.score, best: progress.daily.best })
+        : armed
+          ? t("daily.sure")
+          : t(`modifier.${modifier}.text` as StringKey);
+      const fitted = font.wrap(second, inner.w);
+      text(ctx, (fitted[0] ?? "") + (fitted.length > 1 ? ".." : ""), info.x + inner.x, dy + inner.y + LINE, armed ? "danger" : "faded");
+      targets.push({
+        rect: { x: info.x, y: dy, w: info.w, h },
+        action: () => {
+          if (!open) {
+            audio.play("ui.denied");
+            return;
+          }
+          if (armed) {
+            dailyArmedUntil = 0;
+            audio.play("town.descend");
+            actions.daily?.();
+            return;
+          }
+          dailyArmedUntil = performance.now() + 3000;
+          audio.play("mission.recallArm");
+        },
+      });
+    }
+
+    // The depth of the next dive, on a tablet above: its halves go shallower or deeper.
     const dx = width - 2 - bw;
     panels.draw(ctx, "stone", dx, dy, bw, h);
     text(ctx, t("town.depth"), dx + (bw >> 1), dy + inner.y, "faded", "center");

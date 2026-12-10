@@ -131,6 +131,8 @@ export class Hud {
 
   /** Banners for big moments, shown one after another: text, tone, and when each started (ms; 0 = waiting). */
   private banners: { text: string; tone: Tone; at: number }[] = [];
+  /** The dive's modifier, if any (the daily dive's; set by the scene). */
+  modifier: string | undefined;
   /** The crew's names, by dwarf index (set by the scene; hired hands have none). */
   names: readonly string[] = [];
 
@@ -233,7 +235,9 @@ export class Hud {
     this.drawBottom(ctx, world, width, height, now);
     const biome = BIOMES[world.biome];
     if (!world.over && now - this.alarmAt < ALARM_MS) this.drawAlarm(ctx, width, height, t("hud.alarm"), t("hud.alarmHint"));
-    else if (biome && world.biome > 0 && world.oathOffer.length === 0 && world.offer.length === 0 && world.step < BIOME_NOTICE_SECONDS * 60 && !world.over) {
+    else if (this.modifier && world.oathOffer.length === 0 && world.offer.length === 0 && world.step < BIOME_NOTICE_SECONDS * 60 && !world.over) {
+      this.drawAlarm(ctx, width, height, t("daily.notice", { name: t(`modifier.${this.modifier}.name` as StringKey) }), t(`modifier.${this.modifier}.text` as StringKey), "accent");
+    } else if (biome && world.biome > 0 && world.oathOffer.length === 0 && world.offer.length === 0 && world.step < BIOME_NOTICE_SECONDS * 60 && !world.over) {
       const name = t(`biome.${biome.id}.name` as StringKey);
       this.drawAlarm(ctx, width, height, t("biome.depth", { depth: roman(world.depth), name }), t(`biome.${biome.id}.text` as StringKey), "accent");
     }
