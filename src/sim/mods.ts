@@ -57,6 +57,8 @@ export interface Mods {
   /** Multipliers on how strongly dwarves dig toward the Heartstone and the vaults. */
   heartPull: number;
   vaultPull: number;
+  /** Delvers strike any enemy in reach, not only the creature hunting them. */
+  militia: boolean;
 }
 
 export function baseMods(): Mods {
@@ -96,5 +98,6 @@ export function baseMods(): Mods {
     guardReload: 1,
     heartPull: 1,
     vaultPull: 1,
+    militia: false,
   };
 }

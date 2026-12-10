@@ -13,6 +13,7 @@
 
 import { BLAST_COAL, blastCost, canBlast, canBuy, rallyWait } from "../src/sim/actions.ts";
 import { Foreboding, Omen } from "../src/sim/forecast.ts";
+import { living } from "../src/sim/dwarves.ts";
 import { Resource } from "../src/sim/resources.ts";
 import { Tile } from "../src/sim/tilemap.ts";
 import { startMission, type MissionSetup } from "../src/sim/setup.ts";
@@ -76,6 +77,8 @@ export interface Outcome {
   readonly guards: number;
   /** The player's decisions during the dive (commands other than cards and the Oath). */
   readonly decisions: number;
+  /** Dwarves that fell. */
+  readonly fallen: number;
 }
 
 function pickCard(world: World, strategy: string, rng: () => number): number {
@@ -100,7 +103,7 @@ function pickCard(world: World, strategy: string, rng: () => number): number {
 }
 
 function guardsWanted(world: World, policy: GuardPolicy): number {
-  const n = world.dwarves.count;
+  const n = living(world);
   if (policy === "none") return 0;
   if (policy === "fixed") return Math.floor(n / 3);
   if (policy === "light") return 1;
@@ -240,10 +243,11 @@ export function play(
         foreboding?.update(world);
         const grim = foreboding?.omen === Omen.Grim;
         const policy = guardsWanted(world, guards);
-        const want = grim ? Math.min(world.dwarves.count - 1, Math.max(policy + 1, Math.floor(world.dwarves.count / 2))) : policy;
+        const alive = living(world);
+        const want = grim ? Math.max(0, Math.min(alive - 1, Math.max(policy + 1, Math.floor(alive / 2)))) : policy;
         if (want !== world.guards) world.enqueue({ kind: "guards", count: want });
         const late = world.step > PROSPECT_UNTIL * STEPS_PER_SECOND;
-        const prospectors = grim || late ? 0 : Math.round(prospect * (world.dwarves.count - want));
+        const prospectors = grim || late ? 0 : Math.round(prospect * (alive - want));
         if (prospectors !== world.prospectors) world.enqueue({ kind: "prospectors", count: prospectors });
         hooks.act?.(world);
       }
@@ -267,6 +271,7 @@ export function play(
     kills: world.kills,
     decisions: world.log.filter((e) => e.command.kind !== "choose" && e.command.kind !== "swear").length,
     guards: world.step > 0 ? guardSteps / world.step : 0,
+    fallen: world.fallen.length,
   };
 }
 
@@ -284,6 +289,7 @@ export function summarise(outs: readonly Outcome[]): string {
     `lvl ${median(outs.map((o) => o.level))}`,
     `value ${String(median(outs.map((o) => o.value))).padStart(5)} (won ${String(median(won.map((o) => o.value))).padStart(5)})`,
     `scrolls ${(outs.reduce((n, o) => n + o.scrolls, 0) / outs.length).toFixed(1)}`,
+    `fallen ${(outs.reduce((n, o) => n + o.fallen, 0) / outs.length).toFixed(1)}`,
     `decisions/30s ${((30 * outs.reduce((n, o) => n + o.decisions, 0)) / Math.max(1, outs.reduce((n, o) => n + o.seconds, 0))).toFixed(1)}`,
   ].join("  ");
 }

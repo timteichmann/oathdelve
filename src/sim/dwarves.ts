@@ -10,6 +10,10 @@
 //   home   → back at the shaft after a recall, waiting to go up
 //   guard  → told off to defend: bank the bag, stand at a post by the
 //            camp and strike at enemies in reach
+//   dead   → fallen to the deep's creatures or its hazards, for good
+//
+// Dwarves have hit points: badly hurt ones go back to the camp to mend
+// before working on, and a dwarf hunted by a creature strikes back.
 //
 // Dwarves that are not guards either delve (dig toward the Heartstone and
 // take what lies on the way) or prospect: leave the Heartstone be and go
@@ -20,10 +24,11 @@
 // ore when it is worth the trip and otherwise widen the tunnels nearby.
 
 import { damageEnemy } from "./defense.ts";
+import { afterBreak, wading } from "./hazards.ts";
 import { SimEvent } from "./events.ts";
 import { FLOW_DX, FLOW_DY } from "./flow.ts";
 import type { Mods } from "./mods.ts";
-import { Resource, RESOURCE_COUNT, unitsAt, yieldOf } from "./resources.ts";
+import { isOre, Resource, RESOURCE_COUNT, unitsAt, yieldOf } from "./resources.ts";
 import { Tile } from "./tilemap.ts";
 import type { World } from "./world.ts";
 
@@ -34,7 +39,23 @@ export const DwarfState = {
   Return: 3,
   Home: 4,
   Guard: 5,
+  Dead: 6,
 } as const;
+
+/** A dwarf's hit points; mended at the camp, one every HEAL_EVERY steps. */
+export const DWARF_HP = 20;
+const HEAL_EVERY = 30;
+/** Flow distance from the shaft within which dwarves mend. */
+const HEAL_DISTANCE = 40;
+/** Below this share of its hit points a dwarf goes back to mend, and stays until above HEALED. */
+export const WOUNDED = 0.4;
+const HEALED = 0.9;
+/** A delver's reach (tiles) and steps between blows when striking back; its blow is this share of a guard's. */
+const DELVER_RANGE = 1.2;
+const DELVER_RELOAD = 50;
+const DELVER_SHARE = 0.6;
+/** Ember veins scorch whoever mines them: one hit point every this many steps. */
+const SCORCH_EVERY = 30;
 
 /** Tiles per second. */
 export const DWARF_SPEED = 2;
@@ -120,6 +141,10 @@ export class Dwarves {
   readonly cooldown: Int32Array;
   /** 1 for a prospector, 0 for a delver (guards are neither). */
   readonly prospecting: Uint8Array;
+  readonly hp: Int32Array;
+  readonly maxHp: Int32Array;
+  /** Steps until a delver can strike back again. */
+  readonly strike: Int32Array;
 
   constructor(capacity: number) {
     this.capacity = capacity;
@@ -138,11 +163,15 @@ export class Dwarves {
     this.bagCount = new Int32Array(capacity);
     this.cooldown = new Int32Array(capacity);
     this.prospecting = new Uint8Array(capacity);
+    this.hp = new Int32Array(capacity);
+    this.maxHp = new Int32Array(capacity);
+    this.strike = new Int32Array(capacity);
   }
 
   spawn(x: number, y: number): number {
     if (this.count === this.capacity) return -1;
     const i = this.count++;
+    this.hp[i] = this.maxHp[i] = DWARF_HP;
     this.x[i] = this.prevX[i] = x;
     this.y[i] = this.prevY[i] = y;
     this.state[i] = DwarfState.Idle;
@@ -153,11 +182,56 @@ export class Dwarves {
   }
 }
 
+/** Whether dwarf i still lives. */
+export function alive(world: World, i: number): boolean {
+  return world.dwarves.state[i] !== DwarfState.Dead;
+}
+
+/** Dwarves still alive. */
+export function living(world: World): number {
+  let n = 0;
+  for (let i = 0; i < world.dwarves.count; i++) if (alive(world, i)) n++;
+  return n;
+}
+
+/**
+ * Hurts dwarf i: at no hit points it falls for good (its bag is lost);
+ * badly hurt, it goes back to the camp to mend. The Heartstone wards its
+ * carrier, and dwarves home after a recall are out of reach.
+ */
+export function hurtDwarf(world: World, i: number, damage: number): void {
+  const { dwarves } = world;
+  const state = dwarves.state[i];
+  if (state === DwarfState.Dead || state === DwarfState.Home || i === world.heartCarrier || damage <= 0) return;
+  const hp = (dwarves.hp[i] ?? 0) - damage;
+  dwarves.hp[i] = hp;
+  const x = dwarves.x[i] ?? 0;
+  const y = dwarves.y[i] ?? 0;
+  if (hp <= 0) {
+    dwarves.hp[i] = 0;
+    release(world, i);
+    dwarves.bag.fill(0, i * RESOURCE_COUNT, (i + 1) * RESOURCE_COUNT);
+    dwarves.bagCount[i] = 0;
+    dwarves.state[i] = DwarfState.Dead;
+    dwarves.prospecting[i] = 0;
+    dwarves.vx[i] = 0;
+    dwarves.vy[i] = 0;
+    world.fallen.push(i);
+    world.events.push(SimEvent.DwarfFell, x, y, i);
+    return;
+  }
+  world.events.push(SimEvent.DwarfHurt, x, y, i);
+  if (hp < WOUNDED * (dwarves.maxHp[i] ?? DWARF_HP) && (state === DwarfState.Idle || state === DwarfState.Walk || state === DwarfState.Mine)) {
+    release(world, i);
+    dwarves.state[i] = DwarfState.Return;
+  }
+}
+
 /** Sends every dwarf back to the shaft for good (a recall). */
 export function recallDwarves(world: World): void {
   const { dwarves } = world;
   for (let i = 0; i < dwarves.count; i++) {
-    if (dwarves.state[i] === DwarfState.Home) continue;
+    if (dwarves.state[i] === DwarfState.Home || dwarves.state[i] === DwarfState.Dead) continue;
     release(world, i);
     dwarves.state[i] = DwarfState.Return;
   }
@@ -166,7 +240,7 @@ export function recallDwarves(world: World): void {
 /** Whether every dwarf is back at the shaft after a recall. */
 export function allHome(world: World): boolean {
   const { dwarves } = world;
-  for (let i = 0; i < dwarves.count; i++) if (dwarves.state[i] !== DwarfState.Home) return false;
+  for (let i = 0; i < dwarves.count; i++) if (dwarves.state[i] !== DwarfState.Home && dwarves.state[i] !== DwarfState.Dead) return false;
   return true;
 }
 
@@ -185,7 +259,7 @@ function assignGuards(world: World): void {
     let bestDistance = Number.POSITIVE_INFINITY;
     for (let i = 0; i < dwarves.count; i++) {
       const state = dwarves.state[i];
-      if (state === DwarfState.Guard || state === DwarfState.Home || i === world.heartCarrier) continue;
+      if (state === DwarfState.Guard || state === DwarfState.Home || state === DwarfState.Dead || i === world.heartCarrier) continue;
       const d = flow.at(Math.floor(dwarves.x[i] ?? 0), Math.floor(dwarves.y[i] ?? 0));
       if (d < bestDistance) {
         bestDistance = d;
@@ -215,7 +289,7 @@ function assignGuards(world: World): void {
 function assignProspectors(world: World): void {
   const { dwarves } = world;
   const eligible = (i: number): boolean =>
-    dwarves.state[i] !== DwarfState.Guard && dwarves.state[i] !== DwarfState.Home && i !== world.heartCarrier;
+    dwarves.state[i] !== DwarfState.Guard && dwarves.state[i] !== DwarfState.Home && dwarves.state[i] !== DwarfState.Dead && i !== world.heartCarrier;
   let prospectors = 0;
   for (let i = 0; i < dwarves.count; i++) {
     if (dwarves.prospecting[i] && !eligible(i)) dwarves.prospecting[i] = 0;
@@ -243,7 +317,9 @@ export function updateDwarves(world: World): void {
     assignProspectors(world);
   }
   let post = 0;
+  const mending = world.step % HEAL_EVERY === 0;
   for (let i = 0; i < dwarves.count; i++) {
+    if (mending && (dwarves.hp[i] ?? 0) < (dwarves.maxHp[i] ?? 0) && alive(world, i) && nearCamp(world, i)) dwarves.hp[i] = (dwarves.hp[i] ?? 0) + 1;
     switch (dwarves.state[i]) {
       case DwarfState.Idle:
         idle(world, i);
@@ -261,6 +337,50 @@ export function updateDwarves(world: World): void {
         goToPost(world, i, post++);
         break;
     }
+  }
+}
+
+/** Whether dwarf i is close enough to the shaft to mend. */
+function nearCamp(world: World, i: number): boolean {
+  const { dwarves } = world;
+  return world.flow.at(Math.floor(dwarves.x[i] ?? 0), Math.floor(dwarves.y[i] ?? 0)) <= HEAL_DISTANCE;
+}
+
+/**
+ * Delvers and prospectors strike back at the creature hunting them (any
+ * enemy in reach with mods.militia) when ready. Call after enemies moved.
+ */
+export function delversStrike(world: World): void {
+  const { dwarves, enemies, mods } = world;
+  const blow = Math.max(1, Math.round(guardBlow(mods) * DELVER_SHARE));
+  for (let i = 0; i < dwarves.count; i++) {
+    const state = dwarves.state[i];
+    if (state === DwarfState.Guard || state === DwarfState.Home || state === DwarfState.Dead) continue;
+    const wait = dwarves.strike[i] ?? 0;
+    if (wait > 0) {
+      dwarves.strike[i] = wait - 1;
+      continue;
+    }
+    const x = dwarves.x[i] ?? 0;
+    const y = dwarves.y[i] ?? 0;
+    const found = world.grid.query(x, y, DELVER_RANGE + 1, enemies.x, enemies.y, candidates);
+    let best = -1;
+    let bestDistance = DELVER_RANGE * DELVER_RANGE;
+    for (let k = 0; k < found; k++) {
+      const e = candidates[k] ?? 0;
+      if (e >= enemies.count || (!mods.militia && enemies.target[e] !== i)) continue;
+      const dx = (enemies.x[e] ?? 0) - x;
+      const dy = (enemies.y[e] ?? 0) - y;
+      const d = dx * dx + dy * dy;
+      if (d < bestDistance || (d === bestDistance && e < best)) {
+        bestDistance = d;
+        best = e;
+      }
+    }
+    if (best < 0) continue;
+    dwarves.strike[i] = DELVER_RELOAD;
+    world.events.push(SimEvent.Strike, x, y, i);
+    damageEnemy(world, best, blow);
   }
 }
 
@@ -349,6 +469,11 @@ function idle(world: World, i: number): void {
     dwarves.cooldown[i] = (dwarves.cooldown[i] ?? 0) - 1;
     return;
   }
+  // Hurt dwarves mend at the camp before they go out again.
+  if ((dwarves.hp[i] ?? 0) < HEALED * (dwarves.maxHp[i] ?? 0) && nearCamp(world, i)) {
+    dwarves.cooldown[i] = HEAL_EVERY;
+    return;
+  }
   if (!chooseWork(world, i)) dwarves.cooldown[i] = IDLE_RETRY;
 }
 
@@ -433,7 +558,7 @@ function heartPull(world: World, x: number, y: number): number {
 /** Damage per step a dwarf deals to a tile of this kind. */
 export function minePower(world: World, kind: number): number {
   const { mods } = world;
-  return MINE_POWER * mods.minePower * (kind >= Tile.Coal ? mods.orePower : 1);
+  return MINE_POWER * mods.minePower * (isOre(kind) ? mods.orePower : 1);
 }
 
 /** Moves dwarf i toward (tx, ty); returns true on arrival. */
@@ -444,7 +569,7 @@ function moveToward(world: World, i: number, tx: number, ty: number): boolean {
   const dx = tx - x;
   const dy = ty - y;
   const length = Math.sqrt(dx * dx + dy * dy);
-  const speed = DWARF_SPEED * world.mods.dwarfSpeed * (i === world.heartCarrier ? HEART_CARRY_SPEED : 1);
+  const speed = DWARF_SPEED * world.mods.dwarfSpeed * (i === world.heartCarrier ? HEART_CARRY_SPEED : 1) * wading(world, x, y);
   const step = speed * DT;
   if (length <= step) {
     dwarves.x[i] = tx;
@@ -480,6 +605,12 @@ function walk(world: World, i: number): void {
   const tile = dwarves.path[i * PATH_MAX + pos] ?? 0;
   const tx = tile % map.width;
   const ty = (tile - tx) / map.width;
+  // The way was shut (a cave-in): find other work.
+  if (!map.isOpen(tx, ty)) {
+    release(world, i);
+    dwarves.state[i] = DwarfState.Idle;
+    return;
+  }
   if (moveToward(world, i, tx + 0.5, ty + 0.5)) {
     dwarves.pathPos[i] = pos + 1;
     if (pos + 1 >= (dwarves.pathLength[i] ?? 0)) dwarves.state[i] = DwarfState.Mine;
@@ -500,6 +631,10 @@ function mine(world: World, i: number): void {
   dwarves.vx[i] = tx + 0.5 - (dwarves.x[i] ?? 0);
   dwarves.vy[i] = 0;
   const kind = map.kind[target] ?? 0;
+  if (kind === Tile.Ember && (world.step + i) % SCORCH_EVERY === 0) {
+    hurtDwarf(world, i, 1);
+    if (dwarves.state[i] !== DwarfState.Mine) return;
+  }
   if (!map.mine(tx, ty, minePower(world, kind))) return;
   release(world, i);
   world.events.push(SimEvent.Break, tx + 0.5, ty + 0.5, kind);
@@ -514,6 +649,8 @@ function mine(world: World, i: number): void {
     return;
   }
   collect(world, i, kind, tx, ty);
+  afterBreak(world, kind, tx, ty);
+  if (dwarves.state[i] !== DwarfState.Mine) return;
   // Chain mining: the break may run on into a neighbour of the same kind.
   if (world.mods.chainChance > 0) {
     for (let f = 0; f < 4; f++) {
@@ -527,6 +664,7 @@ function mine(world: World, i: number): void {
       world.events.push(SimEvent.Break, nx + 0.5, ny + 0.5, kind);
       collect(world, i, kind, nx, ny);
       world.minedTiles++;
+      afterBreak(world, kind, nx, ny);
       break;
     }
   }
@@ -543,7 +681,7 @@ function collect(world: World, i: number, kind: number, x: number, y: number): v
   if (distance > world.maxDepth) world.maxDepth = distance;
   // A vault holds exactly one scroll: no bonuses apply.
   let units = kind === Tile.Vault ? 1 : unitsAt(kind, distance);
-  if (kind >= Tile.Coal && kind !== Tile.Vault) units += mods.oreUnits;
+  if (isOre(kind) && kind !== Tile.Vault) units += mods.oreUnits;
   if (kind === Tile.Gold) units += mods.goldUnits;
   if (kind === Tile.Gem) units += mods.gemUnits;
   if (mods.yield !== 1 && kind !== Tile.Vault) {

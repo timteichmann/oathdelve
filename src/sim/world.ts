@@ -10,8 +10,10 @@ import { Rng } from "../engine/rng.ts";
 import { blast, buy, rally, rallying } from "./actions.ts";
 import type { Command, LoggedCommand } from "./commands.ts";
 import { damageEnemy, Defense, updateDefense } from "./defense.ts";
-import { allHome, deposit, Dwarves, DwarfState, guardsStrike, recallDwarves, updateDwarves } from "./dwarves.ts";
+import { creatureShares } from "./biomes.ts";
+import { alive, allHome, delversStrike, deposit, Dwarves, DwarfState, guardsStrike, hurtDwarf, living, recallDwarves, updateDwarves } from "./dwarves.ts";
 import { Enemies, ENEMY_KINDS } from "./enemies.ts";
+import { caveIns, wading } from "./hazards.ts";
 import { Events, SimEvent } from "./events.ts";
 import { baseMods, type Mods } from "./mods.ts";
 import { type Oath, oathKept } from "./oaths.ts";
@@ -60,6 +62,18 @@ export const EMERGE_MIN_DISTANCE = 120;
 /** The four straight steps from an open tile to the stone it borders. */
 const FACE_DX = [1, -1, 0, 0] as const;
 const FACE_DY = [0, 0, 1, -1] as const;
+/** Hunters (lurkers, cutpurses): how far (tiles) they keep after their dwarf, how close they get, and their reach. */
+const HUNT_REACH = 6;
+const HUNT_CLOSE = 0.45;
+const BITE_REACH = 0.8;
+/** Flow distance from the shaft within which hunters give up and join the attack on the camp. */
+const HUNT_CAMP = 60;
+/** How far out (tiles) dwarves must be for a lurker to ambush them, or a cutpurse to rob them. */
+const LURK_MIN = 10;
+const ROB_MIN = 8;
+/** Steps a cutpurse rummages in a bag before it has it, and flees with it before it is gone into the rock. */
+const ROB_STEPS = 45;
+const FLEE_STEPS = 360;
 /** Enemies closer than this (tiles) push each other apart. */
 const SEPARATION_RADIUS = 0.6;
 const SEPARATION_STRENGTH = 2.5;
@@ -196,6 +210,12 @@ export class World {
   wakeFactor = DEEP_WAKES_FACTOR;
   /** Furthest from the camp a tile was mined, in tiles. */
   maxDepth = 0;
+  /** The biome of this depth (see biomes.ts). */
+  biome = 0;
+  /** Per tile: 1 where a spring flooded the tunnel. */
+  readonly wet: Uint8Array;
+  /** Dwarves that fell this dive, in the order they fell. */
+  readonly fallen: number[] = [];
   private regenAccumulator = 0;
   private readonly offers: boolean;
   /** Stone banked toward the next wall point (stone walls upgrade). */
@@ -251,6 +271,7 @@ export class World {
     this.nextVx = new Float64Array(capacity);
     this.nextVy = new Float64Array(capacity);
     this.faces = new Int32Array(options.width * options.height * 4);
+    this.wet = new Uint8Array(options.width * options.height);
   }
 
   /** Whether the mission has ended, one way or another. */
@@ -260,7 +281,7 @@ export class World {
 
   /** Dwarves to stand guard right now: all of them while the rally horn holds, else the player's choice. */
   guardsNow(): number {
-    return rallying(this) && this.status === "running" ? this.dwarves.count : this.guards;
+    return rallying(this) && this.status === "running" ? living(this) : Math.min(this.guards, living(this));
   }
 
   /** The danger tier reached so far. */
@@ -315,6 +336,7 @@ export class World {
   /** The Heartstone is at the camp: everyone climbs out with what they carry. */
   win(): void {
     for (let i = 0; i < this.dwarves.count; i++) {
+      if (!alive(this, i)) continue;
       deposit(this, i);
       this.dwarves.state[i] = DwarfState.Home;
     }
@@ -370,8 +392,10 @@ export class World {
       this.threat += (DEEP_STIRS * this.stirs * (1 + minutes)) / STEPS_PER_SECOND;
     }
     this.waves();
+    caveIns(this);
     flow.update();
     updateDwarves(this);
+    this.hunt();
     const n = enemies.count;
     enemies.prevX.set(enemies.x.subarray(0, n));
     enemies.prevY.set(enemies.y.subarray(0, n));
@@ -386,14 +410,27 @@ export class World {
       let dvy = 0;
       const tx = Math.floor(x);
       const ty = Math.floor(y);
+      const kind = ENEMY_KINDS[enemies.kind[i] ?? 0];
+      const prey = enemies.target[i] ?? -1;
       const dir = flow.direction(tx, ty);
-      if (dir >= 0) {
+      if ((enemies.flee[i] ?? 0) > 0 || prey >= 0) {
+        // Fleeing straight away from the camp, or after its dwarf.
+        const fleeing = (enemies.flee[i] ?? 0) > 0;
+        const gx = fleeing ? x - this.campX - 0.5 : (this.dwarves.x[prey] ?? 0) - x;
+        const gy = fleeing ? y - this.campY - 0.5 : (this.dwarves.y[prey] ?? 0) - y;
+        const len = Math.sqrt(gx * gx + gy * gy);
+        if (len > (fleeing ? 1e-9 : HUNT_CLOSE)) {
+          const speed = (kind?.speed ?? 1) * wading(this, x, y);
+          dvx = (gx / len) * speed;
+          dvy = (gy / len) * speed;
+        }
+      } else if (dir >= 0) {
         // Head for the centre of the next tile downhill.
         const gx = tx + (FLOW_DX[dir] ?? 0) + 0.5 - x;
         const gy = ty + (FLOW_DY[dir] ?? 0) + 0.5 - y;
         const len = Math.sqrt(gx * gx + gy * gy);
         if (len > 1e-9) {
-          let speed = ENEMY_KINDS[enemies.kind[i] ?? 0]?.speed ?? 1;
+          let speed = (kind?.speed ?? 1) * wading(this, x, y);
           if (mods.tarSlow > 0 && flow.at(tx, ty) <= TAR_DISTANCE) speed *= 1 - mods.tarSlow;
           dvx = (gx / len) * speed;
           dvy = (gy / len) * speed;
@@ -447,16 +484,53 @@ export class World {
       }
     }
 
-    // Enemies at the camp attack it once a second (backwards: spikes may kill).
+    // Enemies at the camp attack it once a second (backwards: spikes may
+    // kill); hunters bite or rob their dwarf; cutpurses get away.
     for (let i = enemies.count - 1; i >= 0; i--) {
+      const kind = ENEMY_KINDS[enemies.kind[i] ?? 0];
+      const flee = enemies.flee[i] ?? 0;
+      if (flee > 0) {
+        enemies.flee[i] = flee + 1;
+        if (flee + 1 >= FLEE_STEPS) {
+          this.events.push(SimEvent.Escaped, enemies.x[i] ?? 0, enemies.y[i] ?? 0, enemies.kind[i] ?? 0);
+          enemies.remove(i);
+        }
+        continue;
+      }
+      const prey = enemies.target[i] ?? -1;
+      if (prey >= 0) {
+        const dx = (this.dwarves.x[prey] ?? 0) - (enemies.x[i] ?? 0);
+        const dy = (this.dwarves.y[prey] ?? 0) - (enemies.y[i] ?? 0);
+        if (dx * dx + dy * dy > BITE_REACH * BITE_REACH) {
+          enemies.attack[i] = 0;
+          continue;
+        }
+        const attack = (enemies.attack[i] ?? 0) + 1;
+        if (kind?.thief && attack >= ROB_STEPS) {
+          enemies.attack[i] = 0;
+          this.rob(i, prey);
+        } else if (!kind?.thief && attack >= STEPS_PER_SECOND) {
+          enemies.attack[i] = 0;
+          hurtDwarf(this, prey, kind?.bite ?? 0);
+        } else enemies.attack[i] = attack;
+        continue;
+      }
       if (flow.at(Math.floor(enemies.x[i] ?? 0), Math.floor(enemies.y[i] ?? 0)) > ATTACK_DISTANCE) {
         enemies.attack[i] = 0;
+        continue;
+      }
+      if (kind?.burst) {
+        // A sapper's keg goes off against the palisade, and the sapper with it.
+        const taken = campBlow(kind.burst, mods);
+        this.campHp -= taken;
+        this.events.push(SimEvent.SapperBurst, enemies.x[i] ?? 0, enemies.y[i] ?? 0, taken);
+        enemies.remove(i);
         continue;
       }
       const attack = (enemies.attack[i] ?? 0) + 1;
       if (attack >= STEPS_PER_SECOND) {
         enemies.attack[i] = 0;
-        const damage = ENEMY_KINDS[enemies.kind[i] ?? 0]?.damage ?? 0;
+        const damage = kind?.damage ?? 0;
         const taken = campBlow(damage, mods);
         this.campHp -= taken;
         this.events.push(SimEvent.CampHit, enemies.x[i] ?? 0, enemies.y[i] ?? 0, taken);
@@ -467,6 +541,7 @@ export class World {
     }
     updateDefense(this);
     guardsStrike(this);
+    delversStrike(this);
     if (mods.campRegen > 0 && this.campHp > 0) {
       this.regenAccumulator += mods.campRegen / STEPS_PER_SECOND;
       while (this.regenAccumulator >= 1) {
@@ -491,6 +566,69 @@ export class World {
     // Offers are made at the end of a step, so they exist before the next
     // step's commands (a replayed choice finds its cards).
     if (this.offers && this.offer.length === 0 && this.pendingLevelUps > 0 && this.status !== "failed") makeOffer(this);
+  }
+
+  /**
+   * Hunters let go of dwarves that died, went home, got too far away or
+   * reached the camp's shelter (then they go for the camp), and cutpurses
+   * of dwarves whose bags are empty.
+   */
+  private hunt(): void {
+    const { enemies, dwarves } = this;
+    for (let i = 0; i < enemies.count; i++) {
+      const prey = enemies.target[i] ?? -1;
+      if (prey < 0) continue;
+      const state = dwarves.state[prey];
+      const dx = (dwarves.x[prey] ?? 0) - (enemies.x[i] ?? 0);
+      const dy = (dwarves.y[prey] ?? 0) - (enemies.y[i] ?? 0);
+      const thief = ENEMY_KINDS[enemies.kind[i] ?? 0]?.thief === true;
+      if (
+        state === DwarfState.Dead ||
+        state === DwarfState.Home ||
+        prey === this.heartCarrier ||
+        dx * dx + dy * dy > HUNT_REACH * HUNT_REACH ||
+        this.flow.at(Math.floor(dwarves.x[prey] ?? 0), Math.floor(dwarves.y[prey] ?? 0)) <= HUNT_CAMP ||
+        (thief && (dwarves.bagCount[prey] ?? 0) === 0)
+      ) {
+        enemies.target[i] = -1;
+        enemies.attack[i] = 0;
+      }
+    }
+  }
+
+  /** Cutpurse e takes dwarf i's bag and flees with it. */
+  private rob(e: number, i: number): void {
+    const { enemies, dwarves } = this;
+    for (let r = 0; r < RESOURCE_COUNT; r++) {
+      enemies.loot[e * RESOURCE_COUNT + r] = (enemies.loot[e * RESOURCE_COUNT + r] ?? 0) + (dwarves.bag[i * RESOURCE_COUNT + r] ?? 0);
+      dwarves.bag[i * RESOURCE_COUNT + r] = 0;
+    }
+    this.events.push(SimEvent.Stolen, dwarves.x[i] ?? 0, dwarves.y[i] ?? 0, dwarves.bagCount[i] ?? 0);
+    dwarves.bagCount[i] = 0;
+    enemies.target[e] = -1;
+    enemies.flee[e] = 1;
+  }
+
+  /**
+   * A dwarf for a hunter of `kind` to go after: one working far out (a
+   * lurker), or carrying loot out there (a cutpurse); -1 if there is none.
+   */
+  private prey(kind: number): number {
+    const { dwarves } = this;
+    const thief = ENEMY_KINDS[kind]?.thief === true;
+    let count = 0;
+    const pick = (i: number): boolean => {
+      const state = dwarves.state[i];
+      if (i === this.heartCarrier) return false;
+      const d = this.campDistance(dwarves.x[i] ?? 0, dwarves.y[i] ?? 0);
+      if (thief) return (dwarves.bagCount[i] ?? 0) > 0 && d >= ROB_MIN && (state === DwarfState.Walk || state === DwarfState.Mine || state === DwarfState.Return);
+      return d >= LURK_MIN && (state === DwarfState.Walk || state === DwarfState.Mine);
+    };
+    for (let i = 0; i < dwarves.count; i++) if (pick(i)) count++;
+    if (count === 0) return -1;
+    let k = this.rng.int(count);
+    for (let i = 0; i < dwarves.count; i++) if (pick(i) && k-- === 0) return i;
+    return -1;
   }
 
   private applyCommands(): void {
@@ -551,18 +689,44 @@ export class World {
     const tile = face >> 2;
     const tx = tile % this.map.width;
     const ty = (tile - tx) / this.map.width;
+    // Below the first biome, some of a wave are the deep's own creatures.
+    let creature = -1;
+    let prey = -1;
+    if (this.biome > 0) {
+      let roll = this.rng.next();
+      for (const [kind, share] of creatureShares(this.biome)) {
+        if (roll < share) {
+          creature = kind;
+          break;
+        }
+        roll -= share;
+      }
+      if (creature >= 0 && (ENEMY_KINDS[creature]?.bite || ENEMY_KINDS[creature]?.thief)) {
+        // Hunters burst from the rock right by a dwarf out in the mine, or not at all.
+        prey = fromWake ? -1 : this.prey(creature);
+        if (prey < 0) creature = -1;
+      }
+    }
     const beetle = this.wave >= 2 && this.rng.chance(Math.min(0.5, 0.1 * this.wave));
     // Pressed against the stone it came out of, somewhere along the face.
     const along = this.rng.range(0.2, 0.8);
     const dx = FACE_DX[d] ?? 0;
     const dy = FACE_DY[d] ?? 0;
-    const ex = tx + (dx === 0 ? along : 0.5 + 0.3 * dx);
-    const ey = ty + (dy === 0 ? along : 0.5 + 0.3 * dy);
-    const kind = beetle ? 1 : 0;
+    let ex = tx + (dx === 0 ? along : 0.5 + 0.3 * dx);
+    let ey = ty + (dy === 0 ? along : 0.5 + 0.3 * dy);
+    if (prey >= 0) {
+      // Out of the rock beside its dwarf (on the dwarf's own open tile).
+      const px = this.dwarves.x[prey] ?? 0;
+      const py = this.dwarves.y[prey] ?? 0;
+      ex = Math.floor(px) + 0.5 + (px - Math.floor(px) < 0.5 ? 0.35 : -0.35);
+      ey = Math.floor(py) + 0.5;
+    }
+    const kind = creature >= 0 ? creature : beetle ? 1 : 0;
     const minutes = this.step / (60 * STEPS_PER_SECOND);
     const fury = 1 + FURY * Math.max(0, minutes - FURY_AFTER);
-    this.enemies.spawn(ex, ey, kind, Math.round((ENEMY_KINDS[kind]?.hp ?? 1) * this.enemyHp * fury));
-    this.events.push(SimEvent.Emerge, ex, ey, beetle ? 1 : 0);
+    const e = this.enemies.spawn(ex, ey, kind, Math.round((ENEMY_KINDS[kind]?.hp ?? 1) * this.enemyHp * fury));
+    if (e >= 0 && prey >= 0) this.enemies.target[e] = prey;
+    this.events.push(SimEvent.Emerge, ex, ey, kind);
     this.emerging--;
     if (fromWake) this.wakeLeft--;
   }
@@ -649,6 +813,7 @@ export class World {
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));
     const status = ["running", "recalling", "won", "retreated", "failed"].indexOf(this.status);
     mix(this.dwarves.prospecting.subarray(0, d));
+    mix(new Uint8Array(this.dwarves.hp.buffer, 0, d * 4));
     mix(new Uint8Array(new Uint32Array([status, this.guards, this.prospectors, this.step, this.wave, this.emerging, this.kills, this.rng.state, this.minedTiles, this.rallyUntil, this.rallyReady, this.blasts, this.wakeLeft]).buffer));
     mix(new Uint8Array(this.bought.buffer));
     return h >>> 0;

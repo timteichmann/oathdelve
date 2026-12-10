@@ -33,6 +33,22 @@ export const SimEvent = {
   Rally: 11,
   /** Something was bought for the camp; arg is its index in SHOP_ITEMS. */
   Bought: 12,
+  /** A dwarf was hurt; arg is its index. */
+  DwarfHurt: 13,
+  /** A dwarf fell for good; arg is its index. */
+  DwarfFell: 14,
+  /** A spore pocket burst; (x, y) is its centre. */
+  SporeBurst: 15,
+  /** A spring broke and flooded the tunnels; (x, y) is the spring. */
+  Flood: 16,
+  /** A tunnel caved in; (x, y) is the centre. */
+  CaveIn: 17,
+  /** A cutpurse took a dwarf's bag; (x, y) is the dwarf, arg the units. */
+  Stolen: 18,
+  /** A cutpurse got away into the rock with its loot; arg is its kind. */
+  Escaped: 19,
+  /** A sapper's keg burst against the camp; arg is the damage. */
+  SapperBurst: 20,
 } as const;
 export type SimEvent = (typeof SimEvent)[keyof typeof SimEvent];
 

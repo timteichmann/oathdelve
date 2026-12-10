@@ -14,6 +14,7 @@
 import { MAX_BALLISTAS } from "./defense.ts";
 import { SimEvent } from "./events.ts";
 import { UNREACHABLE } from "./flow.ts";
+import { afterBreak, breakable } from "./hazards.ts";
 import { Resource } from "./resources.ts";
 import { Tile } from "./tilemap.ts";
 import { STEPS_PER_SECOND, type World } from "./world.ts";
@@ -59,10 +60,6 @@ const SHOP_BASE: Readonly<Record<ShopItem, Partial<Record<number, number>>>> = {
 export const REPAIR_HP = 25;
 export const BARRICADE_HP = 20;
 
-/** Whether a tile kind may be blasted open (plain rock and ore only). */
-function blastable(kind: number): boolean {
-  return kind === Tile.Rock || kind === Tile.Coal || kind === Tile.Iron || kind === Tile.Gold || kind === Tile.Gem;
-}
 
 /**
  * Whether a charge may be set at tile (x, y): the dive is on, there is
@@ -72,7 +69,7 @@ function blastable(kind: number): boolean {
 export function canBlast(world: World, x: number, y: number): boolean {
   if (world.status !== "running" || (world.stock[Resource.Coal] ?? 0) < blastCost(world)) return false;
   const { map, flow } = world;
-  if (!map.inside(x, y) || !blastable(map.kind[map.index(x, y)] ?? 0)) return false;
+  if (!map.inside(x, y) || !breakable(map.kind[map.index(x, y)] ?? 0)) return false;
   for (let dy = -BLAST_RADIUS - 1; dy <= BLAST_RADIUS + 1; dy++) {
     for (let dx = -BLAST_RADIUS - 1; dx <= BLAST_RADIUS + 1; dx++) {
       const nx = x + dx;
@@ -93,9 +90,12 @@ export function blast(world: World, x: number, y: number): boolean {
     for (let dx = -BLAST_RADIUS; dx <= BLAST_RADIUS; dx++) {
       const nx = x + dx;
       const ny = y + dy;
-      if (!map.inside(nx, ny) || !blastable(map.kind[map.index(nx, ny)] ?? 0)) continue;
+      const kind = map.kind[map.index(nx, ny)] ?? 0;
+      if (!map.inside(nx, ny) || !breakable(kind)) continue;
       map.mine(nx, ny, 0xffff);
       world.minedTiles++;
+      // Pockets and springs go off as if mined, from a safe distance.
+      afterBreak(world, kind, nx, ny);
     }
   }
   world.threat += BLAST_THREAT * world.mods.threat;

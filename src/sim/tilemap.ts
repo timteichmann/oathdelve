@@ -19,6 +19,14 @@ export const Tile = {
   Vault: 7,
   /** The Heartstone: the goal of a dive. Carried to the camp, it wins it. */
   Heartstone: 8,
+  /** Hazards of the deeper biomes (see hazards.ts): a spore pocket bursts when broken, */
+  Spore: 9,
+  /** a spring floods the tunnels round it, */
+  Spring: 10,
+  /** an ember vein is rich coal that scorches whoever mines it, */
+  Ember: 11,
+  /** and rubble is what a cave-in leaves: loose, quick to clear. */
+  Rubble: 12,
 } as const;
 export type TileKind = (typeof Tile)[keyof typeof Tile];
 
@@ -33,6 +41,10 @@ const HIT_POINTS: Record<TileKind, number> = {
   [Tile.Gem]: 320,
   [Tile.Vault]: 400,
   [Tile.Heartstone]: 600,
+  [Tile.Spore]: 80,
+  [Tile.Spring]: 120,
+  [Tile.Ember]: 200,
+  [Tile.Rubble]: 40,
 };
 
 /** Hit points of a fresh tile of this kind (0 = not mineable). */

@@ -38,6 +38,10 @@ const YIELDS: Partial<Record<TileKind, TileYield>> = {
   [Tile.Gold]: { resource: Resource.Gold, value: 12, xp: 8, threat: 3 },
   [Tile.Gem]: { resource: Resource.Gem, value: 20, xp: 12, threat: 4 },
   [Tile.Vault]: { resource: Resource.Scroll, value: 80, xp: 30, threat: 15 },
+  [Tile.Spore]: { resource: Resource.Stone, value: 1, xp: 1, threat: 1 },
+  [Tile.Spring]: { resource: Resource.Stone, value: 1, xp: 1, threat: 1 },
+  [Tile.Ember]: { resource: Resource.Coal, value: 3, xp: 3, threat: 2 },
+  [Tile.Rubble]: { resource: Resource.Stone, value: 1, xp: 0.5, threat: 0.5 },
 };
 
 /** The yield of mining a tile of this kind, or undefined if it yields nothing. */
@@ -48,7 +52,17 @@ export function yieldOf(kind: number): TileYield | undefined {
 /** Tiles from the camp per extra unit a mined tile yields. */
 export const UNITS_STEP = 16;
 
-/** Units a tile of `kind` yields at `distance` tiles from the camp: plain stone is always one. */
+/** Whether a tile counts as ore for picks and bonuses: coal to gems, vaults, the Heartstone and ember veins. */
+export function isOre(kind: number): boolean {
+  return (kind >= Tile.Coal && kind <= Tile.Heartstone) || kind === Tile.Ember;
+}
+
+/** Units an ember vein yields over a plain coal tile at the same distance. */
+export const EMBER_UNITS = 3;
+
+/** Units a tile of `kind` yields at `distance` tiles from the camp: stone (whatever it came from) is always one. */
 export function unitsAt(kind: number, distance: number): number {
-  return kind === Tile.Rock ? 1 : 1 + Math.floor(distance / UNITS_STEP);
+  if (yieldOf(kind)?.resource === Resource.Stone) return 1;
+  const units = 1 + Math.floor(distance / UNITS_STEP);
+  return kind === Tile.Ember ? units * EMBER_UNITS : units;
 }

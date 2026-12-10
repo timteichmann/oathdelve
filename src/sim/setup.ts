@@ -4,7 +4,9 @@
 // Everything the town contributes to a mission, as plain data. Together
 // with the command log it is enough to replay a mission exactly.
 
+import { biomeOf } from "./biomes.ts";
 import { depthRules } from "./depths.ts";
+import { sowHazards } from "./hazards.ts";
 import { generateMine, type MineLayout } from "./generate.ts";
 import { runeById, runeStrength } from "./runes.ts";
 import { World } from "./world.ts";
@@ -40,6 +42,7 @@ export function startMission(setup: MissionSetup, offers = true): { world: World
   const world = new World({ width: MAP_WIDTH, height: MAP_HEIGHT, seed: setup.seed, offers });
   const rules = depthRules(setup.depth);
   world.depth = setup.depth;
+  world.biome = biomeOf(setup.depth);
   world.heartDistance = rules.heartDistance;
   world.heartScrolls = rules.heartScrolls;
   world.heartGold = rules.heartGold;
@@ -49,6 +52,7 @@ export function startMission(setup: MissionSetup, offers = true): { world: World
   world.wakeFactor = rules.wake;
   world.mods.yield *= rules.yield;
   const layout = generateMine(world, undefined, rules.veins);
+  sowHazards(world);
   world.spawnDwarves(setup.dwarves);
   world.campMaxHp += HALL_HP * Math.max(0, setup.hall - 1);
   world.mods.minePower *= 1 + SMITHY_MINING * setup.smithy;
