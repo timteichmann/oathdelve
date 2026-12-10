@@ -27,6 +27,10 @@ export const Tile = {
   Ember: 11,
   /** and rubble is what a cave-in leaves: loose, quick to clear. */
   Rubble: 12,
+  /** A lair's nest: while it stands, an open lair breeds; broken, it yields trophies. */
+  Nest: 13,
+  /** A stone wall the dwarves built to seal a tunnel. */
+  Wall: 14,
 } as const;
 export type TileKind = (typeof Tile)[keyof typeof Tile];
 
@@ -45,6 +49,8 @@ const HIT_POINTS: Record<TileKind, number> = {
   [Tile.Spring]: 120,
   [Tile.Ember]: 200,
   [Tile.Rubble]: 40,
+  [Tile.Nest]: 500,
+  [Tile.Wall]: 150,
 };
 
 /** Hit points of a fresh tile of this kind (0 = not mineable). */

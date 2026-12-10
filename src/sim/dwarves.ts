@@ -19,6 +19,9 @@
 // take what lies on the way) or prospect: leave the Heartstone be and go
 // after ore and sealed vaults instead.
 //
+// Under dig orders they also build the stone walls the player ordered,
+// from banked stone, and they dig out lairs' nests when told to.
+//
 // A rock face's score is what it yields (value × units, plus a little for
 // pushing outward) per second of walking and mining, so dwarves take rich
 // ore when it is worth the trip and otherwise widen the tunnels nearby.
@@ -91,6 +94,11 @@ export const HEART_CARRY_SPEED = 0.6;
 /** Experience and threat for breaking the Heartstone free. */
 const HEART_XP = 30;
 const HEART_THREAT = 20;
+/** Banked stone a wall takes, how much a wall order is worth to a dwarf, and the trophies of a nest (and one more every NEST_TROPHY_STEP tiles out). */
+export const WALL_STONE = 4;
+const WALL_VALUE = 60;
+const NEST_TROPHIES = 3;
+const NEST_TROPHY_STEP = 8;
 /** Flow distance to the camp at which a returning dwarf banks its bag. */
 const DEPOSIT_DISTANCE = 30;
 /** Steps an idle dwarf waits before looking again when nothing was found. */
@@ -523,7 +531,20 @@ export function chooseWork(world: World, i: number): boolean {
       const ry = sy + (FACE_Y[f] ?? 0);
       if (!map.inside(rx, ry)) continue;
       const rock = ry * w + rx;
-      if (!map.isMineable(rock) || (reserved[rock] ?? -1) !== -1) continue;
+      if ((reserved[rock] ?? -1) !== -1) continue;
+      if (wallWanted(world, rock)) {
+        // A wall to build next to this spot (never from the tile itself).
+        if (rock === spot) continue;
+        const buildSeconds = Math.max(0, hitPoints(Tile.Wall) - (world.building[rock] ?? 0)) / minePower(world, Tile.Rock, i) / 60;
+        const score = WALL_VALUE / (walkSeconds + buildSeconds + 1);
+        if (score > bestScore) {
+          bestScore = score;
+          bestRock = rock;
+          bestSpot = spot;
+        }
+        continue;
+      }
+      if (!map.isMineable(rock)) continue;
       if (world.orders && world.marked[rock] !== 1) continue;
       const kind = map.kind[rock] ?? 0;
       // Prospectors leave the Heartstone where it is.
@@ -618,10 +639,49 @@ function release(world: World, i: number): void {
   world.dwarves.target[i] = -1;
 }
 
+/** Whether a wall is ordered on open tile `i` and the stone for it is banked. */
+function wallWanted(world: World, i: number): boolean {
+  return world.walls[i] === 1 && world.map.kind[i] === Tile.Floor && (world.stock[Resource.Stone] ?? 0) >= WALL_STONE;
+}
+
+/** Whether dwarf i's target is still worth working on: rock to break, or a wall to build. */
+function workable(world: World, target: number): boolean {
+  return target >= 0 && (world.map.isMineable(target) || wallWanted(world, target));
+}
+
+/**
+ * Dwarf i builds on the wall at `target`: once it is done and nobody
+ * stands in the way, the stone is paid and the tunnel is shut.
+ */
+function build(world: World, i: number, target: number): void {
+  const { dwarves, enemies, map } = world;
+  const tx = target % map.width;
+  const ty = (target - tx) / map.width;
+  dwarves.vx[i] = tx + 0.5 - (dwarves.x[i] ?? 0);
+  dwarves.vy[i] = 0;
+  const full = hitPoints(Tile.Wall);
+  world.building[target] = Math.min(full, (world.building[target] ?? 0) + minePower(world, Tile.Rock, i));
+  if ((world.building[target] ?? 0) < full) return;
+  // Wait until the tile is clear: nobody is walled in.
+  for (let e = 0; e < enemies.count; e++) if (Math.floor(enemies.x[e] ?? 0) === tx && Math.floor(enemies.y[e] ?? 0) === ty) return;
+  for (let d = 0; d < dwarves.count; d++) {
+    if (d !== i && alive(world, d) && Math.floor(dwarves.x[d] ?? 0) === tx && Math.floor(dwarves.y[d] ?? 0) === ty) return;
+  }
+  world.stock[Resource.Stone] = (world.stock[Resource.Stone] ?? 0) - WALL_STONE;
+  map.set(tx, ty, Tile.Wall);
+  world.walls[target] = 0;
+  // The tunnel's old dig order does not tear the new wall down again.
+  world.marked[target] = 0;
+  world.building[target] = 0;
+  world.events.push(SimEvent.WallBuilt, tx + 0.5, ty + 0.5);
+  release(world, i);
+  dwarves.state[i] = DwarfState.Idle;
+}
+
 function walk(world: World, i: number): void {
   const { dwarves, map } = world;
   const target = dwarves.target[i] ?? -1;
-  if (target < 0 || !map.isMineable(target)) {
+  if (!workable(world, target)) {
     release(world, i);
     dwarves.state[i] = DwarfState.Idle;
     return;
@@ -645,9 +705,13 @@ function walk(world: World, i: number): void {
 function mine(world: World, i: number): void {
   const { dwarves, map } = world;
   const target = dwarves.target[i] ?? -1;
-  if (target < 0 || !map.isMineable(target)) {
+  if (!workable(world, target)) {
     release(world, i);
     dwarves.state[i] = DwarfState.Idle;
+    return;
+  }
+  if (map.kind[target] === Tile.Floor) {
+    build(world, i, target);
     return;
   }
   const tx = target % map.width;
@@ -664,6 +728,7 @@ function mine(world: World, i: number): void {
   release(world, i);
   world.events.push(SimEvent.Break, tx + 0.5, ty + 0.5, kind);
   world.minedTiles++;
+  if (kind === Tile.Nest) world.events.push(SimEvent.LairCleared, tx + 0.5, ty + 0.5);
   if (kind === Tile.Heartstone) {
     // Off home with it, at once: the deep has noticed.
     world.heartCarrier = i;
@@ -722,7 +787,7 @@ function collect(world: World, i: number, kind: number, x: number, y: number): v
   const distance = world.campDistance(x, y);
   if (distance > world.maxDepth) world.maxDepth = distance;
   // A vault holds exactly one scroll: no bonuses apply.
-  let units = kind === Tile.Vault ? 1 : unitsAt(kind, distance);
+  let units = kind === Tile.Vault ? 1 : kind === Tile.Nest ? NEST_TROPHIES + Math.floor(distance / NEST_TROPHY_STEP) : unitsAt(kind, distance);
   if (isOre(kind) && kind !== Tile.Vault) units += mods.oreUnits;
   if (kind === Tile.Gold) units += mods.goldUnits;
   if (kind === Tile.Gem) units += mods.gemUnits;

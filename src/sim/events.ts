@@ -51,6 +51,10 @@ export const SimEvent = {
   SapperBurst: 20,
   /** A tunnel broke into a lair: its sleepers wake. */
   LairBreached: 21,
+  /** A lair's nest was dug out: it breeds no more. */
+  LairCleared: 22,
+  /** The dwarves finished a stone wall. */
+  WallBuilt: 23,
 } as const;
 export type SimEvent = (typeof SimEvent)[keyof typeof SimEvent];
 

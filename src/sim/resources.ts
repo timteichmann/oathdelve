@@ -42,6 +42,8 @@ const YIELDS: Partial<Record<TileKind, TileYield>> = {
   [Tile.Spring]: { resource: Resource.Stone, value: 1, xp: 1, threat: 1 },
   [Tile.Ember]: { resource: Resource.Coal, value: 3, xp: 3, threat: 2 },
   [Tile.Rubble]: { resource: Resource.Stone, value: 1, xp: 0.5, threat: 0.5 },
+  [Tile.Nest]: { resource: Resource.Trophy, value: 10, xp: 15, threat: 5 },
+  [Tile.Wall]: { resource: Resource.Stone, value: 1, xp: 0, threat: 0.5 },
 };
 
 /** The yield of mining a tile of this kind, or undefined if it yields nothing. */

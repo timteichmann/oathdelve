@@ -4,13 +4,16 @@
 import { describe, expect, it } from "vitest";
 import { SimEvent } from "./events.ts";
 import { UNREACHABLE } from "./flow.ts";
-import { asleep, awake, BROOD_SECONDS, lairsAt } from "./lairs.ts";
+import { WALL_STONE } from "./dwarves.ts";
+import { asleep, awake, BROOD_SECONDS, lairsAt, nestStands } from "./lairs.ts";
+import { Resource } from "./resources.ts";
+import { Tile } from "./tilemap.ts";
 import { startMission, type MissionSetup } from "./setup.ts";
 import { STEPS_PER_SECOND, type World } from "./world.ts";
 
 const SETUP: MissionSetup = { seed: 7, depth: 1, dwarves: 5, hall: 1, smithy: 0, smelter: 0, runes: [], orders: true };
 
-/** Opens a straight tunnel from the camp to the middle of lair `k`. */
+/** Opens a straight tunnel from the camp to lair `k`, up to its nest. */
 function tunnelTo(world: World, k: number): void {
   const lair = world.lairs[k];
   if (!lair) throw new Error("no such lair");
@@ -19,7 +22,8 @@ function tunnelTo(world: World, k: number): void {
   while (x !== lair.x || y !== lair.y) {
     if (Math.abs(lair.x - x) >= Math.abs(lair.y - y)) x += Math.sign(lair.x - x);
     else y += Math.sign(lair.y - y);
-    world.enqueue({ kind: "dig", x, y });
+    // Up to the nest, not through it.
+    if (x !== lair.x || y !== lair.y) world.enqueue({ kind: "dig", x, y });
   }
 }
 
@@ -99,5 +103,85 @@ describe("lairs", () => {
     const hx = world.heart % world.map.width;
     const hy = Math.floor(world.heart / world.map.width);
     expect(world.lairs.some((l) => Math.abs(l.x - hx) + Math.abs(l.y - hy) <= 9)).toBe(true);
+  });
+});
+
+describe("sealing and clearing lairs", () => {
+  it("each lair has a nest in its middle", () => {
+    const { world } = startMission(SETUP, false, false);
+    for (const lair of world.lairs) expect(nestStands(world, lair)).toBe(true);
+  });
+
+  it("a wall across the tunnel seals a breached lair: no more breeding until it is opened again", () => {
+    const { world } = startMission(SETUP, false, false);
+    world.campHp = world.campMaxHp = 1e9;
+    world.stock[Resource.Stone] = 100;
+    tunnelTo(world, 0);
+    run(world, 1);
+    expect(world.lairs[0]?.open).toBe(true);
+    // Wall off the tunnel's first tile out of the camp's cave.
+    const lair = world.lairs[0];
+    if (!lair) throw new Error("no lair");
+    let x = world.campX;
+    let y = world.campY;
+    while (world.campDistance(x, y) < 6.5) {
+      if (Math.abs(lair.x - x) >= Math.abs(lair.y - y)) x += Math.sign(lair.x - x);
+      else y += Math.sign(lair.y - y);
+    }
+    expect(world.orderWall(x, y, true)).toBe(true);
+    let built = false;
+    run(world, 60, () => {
+      for (let k = 0; k < world.events.count; k++) if (world.events.kind[k] === SimEvent.WallBuilt) built = true;
+    });
+    expect(built).toBe(true);
+    expect(world.map.kind[world.map.index(x, y)]).toBe(Tile.Wall);
+    expect(world.stock[Resource.Stone]).toBe(100 - WALL_STONE);
+    run(world, 1);
+    expect(world.lairs[0]?.open).toBe(false);
+    const spawned = world.enemies.spawned;
+    run(world, 3 * BROOD_SECONDS);
+    expect(world.enemies.spawned).toBe(spawned);
+  });
+
+  it("no wall is built without the stone for it, nor in the camp", () => {
+    const { world } = startMission(SETUP, false, false);
+    expect(world.orderWall(world.campX + 1, world.campY, true)).toBe(false);
+    expect(world.orderWall(world.campX + 4, world.campY, true)).toBe(true);
+    run(world, 20);
+    expect(world.map.kind[world.map.index(world.campX + 4, world.campY)]).toBe(Tile.Floor);
+  });
+
+  it("a dug-out nest yields trophies and its lair breeds no more", () => {
+    const { world } = startMission(SETUP, false, false);
+    world.campHp = world.campMaxHp = 1e9;
+    tunnelTo(world, 0);
+    const lair = world.lairs[0];
+    if (!lair) throw new Error("no lair");
+    world.enqueue({ kind: "mark", x: lair.x, y: lair.y, on: true });
+    let cleared = false;
+    run(world, 120, () => {
+      for (let k = 0; k < world.events.count; k++) if (world.events.kind[k] === SimEvent.LairCleared) cleared = true;
+    });
+    expect(cleared).toBe(true);
+    expect(nestStands(world, lair)).toBe(false);
+    expect(world.stock[Resource.Trophy]).toBeGreaterThanOrEqual(3);
+    const spawned = world.enemies.spawned;
+    run(world, 3 * BROOD_SECONDS);
+    expect(world.enemies.spawned).toBe(spawned);
+  });
+});
+
+describe("walls", () => {
+  it("stand even where the tunnel was ordered dug", () => {
+    const { world } = startMission(SETUP, false, false);
+    const x = world.campX;
+    const y = world.campY - 6;
+    world.stock[Resource.Stone] = 10;
+    for (let k = 5; k <= 7; k++) world.mark(x, world.campY - k, true);
+    run(world, 30);
+    expect(world.map.isOpen(x, y)).toBe(true);
+    world.orderWall(x, y, true);
+    run(world, 40);
+    expect(world.map.kind[world.map.index(x, y)]).toBe(Tile.Wall);
   });
 });

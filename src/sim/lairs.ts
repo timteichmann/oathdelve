@@ -4,9 +4,11 @@
 // Lairs: sealed caves in the rock where the deep's creatures sleep. Their
 // glowing eyes can be seen through the dark, so the player knows what a
 // tunnel will break into. Once a tunnel opens a lair, its sleepers find
-// the way to the camp along the tunnels the dwarves dug, and the lair
-// keeps breeding more until it is dealt with. The richest ore lies round
-// lairs, and one guards the Heartstone: more loot means more breaches.
+// the way to the camp along the tunnels the dwarves dug, and the nest in
+// its middle keeps breeding more until it is dealt with: walled off (a
+// sealed lair breeds no more until it is opened again) or cleared (its
+// nest dug out, for trophies). The richest ore lies round lairs, and one
+// guards the Heartstone: more loot means more breaches.
 
 import { creatureShares } from "./biomes.ts";
 import { Enemy, ENEMY_KINDS } from "./enemies.ts";
@@ -17,14 +19,19 @@ import { Tile, type TileKind } from "./tilemap.ts";
 import { FURY, FURY_AFTER, STEPS_PER_SECOND, type World } from "./world.ts";
 
 export interface Lair {
-  /** The lair's middle (tile), where new creatures hatch. */
+  /** The lair's middle (tile), where its nest is. */
   readonly x: number;
   readonly y: number;
-  /** Its open tiles (indices). */
+  /** Its open tiles (indices), round the nest. */
   readonly tiles: readonly number[];
-  /** Whether a tunnel has broken into it, and the step the next creature hatches. */
+  /** Whether a tunnel from the camp reaches it now, and the step the next creature hatches. */
   open: boolean;
   brood: number;
+}
+
+/** Whether a lair's nest still stands (else it is cleared and breeds no more). */
+export function nestStands(world: World, lair: Lair): boolean {
+  return world.map.kind[world.map.index(lair.x, lair.y)] === Tile.Nest;
 }
 
 /** Lairs per mine at the first depth (one more every DEPTHS_PER_LAIR depths), plus the Heartstone's guard. */
@@ -71,7 +78,7 @@ export function placeLairs(world: World, count: number): void {
       for (let x = cx - rx - LAIR_MARGIN; x <= cx + rx + LAIR_MARGIN; x++) {
         if (x < 2 || y < 2 || x >= map.width - 2 || y >= map.height - 2) return false;
         const k = map.kind[map.index(x, y)];
-        if (k === Tile.Floor || k === Tile.Heartstone || k === Tile.Vault || k === Tile.Bedrock) return false;
+        if (k === Tile.Floor || k === Tile.Heartstone || k === Tile.Vault || k === Tile.Bedrock || k === Tile.Nest) return false;
       }
     }
     return true;
@@ -83,6 +90,10 @@ export function placeLairs(world: World, count: number): void {
         const dx = (x - cx) / (rx + 0.5);
         const dy = (y - cy) / (ry + 0.5);
         if (dx * dx + dy * dy > 1) continue;
+        if (x === cx && y === cy) {
+          map.set(x, y, Tile.Nest);
+          continue;
+        }
         map.set(x, y, Tile.Floor);
         tiles.push(map.index(x, y));
       }
@@ -188,19 +199,25 @@ export function updateLairs(world: World): void {
   if (lairs.length === 0) return;
   if (world.step % CHECK_EVERY === 0) {
     for (const lair of lairs) {
-      if (lair.open || !lair.tiles.some((i) => reached(world, i))) continue;
-      lair.open = true;
+      const open = lair.tiles.some((i) => reached(world, i));
+      if (open === lair.open) continue;
+      // Opened (again): the sleepers wake; walled off: it breeds no more meanwhile.
+      lair.open = open;
+      if (!open) continue;
       lair.brood = world.step + BROOD_FIRST * STEPS_PER_SECOND;
       world.events.push(SimEvent.LairBreached, lair.x + 0.5, lair.y + 0.5);
     }
   }
   if (world.status !== "running" && world.status !== "recalling") return;
   for (const lair of lairs) {
-    if (!lair.open || world.step < lair.brood) continue;
+    if (!lair.open || world.step < lair.brood || !nestStands(world, lair)) continue;
     lair.brood = world.step + Math.max(1, Math.round((BROOD_SECONDS * STEPS_PER_SECOND) / world.waveScale));
-    const x = lair.x + rng.range(0.3, 0.7);
-    const y = lair.y + rng.range(0.3, 0.7);
-    if (map.isOpen(lair.x, lair.y) && hatch(world, x, y, world.campDistance(lair.x, lair.y)) >= 0) {
+    // Out of the nest onto a tile beside it.
+    const tile = lair.tiles[rng.int(lair.tiles.length)] ?? 0;
+    const tx = tile % map.width;
+    const x = tx + rng.range(0.3, 0.7);
+    const y = (tile - tx) / map.width + rng.range(0.3, 0.7);
+    if (map.isOpen(tx, (tile - tx) / map.width) && hatch(world, x, y, world.campDistance(lair.x, lair.y)) >= 0) {
       world.events.push(SimEvent.Emerge, x, y, world.enemies.kind[world.enemies.count - 1] ?? 0);
     }
   }

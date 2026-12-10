@@ -33,6 +33,8 @@ const DT = 1 / STEPS_PER_SECOND;
 /** Flow distance (10 per tile) from the shaft within which enemies attack the camp. */
 export const ATTACK_DISTANCE = 25;
 export const CAMP_HP = 100;
+/** Tiles round the shaft (each way) where no wall may be built. */
+export const CAMP_CLEAR = 2;
 /** Flow distance from the shaft within which tar slows enemies. */
 const TAR_DISTANCE = 40;
 /** Threat at which the first wave comes, and how the following thresholds grow. */
@@ -234,6 +236,9 @@ export class World {
   orders = false;
   /** Per tile: 1 where rock is ordered dug (kept if it caves in again). */
   readonly marked: Uint8Array;
+  /** Per tile: 1 where a stone wall is ordered built, and how far the building has come (wall hit points). */
+  readonly walls: Uint8Array;
+  readonly building: Float64Array;
   /** Dwarves that fell this dive, in the order they fell. */
   readonly fallen: number[] = [];
   /** Cards and incidents not open yet ("card:id", "incident:id"): never offered. */
@@ -303,6 +308,23 @@ export class World {
     this.faces = new Int32Array(options.width * options.height * 4);
     this.wet = new Uint8Array(options.width * options.height);
     this.marked = new Uint8Array(options.width * options.height);
+    this.walls = new Uint8Array(options.width * options.height);
+    this.building = new Float64Array(options.width * options.height);
+  }
+
+  /**
+   * Orders a stone wall built on the open tile at (x, y) (or takes the
+   * order back); false if no wall may go there (rock, or the camp itself).
+   */
+  orderWall(x: number, y: number, on: boolean): boolean {
+    const { map } = this;
+    if (!map.inside(x, y)) return false;
+    const i = map.index(x, y);
+    if (on && (!map.isOpen(x, y) || (Math.abs(x - this.campX) <= CAMP_CLEAR && Math.abs(y - this.campY) <= CAMP_CLEAR))) return false;
+    if ((this.walls[i] === 1) === on) return false;
+    this.walls[i] = on ? 1 : 0;
+    if (!on) this.building[i] = 0;
+    return true;
   }
 
   /** Orders the rock at (x, y) dug (or takes the order back); false if there is no rock to dig there. */
@@ -691,6 +713,8 @@ export class World {
       if (command.kind === "dig") this.map.mine(command.x, command.y, 0xffff);
       else if (command.kind === "mark") {
         if (!this.mark(command.x, command.y, command.on)) continue;
+      } else if (command.kind === "wall") {
+        if (!this.orderWall(command.x, command.y, command.on)) continue;
       }
       else if (command.kind === "recall" && this.status === "running") {
         this.status = "recalling";
@@ -866,6 +890,8 @@ export class World {
     mix(new Uint8Array(new Int32Array(this.offer).buffer));
     mix(this.map.kind);
     mix(this.marked);
+    mix(this.walls);
+    mix(new Uint8Array(this.building.buffer));
     mix(new Uint8Array(new Float64Array([this.xp, this.threat, this.campHp]).buffer));
     const status = ["running", "recalling", "won", "retreated", "failed"].indexOf(this.status);
     mix(this.dwarves.prospecting.subarray(0, d));

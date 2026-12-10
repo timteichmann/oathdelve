@@ -12,6 +12,8 @@ export type Command =
   | { readonly kind: "dig"; readonly x: number; readonly y: number }
   /** Order rock tile (x, y) dug (`on`) or take the order back: dwarves only dig ordered rock. */
   | { readonly kind: "mark"; readonly x: number; readonly y: number; readonly on: boolean }
+  /** Order a stone wall built on open tile (x, y) (`on`), or take the order back. */
+  | { readonly kind: "wall"; readonly x: number; readonly y: number; readonly on: boolean }
   /** Call the dwarves back up the shaft: the mission ends once all are back. */
   | { readonly kind: "recall" }
   /** Take card `option` of the current level-up offer. */
