@@ -21,13 +21,15 @@ import { measure, perf } from "../../engine/perf.ts";
 import type { Scene } from "../../engine/scenes.ts";
 import { FLASH, FLIP, SpriteSheet } from "../../engine/sprites.ts";
 import { BALLISTA_DIRECTIONS, BALLISTA_SIZE, bakeBallista, bakeCamp, bakeFire, bakePlatform, FIRE_AT, FIRE_FRAMES } from "../../art/camp.ts";
-import { ATTACK_FRAME, BEETLE_LOOKS, beetleName, CREATURES, GLOW_CENTRE, GOBLIN_LOOKS, goblinName } from "../../art/creatures.ts";
+import { ATTACK_FRAME, CREATURES, ENEMY_ART, enemyName, GLOW_CENTRE } from "../../art/creatures.ts";
 import { dwarfSheet, HATS, randomLook } from "../../art/dwarves.ts";
 import { bakeMarkers, Marker, MARKER_SIZE } from "../../art/markers.ts";
 import { Rng } from "../../engine/rng.ts";
 import { TerrainCell, TILE_PX } from "../../art/terrain.ts";
 import { BALLISTA_SPOTS, MAX_BALLISTAS } from "../../sim/defense.ts";
 import { atPost, DwarfState, GUARD_RELOAD } from "../../sim/dwarves.ts";
+import { Enemy } from "../../sim/enemies.ts";
+import { SimEvent } from "../../sim/events.ts";
 import { canBlast } from "../../sim/actions.ts";
 import { Foreboding } from "../../sim/forecast.ts";
 import { STEPS_PER_SECOND } from "../../sim/world.ts";
@@ -73,15 +75,14 @@ export function missionScene(
   camera.centreOn((layout.campX + 0.5) * TILE_PX, (layout.campY + 0.5) * TILE_PX);
 
   // The camp's ground is swept clean.
-  const terrain = new TerrainRenderer(world.map, (x, y) => Math.abs(x - world.campX) <= 2 && Math.abs(y - world.campY) <= 2);
+  const terrain = new TerrainRenderer(world.map, (x, y) => Math.abs(x - world.campX) <= 2 && Math.abs(y - world.campY) <= 2, world.biome, world.wet);
   const lighting = new Lighting(world.map);
   const sprites = new SpriteSheet(CREATURES);
   // Sprite ids of each kind's looks, picked by an enemy's serial number.
-  const enemyLooks = [
-    Array.from({ length: GOBLIN_LOOKS }, (_, k) => sprites.id(goblinName(k))),
-    Array.from({ length: BEETLE_LOOKS }, (_, k) => sprites.id(beetleName(k))),
-  ];
-  const enemyGlow = [sprites.id("goblinGlow"), sprites.id("beetleGlow")];
+  const enemyLooks = ENEMY_ART.map((art, kind) => Array.from({ length: art.looks }, (_, k) => sprites.id(enemyName(kind, k))));
+  const enemyGlow = ENEMY_ART.map((art) => sprites.id(`${art.prefix}Glow`));
+  /** Kinds whose eyes blink now and then (the goblins'). */
+  const blinks = (kind: number): boolean => kind === Enemy.Goblin || kind === Enemy.Sapper || kind === Enemy.Cutpurse;
   // A soft halo around glowing eyes, warm for goblins, cold for beetles.
   const halo = (colour: string): ImageBitmap =>
     bake(11, 7, (ctx) => {
@@ -92,7 +93,14 @@ export function missionScene(
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 11, 11);
     });
-  const halos = [halo("rgba(255, 170, 60, 0.45)"), halo("rgba(90, 240, 200, 0.4)")];
+  const halos = [
+    halo("rgba(255, 170, 60, 0.45)"),
+    halo("rgba(90, 240, 200, 0.4)"),
+    halo("rgba(255, 70, 60, 0.45)"),
+    halo("rgba(90, 240, 200, 0.4)"),
+    halo("rgba(255, 140, 40, 0.5)"),
+    halo("rgba(255, 170, 60, 0.45)"),
+  ];
   /** Frame and facing of enemy i: walking, or attacking the camp. */
   const enemyFrame = (i: number): number => {
     const attack = enemies.attack[i] ?? 0;
@@ -309,7 +317,7 @@ export function missionScene(
       bucketHead[row] = entry;
     };
     for (let i = 0; i < enemies.count; i++) bucket(i, lerp(enemies.prevY[i] ?? 0, enemies.y[i] ?? 0, alpha));
-    for (let i = 0; i < dwarves.count; i++) bucket(DWARF_OFFSET + i, lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha));
+    for (let i = 0; i < dwarves.count; i++) if (dwarves.state[i] !== DwarfState.Dead) bucket(DWARF_OFFSET + i, lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha));
     camp.parts.forEach((part, k) => bucket(PROP_OFFSET + k, (campPy + part.foot) / TILE_PX));
     for (let b = 0; b < ballistas; b++) {
       const [, oy] = BALLISTA_SPOTS[b] ?? [0, 0];
@@ -416,6 +424,7 @@ export function missionScene(
       }
       // Each dwarf's lamp, flickering a little; candles on helmets show their flame.
       for (let i = 0; i < dwarves.count; i++) {
+        if (dwarves.state[i] === DwarfState.Dead) continue;
         const x = lerp(dwarves.prevX[i] ?? 0, dwarves.x[i] ?? 0, alpha);
         const y = lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha);
         const flick = 0.06 * Math.sin(t * 7.3 + i * 2.1) + 0.04 * Math.sin(t * 17.9 + i);
@@ -425,6 +434,8 @@ export function missionScene(
       }
       // Glowing mushrooms and crystals light a little round themselves.
       terrain.glowsInView(camera, (tx, ty, kind) => lighting.add(tx + 0.5, ty + 0.6, 2, 0.4, kind === 0 ? LightTint.Cyan : LightTint.Violet));
+      // Spore pockets and ember veins at the mine's faces glow too.
+      terrain.hazardsInView(camera, (tx, ty, cell) => lighting.add(tx + 0.5, ty + 0.6, 2, 0.5, cell === TerrainCell.EmberGlow ? LightTint.Warm : LightTint.Cyan));
       lighting.draw(ctx, camera);
     });
 
@@ -434,6 +445,10 @@ export function missionScene(
     terrain.glowsInView(camera, (tx, ty, kind) => {
       ctx.globalAlpha = 0.65 + 0.35 * Math.sin(now * 1.7 + tx * 1.3 + ty * 0.7);
       terrain.drawCell(ctx, camera, TerrainCell.DecorGlow + kind, tx, ty);
+    });
+    terrain.hazardsInView(camera, (tx, ty, cell) => {
+      ctx.globalAlpha = 0.55 + 0.45 * Math.sin(now * (cell === TerrainCell.EmberGlow ? 3.1 : 1.3) + tx * 0.9 + ty * 1.7);
+      terrain.drawCell(ctx, camera, cell, tx, ty);
     });
     for (const v of world.vaults) {
       if (world.map.kind[v] !== Tile.Vault) continue;
@@ -460,7 +475,7 @@ export function missionScene(
     ctx.globalCompositeOperation = "lighter";
     for (let i = 0; i < enemies.count; i++) {
       const kind = enemies.kind[i] ?? 0;
-      if (kind === 0 && (step + (enemies.serial[i] ?? 0) * 53) % 240 < 6) continue;
+      if (blinks(kind) && (step + (enemies.serial[i] ?? 0) * 53) % 240 < 6) continue;
       const x = lerp(enemies.prevX[i] ?? 0, enemies.x[i] ?? 0, alpha);
       const y = lerp(enemies.prevY[i] ?? 0, enemies.y[i] ?? 0, alpha);
       const flip = enemyFlip(i, x);
@@ -476,13 +491,25 @@ export function missionScene(
     // Every dwarf's role over its head, above the dark (none once home after a retreat).
     for (let i = 0; i < dwarves.count; i++) {
       const state = dwarves.state[i];
-      if (state === DwarfState.Home) continue;
+      if (state === DwarfState.Home || state === DwarfState.Dead) continue;
       const marker = state === DwarfState.Guard ? Marker.Guard : dwarves.prospecting[i] ? Marker.Prospector : Marker.Delver;
       const x = lerp(dwarves.prevX[i] ?? 0, dwarves.x[i] ?? 0, alpha);
       const y = lerp(dwarves.prevY[i] ?? 0, dwarves.y[i] ?? 0, alpha);
       const sx = camera.screenX(x * TILE_PX - MARKER_SIZE / 2);
       const sy = camera.screenY(y * TILE_PX - MARKER_ABOVE);
       ctx.drawImage(markers, marker * MARKER_SIZE, 0, MARKER_SIZE, MARKER_SIZE, sx, sy, MARKER_SIZE * zoom, MARKER_SIZE * zoom);
+      // A hurt dwarf shows how hurt, in a little bar under its marker (length, not only colour).
+      const hp = dwarves.hp[i] ?? 0;
+      const max = dwarves.maxHp[i] ?? 1;
+      if (hp < max) {
+        const bw = 10;
+        const bx = camera.screenX(x * TILE_PX - bw / 2);
+        const by = sy + (MARKER_SIZE + 1) * zoom;
+        ctx.fillStyle = "#120e16";
+        ctx.fillRect(bx - zoom, by - zoom, (bw + 2) * zoom, 3 * zoom);
+        ctx.fillStyle = hp < 0.4 * max ? "#e0503a" : "#7ac05a";
+        ctx.fillRect(bx, by, Math.max(1, Math.round((bw * hp) / max)) * zoom, zoom);
+      }
     }
 
     hud.motion = motion;
@@ -512,6 +539,10 @@ export function missionScene(
         if (world.step !== before) forebode();
         sounds.afterStep();
         effects.afterStep();
+        // A flood changes how the floor looks without changing the map.
+        for (let k = 0; k < world.events.count; k++) {
+          if (world.events.kind[k] === SimEvent.Flood) terrain.touch(Math.floor(world.events.x[k] ?? 0), Math.floor(world.events.y[k] ?? 0), 6);
+        }
       }
     },
     render,

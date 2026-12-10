@@ -13,6 +13,7 @@ import type { PixelFont } from "../../engine/font.ts";
 import { type StringKey, t } from "../../lang/index.ts";
 import type { Motion } from "../../core/settings.ts";
 import { blastCost, canBuy, price, rallying, rallyWait, SHOP_ITEMS, type ShopItem } from "../../sim/actions.ts";
+import { BIOMES } from "../../sim/biomes.ts";
 import { Omen } from "../../sim/forecast.ts";
 import { type Oath, oathKept, oathProgress } from "../../sim/oaths.ts";
 import { Resource, RESOURCE_COUNT } from "../../sim/resources.ts";
@@ -59,6 +60,8 @@ interface Rect {
 }
 
 const ARM_MS = 3000;
+/** Seconds of the dive the biome's notice shows for, once the Oath is sworn. */
+const BIOME_NOTICE_SECONDS = 6;
 /** How long the alarm's tablet shows. */
 const ALARM_MS = 4000;
 
@@ -185,7 +188,12 @@ export class Hud {
     this.drawTop(ctx, world, width, now);
     this.drawSpeed(ctx, width, speed);
     this.drawBottom(ctx, world, width, height, now);
+    const biome = BIOMES[world.biome];
     if (!world.over && now - this.alarmAt < ALARM_MS) this.drawAlarm(ctx, width, height, t("hud.alarm"), t("hud.alarmHint"));
+    else if (biome && world.biome > 0 && world.oathOffer.length === 0 && world.offer.length === 0 && world.step < BIOME_NOTICE_SECONDS * 60 && !world.over) {
+      const name = t(`biome.${biome.id}.name` as StringKey);
+      this.drawAlarm(ctx, width, height, t("biome.depth", { depth: roman(world.depth), name }), t(`biome.${biome.id}.text` as StringKey), "accent");
+    }
     else if (this.aiming && !world.over) this.drawAlarm(ctx, width, height, t("hud.blastAim"), t("hud.blastHint", { coal: blastCost(world) }));
     if (this.shopOpen && !world.over) this.drawShop(ctx, world, width, height, now);
     if (world.over) this.drawEnd(ctx, world, width, height);
@@ -286,7 +294,7 @@ export class Hud {
   }
 
   /** A notice tablet (the alarm, or how to aim a charge): a title and what it means. */
-  private drawAlarm(ctx: CanvasRenderingContext2D, width: number, height: number, title: string, text: string): void {
+  private drawAlarm(ctx: CanvasRenderingContext2D, width: number, height: number, title: string, text: string, tone: Tone = "danger"): void {
     const w = Math.min(width - 16, 170);
     const lines = [...this.font.wrap(title, w - 12), ...this.font.wrap(text, w - 12)];
     const inner = STONE.interior(w, 40);
@@ -294,7 +302,8 @@ export class Hud {
     const x = Math.floor((width - w) / 2);
     const y = Math.floor(height * 0.3);
     this.panels.draw(ctx, "stone", x, y, w, h);
-    lines.forEach((line, k) => this.text(ctx, line, x + (w >> 1), y + inner.y + k * LINE, k === 0 ? "danger" : "text", "center"));
+    const titleLines = this.font.wrap(title, w - 12).length;
+    lines.forEach((line, k) => this.text(ctx, line, x + (w >> 1), y + inner.y + k * LINE, k < titleLines ? tone : "text", "center"));
   }
 
   /** The speed button, in the column the menu button keeps free, right under it. */

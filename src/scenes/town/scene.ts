@@ -31,6 +31,7 @@ import {
   upgradeBuilding,
 } from "../../core/town.ts";
 import { type StringKey, t } from "../../lang/index.ts";
+import { BIOMES, biomeOf } from "../../sim/biomes.ts";
 import { MAX_RANK, RUNES, runeStrength } from "../../sim/runes.ts";
 import { roman } from "../mission/hud.ts";
 import { type GameMenu, MENU_RESERVE } from "../ui/menu.ts";
@@ -159,7 +160,10 @@ export function townScene(
     const inner = STONE.interior(info.w, h);
     const names = progress.loadout.map((id) => t(`rune.${id}.name` as StringKey).split(",")[0] ?? id);
     const loadout = t("town.loadout", { runes: names.length > 0 ? names.join(", ") : t("town.noRunes") });
-    font.wrap(loadout, inner.w).slice(0, 2).forEach((line, k) => text(ctx, line, info.x + inner.x, info.y + inner.y + k * LINE, k === 0 ? "text" : "faded"));
+    const biome = BIOMES[biomeOf(progress.dive)];
+    text(ctx, t("town.biome", { name: t(`biome.${biome?.id ?? "halls"}.name` as StringKey) }), info.x + inner.x, info.y + inner.y, "text");
+    const shown = font.wrap(loadout, inner.w);
+    text(ctx, (shown[0] ?? "") + (shown.length > 1 ? "..." : ""), info.x + inner.x, info.y + inner.y + LINE, "faded");
     panels.draw(ctx, "stone", width - 2 - bw, y, bw, h);
     text(ctx, t("town.descend"), width - 2 - (bw >> 1), y + 12, "accent", "center");
     targets.push({ rect: { x: width - 2 - bw, y, w: bw, h }, action: descend });
