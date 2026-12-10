@@ -583,8 +583,9 @@ export class World {
 
   /**
    * Hunters let go of dwarves that died, went home, got too far away or
-   * reached the camp's shelter (then they go for the camp), and cutpurses
-   * of dwarves whose bags are empty.
+   * reached the camp's shelter (then they go for the camp); lurkers let
+   * go of hurt dwarves that got away toward the camp, and cutpurses of
+   * dwarves whose bags are empty.
    */
   private hunt(): void {
     const { enemies, dwarves } = this;
@@ -601,7 +602,9 @@ export class World {
         prey === this.heartCarrier ||
         dx * dx + dy * dy > HUNT_REACH * HUNT_REACH ||
         this.flow.at(Math.floor(dwarves.x[prey] ?? 0), Math.floor(dwarves.y[prey] ?? 0)) <= HUNT_CAMP ||
-        (thief && (dwarves.bagCount[prey] ?? 0) === 0)
+        (thief && (dwarves.bagCount[prey] ?? 0) === 0) ||
+        // A lurker lets go of a dwarf that ran out of its reach, hurt, for the camp.
+        (!thief && state === DwarfState.Return && dx * dx + dy * dy > BITE_REACH * BITE_REACH)
       ) {
         enemies.target[i] = -1;
         enemies.attack[i] = 0;
