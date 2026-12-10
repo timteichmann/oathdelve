@@ -48,8 +48,10 @@ export class TerrainRenderer {
 
   /** Draws one atlas cell (e.g. cracks) over tile (tx, ty). */
   drawCell(ctx: CanvasRenderingContext2D, camera: Camera, cell: number, tx: number, ty: number): void {
-    const size = TILE_PX * camera.zoom;
-    ctx.drawImage(this.atlas, cell * TILE_PX, 0, TILE_PX, TILE_PX, camera.screenX(tx * TILE_PX), camera.screenY(ty * TILE_PX), size, size);
+    // Sized from rounded edges, so cells meet without gaps at any zoom.
+    const sx = camera.screenX(tx * TILE_PX);
+    const sy = camera.screenY(ty * TILE_PX);
+    ctx.drawImage(this.atlas, cell * TILE_PX, 0, TILE_PX, TILE_PX, sx, sy, camera.screenX((tx + 1) * TILE_PX) - sx, camera.screenY((ty + 1) * TILE_PX) - sy);
   }
 
   /**
@@ -107,8 +109,9 @@ export class TerrainRenderer {
     const cy = Math.floor(ty / CHUNK);
     const chunk = this.chunks[cy * this.cols + cx];
     if (!chunk) return false;
-    const size = TILE_PX * camera.zoom;
-    ctx.drawImage(chunk, (tx - cx * CHUNK) * TILE_PX, (ty - cy * CHUNK) * TILE_PX, TILE_PX, TILE_PX, camera.screenX(tx * TILE_PX), camera.screenY(ty * TILE_PX), size, size);
+    const sx = camera.screenX(tx * TILE_PX);
+    const sy = camera.screenY(ty * TILE_PX);
+    ctx.drawImage(chunk, (tx - cx * CHUNK) * TILE_PX, (ty - cy * CHUNK) * TILE_PX, TILE_PX, TILE_PX, sx, sy, camera.screenX((tx + 1) * TILE_PX) - sx, camera.screenY((ty + 1) * TILE_PX) - sy);
     return true;
   }
 
@@ -144,8 +147,6 @@ export class TerrainRenderer {
   }
 
   draw(ctx: CanvasRenderingContext2D, camera: Camera): number {
-    const zoom = camera.zoom;
-    const size = CHUNK_PX * zoom;
     const x0 = Math.max(0, Math.floor(camera.worldX(0) / CHUNK_PX));
     const y0 = Math.max(0, Math.floor(camera.worldY(0) / CHUNK_PX));
     const x1 = Math.min(this.cols - 1, Math.floor(camera.worldX(camera.viewWidth) / CHUNK_PX));
@@ -162,7 +163,11 @@ export class TerrainRenderer {
           this.dirty[c] = 0;
           rebakes++;
         }
-        if (chunk) ctx.drawImage(chunk, camera.screenX(cx * CHUNK_PX), camera.screenY(cy * CHUNK_PX), size, size);
+        if (!chunk) continue;
+        // Sized from rounded edges, so chunks meet without seams at any zoom.
+        const sx = camera.screenX(cx * CHUNK_PX);
+        const sy = camera.screenY(cy * CHUNK_PX);
+        ctx.drawImage(chunk, sx, sy, camera.screenX((cx + 1) * CHUNK_PX) - sx, camera.screenY((cy + 1) * CHUNK_PX) - sy);
       }
     }
     return rebakes;

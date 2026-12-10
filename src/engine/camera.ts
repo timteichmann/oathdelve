@@ -18,7 +18,11 @@ export class Camera {
   viewWidth: number;
   viewHeight: number;
 
-  constructor(worldWidth: number, worldHeight: number, viewWidth: number, viewHeight: number, minZoom = 1, maxZoom = 4) {
+  /** Whether the zoom may lie between whole numbers (else it snaps to them, for crisp pixels). */
+  readonly free: boolean;
+
+  constructor(worldWidth: number, worldHeight: number, viewWidth: number, viewHeight: number, minZoom = 1, maxZoom = 4, free = false) {
+    this.free = free;
     this.worldWidth = worldWidth;
     this.worldHeight = worldHeight;
     this.viewWidth = viewWidth;
@@ -69,8 +73,8 @@ export class Camera {
 
   /** Changes zoom, keeping the world point under screen (sx, sy) in place. */
   zoomAt(zoom: number, sx: number, sy: number): void {
-    const z = Math.min(this.maxZoom, Math.max(this.minZoom, Math.round(zoom)));
-    if (z === this.zoom) return;
+    const z = Math.min(this.maxZoom, Math.max(this.minZoom, this.free ? zoom : Math.round(zoom)));
+    if (Math.abs(z - this.zoom) < 1e-6) return;
     const wx = this.x + sx / this.zoom;
     const wy = this.y + sy / this.zoom;
     this.zoom = z;

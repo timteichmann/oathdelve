@@ -63,7 +63,9 @@ const ENEMY_HALF = 9;
 /** Most simulation steps per drawn frame: twice the fastest speed. */
 const MAX_STEPS_PER_FRAME = 2 * Math.max(...SPEEDS);
 /** The zoom a dive starts at, and how quickly the camera catches up with the leader (share per frame). */
-const START_ZOOM = 2;
+const START_ZOOM = 1.5;
+/** How much one wheel notch or key press zooms (factor). */
+const ZOOM_STEP = 1.15;
 const FOLLOW = 0.18;
 
 /** What a dive brings back to the town. */
@@ -90,7 +92,8 @@ export function missionScene(
   offerOaths(world);
   const { enemies, band } = world;
 
-  const camera = new Camera(MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, view.width, view.height, 1, 4);
+  // Free zoom: anywhere between whole and four times.
+  const camera = new Camera(MAP_WIDTH * TILE_PX, MAP_HEIGHT * TILE_PX, view.width, view.height, 1, 4, true);
   camera.zoom = START_ZOOM;
   camera.centreOn((layout.campX + 0.5) * TILE_PX, (layout.campY + 0.5) * TILE_PX);
 
@@ -705,7 +708,7 @@ export function missionScene(
     stick,
     sticks,
     pinch: (zoom, x, y) => camera.zoomAt(zoom, x, y),
-    zoomStep: (direction, x, y) => camera.zoomAt(camera.zoom + direction, x, y),
+    zoomStep: (direction, x, y) => camera.zoomAt(camera.zoom * (direction > 0 ? ZOOM_STEP : 1 / ZOOM_STEP), x, y),
     zoom: () => camera.zoom,
     resize: (width, height) => camera.resize(width, height),
     exit: () => detach(),

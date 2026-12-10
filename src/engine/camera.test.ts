@@ -40,6 +40,14 @@ describe("Camera", () => {
     expect(cam.zoom).toBe(1);
   });
 
+  it("zooms freely between its limits when asked to", () => {
+    const cam = new Camera(2000, 2000, 200, 400, 1, 4, true);
+    cam.zoomAt(1.5, 100, 100);
+    expect(cam.zoom).toBe(1.5);
+    cam.zoomAt(9, 0, 0);
+    expect(cam.zoom).toBe(4);
+  });
+
   it("stays inside the world, and centres a world smaller than the view", () => {
     const cam = new Camera(768, 1280, 195, 422);
     cam.panBy(1000, 1000);
